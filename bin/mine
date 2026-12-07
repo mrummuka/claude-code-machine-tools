@@ -9,11 +9,12 @@
 #   mine --all      list EVERY process of this session (live children too), no kill
 # A subagent runs the same command: it carries its own session id (or the parent's), so it sweeps its own.
 #   mine never kills a GUI app or a system process: a process whose command starts under /Applications, /System,
-#   /Library or /usr is only listed, under "kept". A GUI app can inherit this session's id (an `osascript`/`open` call
+#   /Library, /usr/bin, /usr/sbin or /usr/libexec is only listed, under "kept". (/usr/local is not system: node from the
+#   nodejs.org installer, and Homebrew on an Intel Mac, live there.) A GUI app can inherit this session's id (an `osascript`/`open` call
 #   launches it with the caller's environment), so the id alone is not proof that it is a leftover.
 #   MINE_KEEP overrides the pattern (an extended regex matched against the command).
 set -u
-KEEP=${MINE_KEEP:-'^(/Applications/|/System/|/Library/|/usr/)'}
+KEEP=${MINE_KEEP:-'^(/Applications/|/System/|/Library/|/usr/(bin|sbin|libexec)/)'}
 SID="${CLAUDE_CODE_SESSION_ID:-}"
 [ -n "$SID" ] || { echo "mine: CLAUDE_CODE_SESSION_ID is not set; not a Claude Code shell" >&2; exit 2; }
 mode="${1:-list}"

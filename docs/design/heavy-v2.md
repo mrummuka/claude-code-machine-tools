@@ -359,7 +359,7 @@ not become the slowest.
 
 | Path | Budget (p50 / p95, this machine) | How |
 |---|---|---|
-| Guard, call that matches nothing (most calls) | 6 / 12 ms | `perl` with no modules, read stdin, one precompiled keyword regex over the raw JSON text, exit. No JSON parse, no file reads except the rules prefilter file (one `stat` + small read), no child processes |
+| Guard, call that matches nothing (most calls) | 6 / 12 ms | `perl` with only `strict`/`warnings`, read stdin, one precompiled keyword regex over the raw JSON text, one append of a small start record to the calls log, exit. No JSON parse, no other file reads than the prefilter file, no child processes |
 | Guard, heavy-looking call | 25 / 40 ms | `JSON::PP` (+5 ms), parse, classify, rules, one log append |
 | Guard, with `package.json` or script resolution | 35 / 60 ms | plus file reads |
 | Guard, subagent launch, machine calm | 15 / 30 ms | probe cache hit; a miss adds one batched `sysctl`, `vm_stat`, `notifyutil` (about 6 ms) |

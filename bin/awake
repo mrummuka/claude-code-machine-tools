@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# awake: keep this Mac awake until told otherwise ("caffeine for infinity").
+#
+#   awake                      start an INDEFINITE session, display kept awake
+#   awake --display-sleep-ok   same, but the display may sleep (the Mac itself stays awake)
+#   awake --status             is a session running, and by what
+#   awake --off                end it (Amphetamine session and/or the caffeinate fallback)
+#
+# First choice is the Amphetamine app (its AppleScript interface), which shows in the menu bar. The session is VERIFIED
+# after the start (active, no end time): if Amphetamine does not answer within AWAKE_TIMEOUT seconds (default 10; the
+# first call may wait for macOS's Automation permission prompt: click Allow), or the session is not indefinite, the
+# fallback is `caffeinate -dims` with no time limit, tracked by a pid file so `awake --off` can end it.
+# That caffeinate is long-lived ON PURPOSE: it is the product, not a leftover.
+set -u
+TIMEOUT=${AWAKE_TIMEOUT:-10}
+STATE=${AWAKE_STATE:-$HOME/.cache/awake}; PID="$STATE/caffeinate.pid"; mkdir -p "$STATE"
+# as: one AppleScript call to Amphetamine with a hard limit. The perl parent kills osascript on timeout and exits 124
+# normally, so the shell prints no "Alarm clock" noise.
+as() { perl -e '$p = fork; if (!$p) { exec @ARGV[1..$#ARGV] } $SIG{ALRM} = sub { kill 9, $p; exit 124 }; alarm $ARGV[0]; waitpid $p, 0; exit($? >> 8)' \
+         "$TIMEOUT" osascript -e "tell application \"Amphetamine\" to $1" 2>/dev/null; }
+caff_pid() { [ -f "$PID" ] && p=$(cat "$PID") && kill -0 "$p" 2>/dev/null && echo "$p"; }
+mode=start; display=false
+case "${1:-}" in
+  --off) mode=off ;; --status) mode=status ;; --display-sleep-ok) display=true ;; "") ;;
+  *) echo "usage: awake [--display-sleep-ok|--status|--off]" >&2; exit 2 ;;
+esac
+
+if [ "$mode" = status ]; then
+  a=$(as "get session is active"); echo "Amphetamine: ${a:-no answer}"
+  [ "$a" = true ] && echo "  time remaining (seconds, 0 = indefinite): $(as 'get session time remaining')"
+  p=$(caff_pid) && echo "caffeinate fallback: running (pid $p)" || echo "caffeinate fallback: not running"
+  [ "$a" = true ] || [ -n "${p:-}" ] && exit 0 || exit 1
+fi
+
+if [ "$mode" = off ]; then
+  as "end session" >/dev/null; p=$(caff_pid) && kill "$p" 2>/dev/null; rm -f "$PID"
+  echo "awake: ended (Amphetamine session and caffeinate fallback)"; exit 0
+fi
+
+# start: an indefinite Amphetamine session (duration 0), then verify it
+# one probe first: a silent Amphetamine costs one timeout, not four
+a=$(as "get session is active"); r=""
+if [ -n "$a" ]; then
+  as "start new session with options {duration:0, interval:minutes, displaySleepAllowed:$display}" >/dev/null
+  a=$(as "get session is active"); r=$(as "get session time remaining")
+fi
+if [ "$a" = true ] && [ "${r:-x}" = 0 ]; then
+  p=$(caff_pid) && { kill "$p" 2>/dev/null; rm -f "$PID"; }   # Amphetamine holds it now: drop an older fallback
+  dtxt="kept awake"; [ "$display" = true ] && dtxt="may sleep"
+  echo "awake: Amphetamine session started, indefinite (display $dtxt)"; exit 0
+fi
+echo "awake: Amphetamine did not give an indefinite session (active='${a:-no answer}', remaining='${r:-no answer}'); using caffeinate" >&2
+[ -n "$a" ] && as "end session" >/dev/null
+caff_pid >/dev/null && { echo "awake: caffeinate fallback already running (pid $(caff_pid))"; exit 0; }
+flags=-ims; [ "$display" = false ] && flags=-dims
+nohup caffeinate $flags >/dev/null 2>&1 &
+echo $! > "$PID"; disown 2>/dev/null
+sleep 1; p=$(caff_pid) && echo "awake: caffeinate $flags running (pid $p), end it with: awake --off" || { echo "awake: could not start caffeinate" >&2; exit 1; }

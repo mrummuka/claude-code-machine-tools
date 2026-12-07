@@ -1,0 +1,474 @@
+#!/usr/bin/perl
+# heavy — run one heavy job (a full test suite, an E2E gate, a build, a mutation sweep, a long
+# script) only when the machine has room for it, at low priority, with a hard time limit.
+# macOS only (it reads sysctl, vm_stat, top and lsof).
+#
+#   heavy [-w N] <seconds> <command> [args...]
+#   heavy --status          what is running now: load, memory, units, the line, top processes by session
+#   heavy --urgent [TIME|off]  this Claude Code session's jobs go ahead of normal ones in the line for TIME
+#                           (default 2h; 90m, 1h, 30s; at most 12h), or no longer (off)
+#   A heavy called from inside a heavy job (HEAVY_HELD set) takes no units and just runs the command under its limit.
+#
+# Why: several sessions (or terminals) on one laptop each run "one heavy job at a time", but nothing
+# coordinates them, so their jobs add up and the fans spin. heavy is that coordination: every job
+# asks for units of capacity, waits its turn in one line, and starts only when the machine is calm.
+#
+# - The machine has HEAVY_UNITS units of capacity (default 4), shared by every session and repo on
+#   it. Set it to roughly the number of performance cores; more units than that only buy
+#   contention (a Node test suite that ran in 5.6 s on 4 workers took 5.7 s on 9). A job takes as
+#   many units as the cores it keeps busy, -w N, roughly its worker count:
+#     1  one process: a unittest or pytest run without xdist, one script, one mutant
+#     3  vitest --maxWorkers=3, pytest -n 3, make -j3, Playwright plus its browser and dev server
+#     4  node --test --test-concurrency=4
+#   Without -w a job takes HEAVY_DEFAULT_WIDTH (default half the units, 2): two such jobs fill
+#   the machine.
+# - Jobs wait their turn in one line, in arrival order. Only the first in line takes units, as
+#   soon as enough are free, so a stream of narrow jobs cannot starve a wide one.
+# - Urgent: by default every job is normal. A session you are waiting on is flagged with
+#   `heavy --urgent` (keyed by CLAUDE_CODE_SESSION_ID, which every process a Claude Code session
+#   starts inherits), and while the flag lasts its jobs line up ahead of normal ones, in arrival
+#   order among themselves. The flag expires by itself (default 2 h, at most 12 h), so a forgotten
+#   one cannot put a session first for good. Urgent changes the order of the line only: it never
+#   passes the load and memory gates below and never stops a running job.
+# - A job also waits while the machine is already busy: the 1-minute load average above
+#   HEAVY_MAX_LOAD (default 46% of the cores), memory in use above HEAVY_MAX_MEM percent (default 85, counted as
+#   Activity Monitor does), memory pressure at "warn" or worse, or swap that is growing right now.
+# - While it waits it prints why, who holds the units and the top processes by session, once
+#   a minute. Waiting longer than HEAVY_MAX_WAIT seconds (default 900) gives up with exit 75:
+#   the machine is busy. Retry later or report it; never bypass the wait by running bare.
+# - The job runs at nice 10, so interactive work stays responsive.
+# - The limit is the `perl -e 'alarm shift; exec @ARGV'` idiom applied to the job itself:
+#   SIGALRM after <seconds>, exit 142 (a hang to fix, never a pass), and it survives the death
+#   of the shell that started it. The job runs in its own process group: when the limit fires
+#   or heavy gets INT/TERM/HUP, the whole group gets TERM, then KILL after HEAVY_GRACE seconds
+#   (default 5), so nothing the job started outlives it.
+# - The units and the line are flock(2) locks on files in HEAVY_DIR (default
+#   ~/.cache/heavy-slots): unit i is the file slot<i>; each waiter holds a ticket in line/, named
+#   <rank>-<arrival in microseconds>-<pid> (rank 0 urgent, 1 normal), so the names sort in line
+#   order. The kernel drops a lock when its holder dies, so a killed job never leaves a stale unit,
+#   and a ticket nobody holds is removed by the next job that reads the line. Urgent flags are
+#   the files urgent/<session id>, each holding the time it ends.
+use strict;
+use warnings;
+use Fcntl qw(:flock);
+use POSIX ();
+use Time::HiRes ();
+
+my $usage = "usage: heavy [-w N] <seconds> <command> [args...]\n       heavy --status\n       heavy --urgent [TIME|off]\n";
+my $ncpu     = (sysctl('hw.ncpu') // 4) + 0;
+my $units    = $ENV{HEAVY_UNITS}    // 4;
+my $max_wait = $ENV{HEAVY_MAX_WAIT} // 900;
+my $max_load = $ENV{HEAVY_MAX_LOAD} // 0.46 * $ncpu;
+my $max_mem  = $ENV{HEAVY_MAX_MEM}  // 85;    # % of RAM in use, counted as Activity Monitor does
+my $dir      = $ENV{HEAVY_DIR}      // "$ENV{HOME}/.cache/heavy-slots";
+my $poll     = $ENV{HEAVY_POLL}     // 5;     # seconds between tries while waiting
+my $swap_dt  = $ENV{HEAVY_SWAP_SAMPLE} // 2;  # seconds over which swap growth is measured
+die "heavy: HEAVY_UNITS must be a positive whole number\n" unless $units =~ /^[1-9]\d*$/;
+my $default_width = $ENV{HEAVY_DEFAULT_WIDTH} // ($units >= 2 ? int($units / 2) : 1);
+die "heavy: HEAVY_DEFAULT_WIDTH must be a whole number from 1 to $units\n"
+    unless $default_width =~ /^[1-9]\d*$/ && $default_width <= $units;
+for ([HEAVY_POLL => $poll], [HEAVY_SWAP_SAMPLE => $swap_dt]) {
+    die "heavy: $_->[0] must be a number of seconds\n" unless $_->[1] =~ /^\d+(?:\.\d+)?$/;
+}
+die "heavy: HEAVY_POLL must be above 0\n" unless $poll > 0;
+my $line_dir   = "$dir/line";
+my $urgent_dir = "$dir/urgent";
+for my $d ("$ENV{HOME}/.cache", $dir, $line_dir, $urgent_dir) { mkdir $d unless -d $d }
+my $session = $ENV{CLAUDE_CODE_SESSION_ID} // '';
+$session = '' unless $session =~ /^[\w-]{1,100}\z/;
+
+sub sysctl {
+    my $v = `/usr/sbin/sysctl -n $_[0] 2>/dev/null`;
+    return undef if $? != 0;
+    chomp $v;
+    return $v;
+}
+sub load1 { my ($l) = (sysctl('vm.loadavg') // '') =~ /([\d.]+)/; return $l // 0 }
+sub pressure {    # the kernel's own judgement: 1 normal, 2 warn, 4 critical
+    my $p = sysctl('kern.memorystatus_vm_pressure_level') // 1;
+    return { 1 => 'normal', 2 => 'warn', 4 => 'critical' }->{$p} // "level $p";
+}
+# Memory as Activity Monitor counts it, from vm_stat:
+#   used   = (anonymous - purgeable) + wired + occupied by the compressor
+#   cached = file-backed + purgeable (reclaimable, so NOT used)
+# memory_pressure's "free %" counts the cache as free and reads far rosier than this.
+sub mem {
+    my $vm = `/usr/bin/vm_stat 2>/dev/null`;
+    my ($page) = $vm =~ /page size of (\d+) bytes/;
+    my %n;
+    $n{$1} = $2 while $vm =~ /^"?([^:"]+)"?:\s+(\d+)\.$/mg;
+    my $total = sysctl('hw.memsize') // 0;
+    return undef unless $page && $total && exists $n{'Anonymous pages'};
+    my $p = sub { ($n{ $_[0] } // 0) * $page };
+    my $used = $p->('Anonymous pages') - $p->('Pages purgeable') + $p->('Pages wired down')
+        + $p->('Pages occupied by compressor');
+    my $cached = $p->('File-backed pages') + $p->('Pages purgeable');
+    return { used => $used, cached => $cached, total => $total, pct => 100 * $used / $total };
+}
+sub swap_mb { my ($u) = (sysctl('vm.swapusage') // '') =~ /used = ([\d.]+)M/; return $u // 0 }
+sub gb { sprintf '%.1f GB', $_[0] / 2**30 }
+sub unit_file { "$dir/slot$_[0]" }
+# The single queue lock of the version before the line (until 2026-12-05). A waiter of that
+# version still running holds it: new jobs count it as ahead of them, so it is not overtaken.
+my $queue_file = "$dir/queue";
+
+# What a locked file's holder wrote in it, or undef when nobody holds it.
+sub holder_of {
+    open(my $h, '<', $_[0]) or return undef;
+    if (flock($h, LOCK_SH | LOCK_NB)) { close $h; return undef }    # free
+    local $/;
+    my $who = <$h> // '';
+    close $h;
+    $who =~ s/\s+\z//;
+    return $who eq '' ? '(no holder info)' : $who;
+}
+
+# When a session's urgent flag ends (epoch seconds), or 0 when it has none. An expired flag is
+# removed only by its own session, or by anyone a day after it ended: removing by name after
+# reading, a reader could otherwise delete a flag its session set again in between.
+sub urgent_until {
+    my $s = shift;
+    return 0 unless length $s;
+    my $f = "$urgent_dir/$s";
+    open(my $h, '<', $f) or return 0;
+    my ($until) = (<$h> // '') =~ /^(\d+)/;
+    close $h;
+    return $until if $until && $until > time;
+    unlink $f if $s eq $session || !$until || $until < time - 86400;
+    return 0;
+}
+sub hhmm { POSIX::strftime('%H:%M', localtime $_[0]) }
+
+# The line: every live ticket, first in line first, as [name, what its waiter wrote]. A ticket
+# whose lock can be taken belongs to a waiter that died: it is removed.
+sub tickets {
+    opendir(my $dh, $line_dir) or return ();
+    my @names = sort grep { /^[01]-\d+-\d+\z/ } readdir $dh;
+    closedir $dh;
+    my @live;
+    for my $n (@names) {
+        open(my $h, '<', "$line_dir/$n") or next;    # taken or removed meanwhile
+        if (flock($h, LOCK_SH | LOCK_NB)) { close $h; unlink "$line_dir/$n"; next }
+        local $/;
+        my $who = <$h> // '';
+        close $h;
+        $who =~ s/\s+\z//;
+        push @live, [$n, $who eq '' ? '(no holder info)' : $who];
+    }
+    return @live;
+}
+
+# The units in use, and one line per job holding them, as the holders wrote it. A job writes
+# the same line into each of its units, so its lines group into one with the count. A job
+# started by the earlier slot version holds one file and counts as one unit.
+sub holders {
+    my (%count, @order);
+    for my $i (1 .. $units) {
+        my $who = holder_of(unit_file($i)) // next;
+        push @order, $who unless $count{$who}++;
+    }
+    my $used = 0;
+    $used += $_ for values %count;
+    my $out = "heavy units: $used of $units in use (a job without -w takes $default_width)\n";
+    $out .= sprintf "  %d unit%s: %s\n", $count{$_}, $count{$_} == 1 ? '' : 's', $_ for @order;
+    my $old = holder_of($queue_file);
+    $out .= "  next in line: $old\n" if defined $old;
+    my $first = !defined $old;
+    for my $t (tickets()) {
+        my $urgent = $t->[0] =~ /^0/ ? ' (urgent)' : '';
+        $out .= sprintf "  %s%s: %s\n", $first ? 'next in line' : 'then', $urgent, $t->[1];
+        $first = 0;
+    }
+    opendir(my $dh, $urgent_dir) or return $out;
+    for my $s (sort grep { /^[\w-]+\z/ } readdir $dh) {
+        my $until = urgent_until($s) or next;
+        open(my $h, '<', "$urgent_dir/$s") or next;
+        my $about = <$h> // '';
+        close $h;
+        chomp $about;
+        $about =~ s/^\d+\s*//;
+        $out .= sprintf "  urgent until %s: session %s%s\n", hhmm($until), $s, length $about ? ", $about" : '';
+    }
+    closedir $dh;
+    return $out;
+}
+
+# The top processes by CPU, each with the Claude session (by its working directory) that
+# started it, or "-" for one no session owns (a daemon, an app, an orphan).
+sub top_processes {
+    my $n = shift // 10;
+    my (%ppid, %cmd);
+    for (`/bin/ps -Ao pid=,ppid=,command=`) {
+        my ($p, $pp, $c) = /^\s*(\d+)\s+(\d+)\s+(.*)$/ or next;
+        ($ppid{$p}, $cmd{$p}) = ($pp, $c);
+    }
+    my %cwd;
+    my $owner = sub {
+        my $p = shift;
+        for (1 .. 40) {
+            last if !$p || $p <= 1 || !exists $ppid{$p};
+            if ($cmd{$p} =~ m{(?:^|/)claude(?:\s|$)}) {
+                unless (exists $cwd{$p}) {
+                    my ($d) = `/usr/sbin/lsof -a -p $p -d cwd -Fn 2>/dev/null` =~ /^n(.*)$/m;
+                    $d //= '?';
+                    $d =~ s{^\Q$ENV{HOME}\E/(?:gits/)?}{};
+                    $cwd{$p} = "session $p in $d";
+                }
+                return $cwd{$p};
+            }
+            $p = $ppid{$p};
+        }
+        return '-';
+    };
+    # %CPU from top's second sample, which covers the last second (ps's %CPU is a decaying
+    # average), and MEM as top's footprint, which includes compressed and swapped pages (ps's
+    # RSS showed an emulator at 3 GB whose footprint was 13 GB).
+    my @rows;
+    my $sample = 0;
+    for (`/usr/bin/top -l 2 -s 1 -o cpu -n @{[$n + 1]} -stats pid,cpu,mem 2>/dev/null`) {
+        if (/^PID\s+%CPU\s+MEM/) { $sample++; next }
+        next unless $sample == 2;
+        my ($p, $cpu, $m) = /^\s*(\d+)\s+([\d.]+)\s+(\S+)/ or next;
+        $m =~ s/[+-]$//;
+        next if $p == $$ || ($p != 0 && !exists $cmd{$p});    # top itself, or gone already
+        push @rows, [$p, $cpu, $m];
+    }
+    my %etime;
+    for (`/bin/ps -Ao pid=,etime=`) { my ($p, $e) = /^\s*(\d+)\s+(\S+)/ or next; $etime{$p} = $e }
+    my $out = sprintf "  %6s %6s %6s %11s  %-38s %s\n", 'PID', '%CPU', 'MEM', 'ELAPSED', 'OWNER', 'COMMAND';
+    for my $r (@rows[0 .. ($#rows < $n - 1 ? $#rows : $n - 1)]) {
+        my ($p, $cpu, $m) = @$r;
+        my $c = $p == 0 ? "kernel_task" : $cmd{$p};
+        $c =~ s/\s+/ /g;
+        $out .= sprintf "  %6d %6.1f %6s %11s  %-38.38s %.70s\n", $p, $cpu, $m, $etime{$p} // '?',
+            $p ? $owner->($p) : '-', $c;
+    }
+    return $out;
+}
+
+sub status {
+    my $l = sysctl('vm.loadavg') // '?';
+    $l =~ s/[{}]//g;
+    $l =~ s/^\s+|\s+$//g;
+    my $m = mem();
+    my $memline = $m
+        ? sprintf("memory %s used of %s (%.0f%%; heavy waits above %d%%), %s cached files",
+            gb($m->{used}), gb($m->{total}), $m->{pct}, $max_mem, gb($m->{cached}))
+        : 'memory ?';
+    return "load $l on $ncpu cores (heavy waits above " . sprintf('%.1f', $max_load) . ")\n"
+        . "$memline\n"
+        . sprintf("swap %.2f GB used; memory pressure %s\n", swap_mb() / 1024, pressure())
+        . holders()
+        . "top processes:\n" . top_processes(10);
+}
+
+if (@ARGV == 1 && $ARGV[0] eq '--status') { print status(); exit 0 }
+if (@ARGV && $ARGV[0] =~ /^--urgent(?:=(.*))?\z/s) {
+    my $arg = defined $1 ? $1 : $ARGV[1];
+    my $extra = defined $1 ? @ARGV - 1 : @ARGV - 2;
+    $arg = '2h' unless defined $arg;
+    unless ($extra <= 0 && $arg =~ /^(?:off|([1-9]\d*)([smh]?))\z/) {
+        print STDERR "heavy: --urgent takes a time (30s, 90m, 2h; plain numbers are minutes) or off\n", $usage;
+        exit 2;
+    }
+    my $secs = $arg eq 'off' ? 0 : $1 * { s => 1, m => 60, '' => 60, h => 3600 }->{$2};
+    unless (length $session) {
+        print STDERR "heavy: --urgent flags a Claude session, and CLAUDE_CODE_SESSION_ID is not set here\n";
+        exit 2;
+    }
+    if ($secs > 12 * 3600) { print STDERR "heavy: --urgent lasts at most 12h\n"; exit 2 }
+    my $f = "$urgent_dir/$session";
+    if (!$secs) {
+        my $had = urgent_until($session);
+        unlink $f;
+        print STDERR $had ? "heavy: session $session is no longer urgent\n" : "heavy: session $session was not urgent\n";
+        exit 0;
+    }
+    require Cwd;
+    my $until = time + $secs;
+    my $tmp = "$f.new.$$";
+    open(my $h, '>', $tmp) or die "heavy: $tmp: $!\n";
+    printf $h "%d set %s, in %s\n", $until, POSIX::strftime('%Y-%m-%dT%H:%M:%S', localtime), Cwd::getcwd() // '?';
+    close $h or die "heavy: $tmp: $!\n";
+    rename $tmp, $f or die "heavy: $f: $!\n";
+    print STDERR "heavy: jobs of session $session go ahead of normal ones until ", hhmm($until),
+        "; `heavy --urgent off` ends it sooner\n";
+    exit 0;
+}
+my $width = $default_width;
+if (@ARGV && $ARGV[0] =~ /^(?:-w|--width=?)(.*)\z/s) {    # -w N, -wN, --width N, --width=N
+    shift @ARGV;
+    my $w = length $1 ? $1 : shift @ARGV;
+    unless (defined $w && $w =~ /^[1-9]\d*\z/ && $w <= $units) {
+        print STDERR "heavy: -w takes a whole number of units from 1 to $units\n", $usage;
+        exit 2;
+    }
+    $width = $w;
+}
+unless (@ARGV >= 2 && $ARGV[0] =~ /^[1-9]\d*$/) { print STDERR $usage; exit 2 }
+my ($limit, @cmd) = @ARGV;
+# Nested call: the job of an outer heavy already holds the units, and asking again would wait on (or deadlock
+# against) the outer job's own claim. Run the command directly under its own time limit. HEAVY_HELD is set below
+# for every job heavy starts, so a pre-push hook under `heavy ... git push` may call heavy itself.
+if (($ENV{HEAVY_HELD} // '') =~ /^[1-9]\d*$/) {
+    print STDERR "heavy: already inside a heavy job (pid $ENV{HEAVY_HELD}); running without taking units again\n";
+    alarm $limit;
+    { no warnings 'exec'; exec { $cmd[0] } @cmd; }
+    print STDERR "heavy: $cmd[0]: $!\n";
+    exit 127;
+}
+my $units_word = $width == 1 ? 'unit' : 'units';
+
+# Why the machine has no room for one more heavy job, or '' when it has.
+sub busy {
+    my $l = load1();
+    return sprintf('load %.2f is above %.1f', $l, $max_load) if $l > $max_load;
+    my $p = pressure();
+    return "memory pressure is $p" if $p ne 'normal';
+    my $m = mem();
+    return sprintf('memory in use is %.0f%%, above %d%%', $m->{pct}, $max_mem) if $m && $m->{pct} > $max_mem;
+    # No swapping is tolerated: a machine that is paging out right now has no room.
+    my $s0 = swap_mb();
+    Time::HiRes::sleep($swap_dt);
+    my $grew = swap_mb() - $s0;
+    return sprintf('swap grew by %.0f MB in %g s', $grew, $swap_dt) if $grew > 16;
+    return '';
+}
+
+# Take $width free units at once, or none: returns their handles, or undef and how many were
+# free. Only the first in line calls this. Two jobs can both see themselves first for the moment
+# a ticket takes to appear (near-simultaneous arrivals, a re-rank); then they may split the free
+# units, both fail, and the next poll sorts them out: a lost poll, never a shared unit.
+sub take_units {
+    my @got;
+    for my $i (1 .. $units) {
+        open(my $h, '+>>', unit_file($i)) or die "heavy: " . unit_file($i) . ": $!\n";
+        if (flock($h, LOCK_EX | LOCK_NB)) { push @got, $h; last if @got == $width }
+        else { close $h }
+    }
+    return \@got if @got == $width;
+    my $free = @got;
+    close $_ for @got;
+    return (undef, $free);
+}
+
+require Cwd;
+my $cwd = Cwd::getcwd() // '?';
+my @held;
+my $start = Time::HiRes::time();
+# Our ticket: written and locked under a temporary name, then renamed into the line, so no job
+# ever sees it unlocked and takes it for a dead waiter's. A rename keeps the lock (it is the file's).
+# Arrival on the monotonic clock (shared by every process since boot), so a wall-clock step
+# cannot put later arrivals first; tickets from before a reboot belong to dead waiters anyway.
+my $arrival = sprintf '%016d', int(Time::HiRes::clock_gettime(Time::HiRes::CLOCK_MONOTONIC()) * 1e6);
+my $rank = urgent_until($session) ? 0 : 1;
+my $ticket = "$line_dir/$rank-$arrival-$$";
+my $new_ticket = "$line_dir/.new-$$";
+open(my $ticket_fh, '+>', $new_ticket) or die "heavy: $new_ticket: $!\n";
+flock($ticket_fh, LOCK_EX) or die "heavy: $new_ticket: $!\n";
+printf $ticket_fh "pid %d, %d %s, waiting since %s, in %s: %s\n", $$, $width, $units_word,
+    POSIX::strftime('%Y-%m-%dT%H:%M:%S', localtime int $start), $cwd, join(' ', @cmd);
+$ticket_fh->flush;
+rename $new_ticket, $ticket or die "heavy: $ticket: $!\n";
+sub leave_line { unlink $ticket; close $ticket_fh }
+# The first note waits for a second of real waiting: a job first in line takes its units within
+# milliseconds, and a note costs a second of `top`.
+my $next_note = 1;
+my $had_to_wait = 0;
+while (1) {
+    my $why = '';
+    # The session may have been flagged urgent (or its flag ended) while we wait: move in line.
+    my $r = urgent_until($session) ? 0 : 1;
+    if ($r != $rank) {
+        my $moved = "$line_dir/$r-$arrival-$$";
+        ($ticket, $rank) = ($moved, $r) if rename $ticket, $moved;
+    }
+    my $name = ($ticket =~ m{([^/]+)\z})[0];
+    my @ahead = grep { $_->[0] lt $name } tickets();
+    my $old = holder_of($queue_file);
+    if (defined $old) {
+        $why = "a job of the earlier heavy is ahead in line: $old";
+    } elsif (@ahead) {
+        $why = sprintf '%d %s ahead in line, first %s%s', scalar @ahead, @ahead == 1 ? 'job' : 'jobs',
+            $ahead[0][0] =~ /^0/ ? '(urgent) ' : '', $ahead[0][1];
+    } else {
+        my ($got, $free) = take_units();
+        if ($got) {
+            $why = busy();
+            if ($why eq '') { @held = @$got; last }
+            close $_ for @$got;    # the machine is busy: do not sit on units while waiting for room
+        } else {
+            $why = "this job needs $width $units_word and $free of $units are free";
+        }
+    }
+    $had_to_wait = 1;
+    my $waited = int(Time::HiRes::time() - $start);
+    if ($waited >= $max_wait) {
+        leave_line();
+        print STDERR "heavy: $why after ${waited}s; giving up (exit 75).\n", status();
+        exit 75;
+    }
+    if ($waited >= $next_note) {
+        print STDERR "heavy: waiting", $rank ? '' : ' (urgent)', " ($why; ${waited}s so far).\n", status();
+        $next_note += 60;
+    }
+    Time::HiRes::sleep($poll);
+}
+# The units are ours: say so in each, then leave the line to the next waiter.
+my $stamp = POSIX::strftime('%Y-%m-%dT%H:%M:%S', localtime);
+for my $h (@held) {
+    truncate($h, 0);
+    printf $h "pid %d, since %s, in %s: %s\n", $$, $stamp, $cwd, join(' ', @cmd);
+    $h->flush;
+}
+leave_line();
+my $waited = int(Time::HiRes::time() - $start);
+print STDERR "heavy: got $width $units_word after ${waited}s\n" if $had_to_wait;
+
+# The job leads its own process group, so a timeout or a signal reaches everything it started
+# (a pre-push hook's test runners, a browser), not only the command heavy ran. When heavy runs
+# in the terminal's foreground, the job's group is handed the terminal for its run (as a shell
+# does for a job), so a job that reads the terminal is not stopped by SIGTTIN and Ctrl-C
+# reaches all of it.
+my $grace = $ENV{HEAVY_GRACE} // 5;   # seconds between TERM and KILL when stopping the group
+my ($tty, $hand_tty);
+if (open $tty, '<', '/dev/tty') {
+    my $fg = POSIX::tcgetpgrp(fileno $tty);
+    $hand_tty = defined $fg && $fg == getpgrp();
+}
+sub tty_to {
+    my ($pgrp) = @_;
+    local $SIG{TTOU} = 'IGNORE';
+    POSIX::tcsetpgrp(fileno $tty, $pgrp);
+}
+my $pid = fork // die "heavy: fork: $!\n";
+if ($pid == 0) {
+    setpgrp(0, 0);
+    tty_to($$) if $hand_tty;
+    my $nice = getpriority(0, 0);
+    setpriority(0, 0, 10) if $nice < 10;
+    $ENV{HEAVY_HELD} = getppid();   # marks the job: a nested heavy runs directly (see above)
+    alarm $limit;
+    { no warnings 'exec'; exec { $cmd[0] } @cmd; }
+    print STDERR "heavy: $cmd[0]: $!\n";
+    POSIX::_exit(127);
+}
+setpgrp($pid, $pid);   # also from here, so a signal that arrives before the child's own call still finds the group
+my $stopping = 0;
+$SIG{$_} = do { my $s = $_; sub { $stopping = 1; kill $s, -$pid } } for qw(INT TERM HUP);
+1 while waitpid($pid, 0) == -1 && $!{EINTR};
+my $status = $?;
+tty_to(getpgrp()) if $hand_tty;
+# The limit fired (the job died of SIGALRM) or heavy was signalled: stop whatever the job left
+# running. TERM first, so a wrapper that leads its own group (a timeout wrapper) can
+# pass it on; KILL after HEAVY_GRACE seconds for whatever ignored it. A job that ends on its
+# own is left as before. Not covered: heavy itself killed with -9; the job's own alarm still
+# stops the command heavy ran, but not what it started.
+if ($stopping || ($status & 127) == POSIX::SIGALRM()) {
+    kill 'TERM', -$pid;
+    my $deadline = Time::HiRes::time() + $grace;
+    Time::HiRes::sleep(0.1) while kill(0, -$pid) && Time::HiRes::time() < $deadline;
+    kill 'KILL', -$pid;
+}
+for my $h (@held) { truncate($h, 0); close $h }
+exit($status & 127 ? 128 + ($status & 127) : $status >> 8);

@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# mine: find, and close, the leftover processes THIS Claude session started.
+#
+# Why: a process inherits CLAUDE_CODE_SESSION_ID from the session that launched it, also after it is
+# orphaned (parent pid 1), so the environment tells whose it is. `ps -E` shows it for own-user processes.
+#
+#   mine            list this session's orphans (ppid 1) and, below, other sessions' orphans (never touched)
+#   mine --kill     TERM (then KILL) this session's orphans only
+#   mine --all      list EVERY process of this session (live children too), no kill
+# A subagent runs the same command: it carries its own session id (or the parent's), so it sweeps its own.
+#   mine never kills a GUI app or a system process: a process whose command starts under /Applications, /System,
+#   /Library or /usr is only listed, under "kept". A GUI app can inherit this session's id (an `osascript`/`open` call
+#   launches it with the caller's environment), so the id alone is not proof that it is a leftover.
+#   MINE_KEEP overrides the pattern (an extended regex matched against the command).
+set -u
+KEEP=${MINE_KEEP:-'^(/Applications/|/System/|/Library/|/usr/)'}
+SID="${CLAUDE_CODE_SESSION_ID:-}"
+[ -n "$SID" ] || { echo "mine: CLAUDE_CODE_SESSION_ID is not set; not a Claude Code shell" >&2; exit 2; }
+mode="${1:-list}"
+me=$$
+tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
+# pid ppid etime %cpu command+env (one line each)
+ps -Eww -Ao pid=,ppid=,etime=,pcpu=,command= > "$tmp" 2>/dev/null
+mineP=(); other=(); kept=()
+while IFS= read -r line; do
+  set -- $line
+  pid=$1; ppid=$2; etime=$3; cpu=$4
+  [ "$pid" = "$me" ] && continue
+  case "$line" in *"CLAUDE_CODE_SESSION_ID="*) ;; *) continue ;; esac
+  sid=$(printf '%s' "$line" | grep -o 'CLAUDE_CODE_SESSION_ID=[0-9a-f-]*' | head -1 | cut -d= -f2)
+  cmd=$(printf '%s' "$line" | sed -E 's/ [A-Z_][A-Z0-9_]*=.*$//' | cut -d' ' -f5- | sed -E 's/^ *([0-9:.,-]+ +)+//' | cut -c1-110)
+  cwd=$(printf '%s' "$line" | grep -o ' PWD=[^ ]*' | head -1 | cut -d= -f2)
+  row="$pid ppid=$ppid age=$etime cpu=$cpu ${cmd}  [cwd ${cwd:-?}]"
+  if [ "$sid" = "$SID" ]; then
+    # skip the harness itself and this very pipeline (the claude process has a different parent chain)
+    [ "${CLAUDE_PID:-0}" = "$pid" ] && continue
+    if [ "$mode" = "--all" ] || [ "$ppid" = "1" ]; then
+      if [[ "$cmd" =~ $KEEP ]]; then kept+=("$row"); else mineP+=("$row"); fi
+    fi
+  elif [ "$ppid" = "1" ]; then
+    other+=("$row  [session ${sid:0:8}]")
+  fi
+done < "$tmp"
+echo "== this session ($SID): ${#mineP[@]} process(es)${mode:+ ($mode)}"
+for r in "${mineP[@]+"${mineP[@]}"}"; do echo "  $r"; done
+echo "== kept (GUI apps and system processes of this session: listed, never killed): ${#kept[@]}"
+for r in "${kept[@]+"${kept[@]}"}"; do echo "  $r"; done
+echo "== other sessions' orphans (not mine, never touched): ${#other[@]}"
+for r in "${other[@]+"${other[@]}"}"; do echo "  $r"; done
+if [ "$mode" = "--kill" ]; then
+  for r in "${mineP[@]+"${mineP[@]}"}"; do kill -TERM "${r%% *}" 2>/dev/null; done
+  sleep 3
+  for r in "${mineP[@]+"${mineP[@]}"}"; do p="${r%% *}"; kill -0 "$p" 2>/dev/null && kill -KILL "$p" 2>/dev/null && echo "  killed -9 $p"; done
+  echo "mine: sent TERM to ${#mineP[@]} orphan(s) of this session"
+fi

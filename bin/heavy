@@ -13,9 +13,10 @@
 # coordinates them, so their jobs add up and the fans spin. heavy is that coordination: every job
 # asks for units of capacity, waits its turn in one line, and starts only when the machine is calm.
 #
-# - The machine has HEAVY_UNITS units of capacity (default 4), shared by every session and repo on
-#   it. Set it to roughly the number of performance cores; more units than that only buy
-#   contention (a Node test suite that ran in 5.6 s on 4 workers took 5.7 s on 9). A job takes as
+# - The machine has HEAVY_UNITS units of capacity, shared by every session and repo on it. The
+#   default is one unit per performance core (hw.perflevel0.physicalcpu), or half the cores where
+#   the machine does not report them; more units than that only buy contention (a Node test
+#   suite that ran in 5.6 s on 4 workers took 5.7 s on 9). A job takes as
 #   many units as the cores it keeps busy, -w N, roughly its worker count:
 #     1  one process: a unittest or pytest run without xdist, one script, one mutant
 #     3  vitest --maxWorkers=3, pytest -n 3, make -j3, Playwright plus its browser and dev server
@@ -54,9 +55,10 @@ use Fcntl qw(:flock);
 use POSIX ();
 use Time::HiRes ();
 
+$ENV{HEAVY_SYSCTL} //= '/usr/sbin/sysctl';    # overridable for the tests
 my $usage = "usage: heavy [-w N] <seconds> <command> [args...]\n       heavy --status\n       heavy --urgent [TIME|off]\n";
 my $ncpu     = (sysctl('hw.ncpu') // 4) + 0;
-my $units    = $ENV{HEAVY_UNITS}    // 4;
+my $units    = $ENV{HEAVY_UNITS}    // default_units();
 my $max_wait = $ENV{HEAVY_MAX_WAIT} // 900;
 my $max_load = $ENV{HEAVY_MAX_LOAD} // 0.46 * $ncpu;
 my $max_mem  = $ENV{HEAVY_MAX_MEM}  // 85;    # % of RAM in use, counted as Activity Monitor does
@@ -77,8 +79,15 @@ for my $d ("$ENV{HOME}/.cache", $dir, $line_dir, $urgent_dir) { mkdir $d unless 
 my $session = $ENV{CLAUDE_CODE_SESSION_ID} // '';
 $session = '' unless $session =~ /^[\w-]{1,100}\z/;
 
+# One unit per performance core; half the cores (at least 1) where the machine does not report them.
+sub default_units {
+    my $p = sysctl('hw.perflevel0.physicalcpu');
+    return $p if defined $p && $p =~ /^[1-9]\d*\z/;
+    my $half = int($ncpu / 2);
+    return $half > 0 ? $half : 1;
+}
 sub sysctl {
-    my $v = `/usr/sbin/sysctl -n $_[0] 2>/dev/null`;
+    my $v = `$ENV{HEAVY_SYSCTL} -n $_[0] 2>/dev/null`;
     return undef if $? != 0;
     chomp $v;
     return $v;
@@ -211,7 +220,7 @@ sub top_processes {
                 unless (exists $cwd{$p}) {
                     my ($d) = `/usr/sbin/lsof -a -p $p -d cwd -Fn 2>/dev/null` =~ /^n(.*)$/m;
                     $d //= '?';
-                    $d =~ s{^\Q$ENV{HOME}\E/(?:gits/)?}{};
+                    $d =~ s{^\Q$ENV{HOME}\E/}{};
                     $cwd{$p} = "session $p in $d";
                 }
                 return $cwd{$p};

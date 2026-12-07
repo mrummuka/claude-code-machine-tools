@@ -91,7 +91,15 @@ for args in "-w 2 5 true" "-w2 5 true" "--width 2 5 true" "--width=2 5 true" "-w
 done
 HEAVY_UNITS=4 "$BIN" -w 5 5 true 2>/dev/null; check "-w above HEAVY_UNITS is a usage error" $? 2
 HEAVY_UNITS=0 "$BIN" 5 true 2>/dev/null; check "HEAVY_UNITS=0 is refused" $? 255
-(unset HEAVY_UNITS; "$BIN" --status 2>/dev/null | grep -q "of 4 "); check "the default is 4 units" $? 0
+want=$(sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || echo $(( $(sysctl -n hw.ncpu) / 2 )))
+(unset HEAVY_UNITS; "$BIN" --status 2>/dev/null | grep -q "of $want in use"); check "the default is one unit per performance core ($want)" $? 0
+(unset HEAVY_UNITS HEAVY_DEFAULT_WIDTH; "$BIN" --status 2>/dev/null | grep -q "a job without -w takes $(( want / 2 > 0 ? want / 2 : 1 ))"); check "the default width is half the units" $? 0
+# the default from a stubbed sysctl: performance cores when reported, else half the cores (at least 1)
+stub() { printf '#!/bin/sh\ncase "$2" in hw.perflevel0.physicalcpu) %s;; hw.ncpu) echo %s;; *) /usr/sbin/sysctl "$@";; esac\n' "$1" "$2" > "$T/sysctl"; chmod +x "$T/sysctl"; }
+status_line() { (unset HEAVY_UNITS HEAVY_DEFAULT_WIDTH; HEAVY_SYSCTL="$T/sysctl" "$BIN" --status 2>/dev/null | grep '^heavy units'); }
+stub 'echo 7' 12; case $(status_line) in *"of 7 in use (a job without -w takes 3)"*) ok "units follow the performance cores (7 reported)" ;; *) bad "stubbed perf cores: $(status_line)" ;; esac
+stub 'exit 1' 12; case $(status_line) in *"of 6 in use (a job without -w takes 3)"*) ok "no performance cores reported: half the cores" ;; *) bad "stubbed fallback: $(status_line)" ;; esac
+stub 'exit 1' 1; case $(status_line) in *"of 1 in use (a job without -w takes 1)"*) ok "a one-core machine still gets one unit" ;; *) bad "stubbed one core: $(status_line)" ;; esac
 
 fresh six
 for n in 1 2 3 4 5 6; do job "$BIN" "N$n" 2 -w 1 & done

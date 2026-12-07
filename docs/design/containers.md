@@ -10,7 +10,7 @@ process is idle while the VM works, so:
 
 - a classifier that looks at processes sees nothing heavy;
 - the job ends when the client exits, which for `docker run -d` and `docker compose up -d` is
-  immediately, while the containers keep running with no owner and no limit;
+  immediately, while the containers keep running with nobody responsible for them and no limit;
 - the VM's memory is allocated at start-up or as it grows, and is often not returned to macOS
   when containers stop.
 

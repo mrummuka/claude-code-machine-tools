@@ -290,7 +290,7 @@ JSON escape (`\n`) next to a word does not hide it.
 - The Gradle and Kotlin daemons, `mvnd`, the TypeScript server and similar daemons detach and
   outlive the job and its process group. `heavy` cannot stop them without breaking their
   purpose. The deny message for Gradle suggests `--no-daemon` for one-off runs; the
-  `--status` top list shows them with their owner as today.
+  `--status` top list shows them with the session that started them, as today.
 - The guard sees only what the agent sends through its tool interface. Work started by a
   person in a terminal is not guarded (it is not the problem being solved).
 

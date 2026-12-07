@@ -167,7 +167,14 @@ signals that the machine is out of memory; `used` and `headroom` are for plannin
 units, case-insensitive, decimals allowed: `512M`, `1.5G`); `--mem SIZE` and `--mem=SIZE` are the
 long forms. Without `-m`, a job reserves `HEAVY_DEFAULT_MEM` (proposed 1G; open decision 4 in
 heavy-v2.md). A reservation above `total - floor` is capped with a note, like `-w` above the unit
-count.
+count. The fit check is skipped when the memory gate is opened (`HEAVY_MAX_MEM` of 100 or more),
+which is how the existing tests already say "ignore memory", so they keep passing unchanged on a
+machine whose memory is full.
+
+During design the machine had 4.2 GiB available and a 10% floor of 3.2 GiB, so a 1 GiB default
+reservation would not have fitted and every job would have waited. The existing 85% gate would
+have held them anyway (86.8% in use), so the default changes little on a full machine; on a
+machine with room it is what keeps two large jobs from starting together.
 
 The classifier's memory hint goes into the guard's suggested command, so agents get a sensible
 `-m` without having to know it.
@@ -191,8 +198,9 @@ includes what those jobs have allocated. A job that reserved 4 GB and uses 3 GB 
 
 ### The sampler
 
-While the job runs, the `heavy` wrapper (which is otherwise asleep in `waitpid`) wakes every 10 s
-via `alarm`-free polling (`waitpid` with `WNOHANG` and a 10 s sleep), runs one
+While the job runs, the `heavy` wrapper (which today blocks in `waitpid`) instead loops: a
+non-blocking `waitpid`, then a 10 s sleep that a `SIGCHLD` handler interrupts, so the end of the
+job is still noticed at once. Each wake-up runs one
 `ps -Ao pgid=,rss=` (12 ms), sums RSS over the job's process group, and rewrites `current` and
 `peak` in its lease file. Cost: 12 ms per 10 s per running job, about 0.1% of one core.
 

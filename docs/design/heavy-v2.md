@@ -166,6 +166,10 @@ https://docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli/allowing-
 - U10. A research summary reported that, without managed settings, a Claude Code plugin "mod" can
   approve a call a PreToolUse hook blocked (https://code.claude.com/docs/en/permissions). Not read
   first-hand.
+- U11. Claude Code details reported by a research summary but not read first-hand: `Task` as an
+  older name of the launch tool (the wiring matches `Agent|Task` to be safe), the hook
+  `statusMessage` field, and the Bash tool's default timeout of 2 minutes (the reference's example
+  input shows `120000` ms).
 
 ## 4. Architecture
 
@@ -271,7 +275,7 @@ Claude sessions stay valid because the Claude key's id part is the same string.
 
 | Component | On its own failure | Why | Who notices |
 |---|---|---|---|
-| Guard hook (any internal error, bad input, missing module) | **open**: exit 0, no decision | A broken guard must not block every shell call of every session. Copilot treats a non-zero exit as deny, so the guard wraps everything in `eval` and always exits 0 except for a deliberate deny. | `guard.error` in the log; `heavy --status` prints "guard errors in the last 24 h: N (last: ...)" in its first lines; the guard also writes one line to stderr, which Claude Code shows as a hook error notice |
+| Guard hook (any internal error, bad input, missing module) | **open**: exit 0, no decision | A broken guard must not block every shell call of every session. Copilot treats a non-zero exit as deny, so the guard wraps everything in `eval` and always exits 0 except for a deliberate deny. | `guard.error` in the log; `heavy --status` prints "guard errors in the last 24 h: N (last: ...)" in its first lines; the guard also writes one line to stderr (where each agent shows hook stderr on a successful exit is not relied on) |
 | Guard timeout (hook config `timeout` 5 s for shell calls) | open (both agents) | Same | The guard logs its own duration; calls above 1 s are reported by `--report guard` |
 | Rules file syntax error | that line ignored, others apply | One typo must not disable all rules | `heavy --check-rules`; a deny message names a broken rules file once a day |
 | Classifier says "unknown" | open (pass, logged) | Denying the unknown would deny most of what agents run | `--report unknown`, long-running unknowns as false-negative candidates |
@@ -469,8 +473,8 @@ Each line: the pick, then the rejected alternative. Details are in the feature f
 - **Deferred: injecting `-Xmx`, `MAVEN_OPTS`, `NODE_OPTIONS`**: it changes how builds behave;
   advice in deny messages only.
 - **Deferred: adapters for other agents** (Cursor, Gemini CLI, OpenAI Codex CLI, Cline). The core
-  is agent-agnostic; Cursor documents `beforeShellExecution`/`preToolUse` hooks with decisions
-  (https://cursor.com/docs/agent/hooks); the others are UNVERIFIED.
+  is agent-agnostic. Cursor appears to document `beforeShellExecution`/`preToolUse` hooks with decisions
+  (https://cursor.com/docs/agent/hooks, reported by a search, not read first-hand); the others are UNVERIFIED.
 - **Deferred: Makefile target analysis.** `make` is heavy unless a rule says otherwise.
 - **Challenged: holding subagent launches.** Subagents are mostly remote model time; their local
   cost is the heavy jobs they start, which `heavy` already queues. The gate is kept small (phase

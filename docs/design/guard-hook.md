@@ -216,8 +216,8 @@ Differences that matter:
 
 ### Later adapters (not designed)
 
-Cursor documents `beforeShellExecution` and `preToolUse` hooks with allow/deny decisions
-(https://cursor.com/docs/agent/hooks); Gemini CLI, OpenAI Codex CLI and Cline may have similar
+Cursor appears to document `beforeShellExecution` and `preToolUse` hooks with allow/deny decisions
+(https://cursor.com/docs/agent/hooks; not read first-hand); Gemini CLI, OpenAI Codex CLI and Cline may have similar
 hooks (UNVERIFIED). Each would be one more input/output pair in the adapter table; the core is
 unchanged.
 

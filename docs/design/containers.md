@@ -33,11 +33,11 @@ were not installed; their details below are UNVERIFIED.
 
 | Form | Verdict | Hints |
 |---|---|---|
-| `run` / `create` + `start` in the foreground | heavy | width = `--cpus` rounded up, else 2; mem = `--memory`, else 2G; limit from the guard default 1800 |
+| `run` / `create` + `start` in the foreground | heavy | width = `--cpus` rounded up, else 2; mem = `--memory` when given (the container's own cap), else none; limit from the guard default 1800 |
 | `run -d` / `--detach`, `compose up -d`, `start` | service (container) | as above; must use `--hold-container` (section 4) or be wrapped with a limit |
-| `compose up` (foreground) | service | width 3, mem 4G |
-| `build`, `buildx build`, `compose build`, `container build` | heavy | width 3, mem 4G, limit 1800; `--cpus`/`--memory` are not build flags, so the hint is the queue only |
-| `pull`, `compose pull` | heavy | width 1, mem 512M (download and extraction) |
+| `compose up` (foreground) | service | width 3 |
+| `build`, `buildx build`, `compose build`, `container build` | heavy | width 3, limit 1800; `--cpus`/`--memory` are not build flags, so the hint is the queue only |
+| `pull`, `compose pull` | install | width 1, limit 600 (download and extraction; the `install` class, classifier.md section 4) |
 | `exec` | unknown (it runs whatever is inside; `exec ... mvn test` is classified by the inner command when it is a known tool: heavy) | |
 | `ps`, `images`, `logs`, `inspect`, `version`, `info`, `stop`, `kill`, `rm`, `rmi`, `network *`, `volume ls`, `compose ps/logs/down/stop/config` | light | |
 | `machine start` (podman), `colima start`, `container system start` | service | width 1; starting a VM is a long-lived, memory-heavy act. Logged as `container.vm_start` |
@@ -45,11 +45,14 @@ were not installed; their details below are UNVERIFIED.
 ## 3. Limits and labels
 
 **CPU and memory flags.** The deny message for a foreground `run` without `--cpus` or `--memory`
-suggests them, matching the reservation: `heavy -w 2 -m 2G 1800 docker run --cpus 2 --memory 2g ...`.
-This makes the container stay inside what the job reserved. `heavy` itself does not add them by
+suggests `--cpus` matching the width: `heavy -w 2 1800 docker run --cpus 2 ...`. When the command
+has `--memory`, the suggestion carries the same `-m`, so the job reserves what the container may
+use. Memory figures beyond that come from measured peaks like any class (machine-probes.md
+section 6); a container VM's memory is not in the job's process group, so `heavy suggest-memory`
+marks container classes "not measurable" rather than proposing a number from the client's RSS. `heavy` itself does not add these flags by
 default: some workloads need more, and silently capping a database container causes confusing
-failures. `--container-limits` (opt-in) makes `heavy` insert `--cpus=<width> --memory=<mem>` after
-the `run`/`create` subcommand when they are absent.
+failures. `--container-limits` (opt-in) makes `heavy` insert `--cpus=<width>`, and `--memory=<mem>` when the
+job has a reservation, after the `run`/`create` subcommand when they are absent.
 
 **Labels.** For `run` and `create` (Docker, Podman, nerdctl), `heavy` inserts labels after the
 subcommand, always (they change nothing about how the container runs):
@@ -116,7 +119,7 @@ runtime running" and no client is called. `heavy` never starts a runtime.
 `--status` lists host processes of container VMs with their CPU and memory, by command name:
 `com.apple.Virtualization.VirtualMachine` (Virtualization.framework guests), `qemu-system-*`,
 `krunkit`, `vfkit`, `limactl`, and Docker Desktop and OrbStack helpers (names UNVERIFIED, U9; to
-be confirmed with each runtime in phase 6). This uses the `ps` output `--status` already reads; no
+be confirmed with each runtime in phase 4). This uses the `ps` output `--status` already reads; no
 runtime API is called.
 
 Rejected: asking each runtime for its VM's internal load (`docker stats`, SSH into the VM). It
@@ -124,7 +127,7 @@ needs the runtime running and responsive, differs per runtime, and the host view
 "is the machine busy".
 
 What remains advisory: the VM's configured memory (Docker Desktop and Podman machines take a
-fixed size) is outside `heavy`'s control. `--doctor` prints the configured VM size where it can
+fixed size) is outside `heavy`'s control. `heavy doctor` prints the configured VM size where it can
 read it cheaply (`podman machine inspect`), next to physical memory, and suggests lowering it
 when it exceeds a third of RAM.
 

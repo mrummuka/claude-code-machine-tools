@@ -14,15 +14,18 @@ Each finding has a **verdict**:
 | `light` | known to be cheap (`mvn --version`, `docker ps`, `npm view`) | pass |
 | `quick` | a heavy tool narrowed to a small target (one test file, `pytest --lf`) | pass if it has a time limit (`heavy --quick`, `perl -e 'alarm ...'`, `timeout`); else deny with the quick form |
 | `heavy` | needs the queue | deny with the wrapped form |
+| `install` | a package install or dependency download (section 4) | deny with the wrapped form, small width |
 | `service` | never ends by itself (dev server, watch mode, emulator, `compose up`) | deny unless wrapped with a limit and backgrounded; watch modes denied with their one-shot form |
 | `unknown` | not recognised | pass, logged |
 | `wrapped` | already under `heavy` (or `heavy --quick` for quick verdicts) | pass |
 
-and, for `heavy`, `quick` and `service`, **hints**: `width` (units), `mem` (bytes), `limit`
-(seconds), and `reason` (which rule or resolver decided, for the deny message and the log).
+and, for `heavy`, `install`, `quick` and `service`, **hints**: `width` (units), `mem` (bytes, only when a
+rule sets one), `limit` (seconds), and `reason` (the id of the rule or resolver that decided, for the
+message and the log: `b:<name>` for a built-in rule, `u:<line>` and `r:<line>` for user and repo
+rules, `x:<resolver>` for a resolver; decisions-log.md section 2).
 
 The summary verdict of a command line is the most severe of its findings
-(`service` > `heavy` > `quick` > `unknown` > `light`), excluding findings inside a `heavy`
+(`service` > `heavy` > `install` > `quick` > `unknown` > `light`), excluding findings inside a `heavy`
 wrapper. Width hints of a list are the maximum, not the sum: `a && b` runs one after the other.
 Pipelines (`a | b`) run together, so their widths add, capped at the unit count.
 
@@ -99,18 +102,20 @@ Built-in rules live in `share/heavy/rules.default` (the same format users write,
 they are readable and are tested by the same parser. Anything that needs code (reading
 `package.json`, extracting worker counts from flags) is a **resolver** in `Heavy::Classify`.
 
-Default hints. Widths assume a 4-unit machine and are capped at the unit count; memory figures are
-starting points to be replaced by learned values (heavy-v2.md, deferred work).
+Default hints. Widths assume a 4-unit machine and are capped at the unit count. The memory column
+is a starting guess shown by `heavy classify` for orientation only: no reservation is made from it.
+Reservations come from measured peaks, through `heavy suggest-memory` and a rule the person writes
+(machine-probes.md section 6).
 
 | Tool and form | Verdict | width / mem / limit | Notes |
 |---|---|---|---|
 | `mvn` / `mvnw` lifecycle goals (`compile`, `test`, `verify`, `package`, `install`, `-pl ... test`) | heavy | 3 / 4G / 1800 | width from `-T N` (or `-T 1C` = cores); advice: `-T 3` |
-| `mvn --version`, `-v`, `help:*`, `dependency:tree` | light | | |
+| `mvn --version`, `-v`, `help:*`, `dependency:tree` | light | | `dependency:tree` reads the local repository; other `dependency:*` goals download, see `install` |
 | `mvn -Dtest=One test` (one class) | quick | 1 / 2G / 300 | JVM start-up dominates |
 | `gradle`/`gradlew` tasks `build`, `test`, `assemble*`, `check`, `connected*`, `lint*` | heavy | 3 / 4G / 1800 | width from `--max-workers N`; the Gradle daemon outlives the job (section 8) |
 | `gradle --version`, `tasks`, `help`, `projects` | light | | starts a daemon, noted in the log |
 | `npm|pnpm|yarn|bun` `test`, `t`, `run X`, `X` (pnpm/yarn script shorthand) | resolved (section 5) | | |
-| `npm ci`, `npm install` (no args or with args), `pnpm install`, `yarn install`, `bun install` | heavy | 1 / 1G / 600 | open decision 2 in heavy-v2.md |
+| `npm ci`, `npm install`, `pnpm install`, `yarn install`, `bun install` | install | 1 / - / 600 | see "Package installs" below |
 | `npm view|info|ls|outdated|config|whoami|help|--version|-v`, `npm pack --dry-run` | light | | |
 | `node --test` | heavy | `--test-concurrency=N` or 2 / 1G / 900 | |
 | `node --test FILE` (one file) | quick | 1 | |
@@ -129,7 +134,7 @@ starting points to be replaced by learned values (heavy-v2.md, deferred work).
 | `vite build`, `next build`, `webpack`, `rollup -c`, `astro build`, `nuxt build`, `turbo run X`, `nx run-many` | heavy | 2 (turbo/nx: 3) / 2G / 900 | |
 | `vite`, `vite dev`, `next dev`, `npm run dev` (resolved), `webpack serve` | service | 1 / 1G / 3600 | |
 | `playwright test` | heavy | `--workers=N` + 1 or 3 / 3G / 1800 | advice: `--workers=2` |
-| `playwright install` | heavy | 1 / 1G / 900 | download and extraction |
+| `playwright install` | install | 1 / - / 1800 | download and extraction |
 | `cypress run` | heavy | 3 / 3G / 1800 | `cypress open` service |
 | `cargo build|test|check|clippy|bench|run|install` | heavy | `-j N` or 3 / 3G / 1800 | advice: `-j 3` |
 | `cargo --version|metadata|tree|fmt` | light | | |
@@ -146,10 +151,47 @@ starting points to be replaced by learned values (heavy-v2.md, deferred work).
 | `pre-commit run --all-files` | heavy | 2 / 1G / 900 | |
 | `mutmut run`, `stryker run`, `cosmic-ray exec` | heavy | 3 / 2G / 3600 | mutation sweeps |
 | `ffmpeg`, `HandBrakeCLI` | heavy | 2 / 1G / 3600 | |
-| `brew install|upgrade|reinstall` | heavy | 1 / 1G / 1800 | may build from source |
-| `pip install`, `uv sync`, `poetry install` | heavy | 1 / 1G / 600 | open decision 2 |
+| `brew install|upgrade|reinstall` | install | 1 / - / 1800 | may build from source |
+| `pip install`, `uv sync`, `poetry install`, `bundle install`, `cargo fetch`, `go mod download`, `mvn dependency:*` (except `tree`) | install | 1 / - / 600 | |
 
 Anything not in the table and not matched by a rule is `unknown`.
+
+### Package installs: the `install` class
+
+Installs (`npm ci`, `npm install`, `pnpm install`, `yarn install`, `bun install`, `pip install`,
+`pip install -r`, `uv sync`, `uv pip install`, `poetry install`, `pipenv install`, `bundle install`,
+`cargo fetch`, `go mod download`, `mvn dependency:go-offline`, `mvn dependency:resolve`,
+`gradle --refresh-dependencies` without a build task, `pod install`, `brew install|upgrade`,
+`playwright install`) are their own class rather than `heavy`, because their profile differs: a
+burst of CPU and disk for extraction, compilation of native modules, and post-install scripts,
+mostly short, with long stretches of waiting on the network.
+
+Defaults: width 1, limit 600 s (1800 s for `brew` and `playwright install`, which can build or
+download a lot), and no memory hint. Network-aware: when the probe snapshot is fresh and shows no
+default route (offline), the guard's message says so instead of suggesting the queue, because the
+install will fail anyway; when the command carries `--offline`, `--prefer-offline` or
+`--frozen-lockfile` with a populated cache, the limit drops to 300 s. These are hints in the
+suggested command, not gates. (The guard does not probe the network itself: it reads only the cached
+snapshot, which records whether `route -n get default` succeeded at its last refresh. That call is
+made with the 60-second fields and measured under 10 ms on the design machine. No default route is a
+reliable "offline"; a route is not proof of a working network, so only the offline case changes
+the message.)
+
+Builds that are not installs stay `heavy` even when they also fetch: `cargo build`, `go build`,
+`mvn install` (the Maven lifecycle phase, which compiles and tests), `gradle build`.
+
+Known false positives, and how they are handled:
+
+| Case | Handling |
+|---|---|
+| `npm install -g <small tool>`, `pipx install <tool>`, `uv tool install <tool>` | still `install`: a global install also resolves, downloads and may run scripts. Accepted: the cost is one wrapped retry, and a user rule (`light npm install -g prettier`) silences a recurring one |
+| `npm install <one package>` in a project | `install`: npm resolves and rewrites the whole tree, so it is not cheaper than `npm ci` in practice |
+| `pip install -e .` of a pure-Python project | `install`: fast, but indistinguishable from one with native extensions without reading `pyproject.toml`; accepted |
+| `pip install --dry-run`, `npm install --dry-run`, `npm ls`, `pip list`, `pip show`, `uv pip list` | `light` |
+| `bundle install` with everything vendored | `install` (short): accepted |
+
+The would-deny report (guard-hook.md section 2) lists install catches that finished in under
+10 s, so recurring cheap cases surface during the observe week and get a rule.
 
 ## 5. Resolvers that read files
 
@@ -193,7 +235,7 @@ light                               make lint
 heavy       -w 4 -m 8G              ollama run *
 ```
 
-- `verdict` is one of `heavy`, `quick`, `service`, `light`.
+- `verdict` is one of `heavy`, `install`, `quick`, `service`, `light`.
 - `options` use `heavy`'s own spelling: `-w N`, `-m SIZE`, `-t SECONDS`.
 - `pattern` is matched against the normalised command (section 3): head and arguments joined by
   single spaces, after unwrapping and runner re-dispatch. `*` matches any text including spaces,
@@ -230,13 +272,13 @@ editing the repo could otherwise write `light *` and be done.
 
 - Untrusted (default): a repo rule applies only when it **tightens**: verdict `heavy` or `service`,
   or larger hints than the built-in result. `light` and `quick` lines are ignored, and listed by
-  `heavy --check-rules` as "ignored until trusted".
-- `heavy --trust` (run by the person, in the repo) records `<absolute path of the rules file>
+  `heavy check-rules` as "ignored until trusted".
+- `heavy trust` (run by the person, in the repo) records `<absolute path of the rules file>
   <sha256 of its content>` in `$HEAVY_CONFIG_DIR/trusted`. Trusted rules apply in full while the
   file's hash matches. Any edit (by an agent or a merge) silently returns it to untrusted until
   trusted again; the guard's deny message says so when an ignored loosening rule would have
   matched. This is the `direnv allow` model.
-- The guard refuses to run `heavy --trust` itself: a Bash call containing `heavy --trust` gets a
+- The guard refuses to run `heavy trust` itself: a Bash call containing `heavy trust` gets a
   deny with "only a person runs this". It is a speed bump against an agent that read this
   document, not a security boundary (5.2 in heavy-v2.md).
 - Cost: `Digest::SHA` (about 5 ms) only when a repo rules file exists, contains loosening lines,
@@ -251,7 +293,7 @@ finding: built-in heads, resolver triggers (`npm`, `pnpm`, `yarn`, `bun`, `git`,
 rule. The regex is compiled into `$HEAVY_CONFIG_DIR/prefilter` (one line) whenever a rules file
 is newer than it, so the fast path reads one small file. Untrusted repo rules with new heads are
 not in the prefilter; those rules still take effect when the command reaches the matching path
-for another reason, and `--check-rules` says so. Words are matched with word boundaries, so a
+for another reason, and `heavy check-rules` says so. Words are matched with word boundaries, so a
 JSON escape (`\n`) next to a word does not hide it.
 
 ## 7. Hard cases, decided
@@ -303,6 +345,8 @@ JSON escape (`\n`) next to a word does not hide it.
 heavy      3      -             cd x && mvn test | tee log
 light      -      -             mvn --version
 heavy      3      npm-vitest    npm run check
+install    1      -             npm ci
+light      -      -             npm install --dry-run
 quick      1      -             pytest tests/test_one.py::test_a
 service    -      -             vitest
 wrapped    -      -             heavy -w 3 600 npx vitest run --maxWorkers=3
@@ -329,24 +373,38 @@ Which test catches which regression (mutation-check expectations):
 | trust not invalidated on edit | fixture `repo-trusted-edited` row |
 | package script cycle not stopped | fixture `npm-cycle` row (must end, verdict unknown) |
 | `--no-verify` push still resolved | `git push --no-verify` row |
+| `install` merged into `heavy` (width 3 suggested for `npm ci`) | `npm ci` width row |
 
 **False-negative measurement over time.** The calls log (decisions-log.md) records every shell
-call's duration, and for calls longer than 30 s their redacted command; the decisions log has
-the verdict of every call that reached the matching path. `heavy --report fn
-[--since 7d]` lists passed calls that ran longer than 30 s, grouped by normalised head, with
-counts and total time. The tracked number is:
+call's duration, and for calls longer than 30 s their shape (program, subcommand, flag names,
+argument count; never argument values) and keyed hash; the decisions log has the verdict and rule
+of every call that reached the matching path. `heavy report fn [--since 7d]` lists passed calls that
+ran longer than 30 s, grouped by shape, with counts and total time. The tracked number is:
 
 ```
 false-negative share = time in passed (light/unknown) calls longer than 30 s
                        / (that time + time in wrapped heavy jobs)
 ```
 
-over a week. It is printed by `--report fn` and recorded weekly in a `report.summary` event, so a
-trend is visible. Each reviewed false negative becomes a corpus row (`--report fn --corpus`
-prints candidate rows to paste, with the command redacted as in the log) and, when general, a
-built-in rule. False positives are measured the same way from the other side: `--report denies`
-lists denied commands whose wrapped retry ran under 10 s; those are candidates for `quick` or
-`light`.
+over a week. It is printed by `heavy report fn` and recorded weekly in a `report.summary` event, so a
+trend is visible. Each reviewed false negative becomes a corpus row and, when general, a built-in
+rule. `heavy report fn --corpus` prints candidate rows as **templates**: the shape with each
+argument replaced by a placeholder (`unknown - - ./gradlew <arg> --parallel`), which the person
+fills in from the repo or from the agent's own transcript. False positives are measured the same
+way from the other side: `heavy guard report --fp` lists would-denied commands that ran under
+10 s; those are candidates for `quick` or `light` rules.
+
+What shape-only logging loses, and how review copes:
+
+- The exact command is gone, so a candidate cannot be replayed through `heavy classify` straight
+  from the report. Where the shape is not enough (a script whose arguments change what it does),
+  the person switches the log to `redacted` mode for a few days (decisions-log.md section 5) or
+  reads the agent's transcript, which already holds the full command.
+- Grouping is by shape, so `pytest tests/a.py` and `pytest tests/` fall into one group
+  (`pytest <arg>`). The duration spread in the group (median and max) shows when a group mixes a
+  cheap and an expensive form; such a group is flagged "mixed" for review.
+- The keyed hash still tells repeats of one command apart from different commands with the same
+  shape, so counts of distinct commands stay correct.
 
 Duration is a proxy: a 40-second `curl` download is long but not heavy. The report shows CPU time
 for wrapped jobs only (unwrapped calls' CPU is not observable cheaply), so review is a human step.

@@ -3,41 +3,54 @@
 Status: proposal, not implemented. Date: 2026-12-07.
 
 This is the design for the next version of `heavy` and the tools around it. It covers nine feature
-areas. Five of them have their own file because the detail would make this one unreadable:
+areas. Six of them have their own file because the detail would make this one unreadable:
 
 | File | Covers |
 |---|---|
 | [classifier.md](classifier.md) | which commands are heavy, the rules file and its trust model, the test corpus, false-negative measurement (feature 4) |
-| [guard-hook.md](guard-hook.md) | enforcement through agent hooks: Claude Code and GitHub Copilot CLI adapters, deny/rewrite/ask, latency, the subagent-launch gate (features 1, 2, 3, 5) |
-| [machine-probes.md](machine-probes.md) | probe layer and cache, swap-out rate, thermal state, battery, "real free RAM", QoS, per-job memory reservations (features 6, 7) |
-| [decisions-log.md](decisions-log.md) | the append-only decisions log, redaction, rotation, query commands (feature 8) |
+| [guard-hook.md](guard-hook.md) | the guard: observe and enforce modes, `heavy guard report`, latency, adapters (Claude Code now, GitHub Copilot CLI deferred), subagent-launch logging (features 1, 2, 3, 5) |
+| [packaging.md](packaging.md) | the guard as an opt-in Claude Code plugin: options compared, verified plugin facts, layout, install, what the plugin must not do |
+| [machine-probes.md](machine-probes.md) | probe layer and cache, swap-out rate, thermal state, battery policy, "real free RAM", QoS, memory monitoring and reservations (features 6, 7) |
+| [decisions-log.md](decisions-log.md) | the append-only decisions log, shape-only records, rotation, query commands (feature 8) |
 | [containers.md](containers.md) | Docker, Podman and similar runtimes (feature 9) |
 
 This file holds what spans all of them: what exists, verified facts, architecture, layout,
 failure modes, threat model, performance budgets, compatibility, phases, the proposed issue list
-and the open decisions.
+and the decisions taken.
 
 ## 1. Summary
 
 `heavy` today is a polite queue: it works for agents that remember to use it. Agents forget,
-improvise, or do not know. v2 adds a **guard**: a small, fast hook executable that every agent
-tool call passes through, which recognises heavy commands that are not wrapped and denies them
-with the exact wrapped command to run instead. Around that:
+improvise, or do not know. v2 adds a **guard**: a small, fast hook executable, packaged as an
+opt-in Claude Code plugin, that every shell call of an agent passes through. It recognises heavy
+commands that are not wrapped in `heavy`. It starts in **observe** mode: it logs what it would
+have denied, with the exact wrapped command, and lets the command run. Only after a week of data
+supports it does the person switch it to **enforce** (`heavy guard enforce`), where it denies with
+that wrapped command as the message. Around that:
 
 - a **classifier** shared by the guard and `heavy` (one place that knows that `mvn test` is
-  heavy, `mvn --version` is not, and `npm run check` is whatever `package.json` says);
-- a **decisions log** (JSON Lines) that records every decision, so false positives, false
-  negatives, bypasses and gate trips can be counted rather than guessed;
+  heavy, `mvn --version` is not, `npm ci` is an install, and `npm run check` is whatever
+  `package.json` says);
+- a **decisions log** (JSON Lines) that records every decision as the command's shape, never its
+  arguments, so false positives, false negatives, bypasses and gate trips can be counted rather
+  than guessed;
 - a **probe layer** that replaces today's per-poll process spawns and the 2-second swap sample
   with one batched, cached snapshot, and adds swap-out rate, thermal pressure and battery state;
-- **memory reservations** (`-m 4G`) next to the existing core units;
-- an **agent-agnostic core with thin adapters**, Claude Code first, GitHub Copilot CLI second;
-- a **subagent-launch gate** that denies (after a short hold) new subagents while the machine is busy;
-- **container rules** that count container work as heavy and make leftovers findable.
+- **memory monitoring first**: every job's peak memory is recorded per command class, and
+  `heavy suggest-memory` proposes per-class reservations from that data; `-m` reservations are
+  accounted next to the existing core units;
+- **subagent-launch logging** (the machine's state at each launch and what followed), with a
+  measurable criterion for building a launch gate later;
+- **container rules** that count container work as heavy and make leftovers findable;
+- an **agent-agnostic core with thin adapters**: Claude Code now; GitHub Copilot CLI designed but
+  deferred, not scheduled.
 
-The first shippable phase is the classifier plus the deny hook plus the log, because that alone
-closes the largest gap (unwrapped heavy commands) and starts producing the data every later
-phase is tuned with.
+The core tools stay standalone: a person who installs `heavy` without the plugin gets no hooks and
+sees no change apart from the fixes and new options.
+
+The first shippable phase is the classifier, the observe-mode guard as a plugin, and the log,
+because that measures the largest gap (unwrapped heavy commands) without any risk of blocking
+work, and produces the data every later step is tuned with.
 
 ## 2. What exists, and what is weak
 
@@ -163,43 +176,58 @@ https://docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli/allowing-
 - U8. The exact formula behind `kern.memorystatus_level`.
 - U9. Names of the host processes of Docker Desktop, Colima, OrbStack VMs; Podman's VM type
   `libkrun` was observed (`podman machine list`), its process name was not.
-- U10. A research summary reported that, without managed settings, a Claude Code plugin "mod" can
-  approve a call a PreToolUse hook blocked (https://code.claude.com/docs/en/permissions). Not read
-  first-hand.
+- U10. Resolved: read first-hand in https://code.claude.com/docs/en/hooks-guide. Without managed
+  settings and without Team or Enterprise sign-in, a plugin "mod" can approve a call a PreToolUse
+  hook blocked. Accepted with the other "the person can bypass it" cases (5.2).
 - U11. Claude Code details reported by a research summary but not read first-hand: `Task` as an
   older name of the launch tool (the wiring matches `Agent|Task` to be safe), the hook
   `statusMessage` field, and the Bash tool's default timeout of 2 minutes (the reference's example
   input shows `120000` ms).
+- U12. Plugin facts that could not be confirmed (whether a project's `disableAllHooks` also stops
+  plugin hooks, plugin hooks inside subagents, `--bare` runs): see packaging.md section 1, which also
+  lists the plugin facts that were verified.
 
 ## 4. Architecture
 
 ```
-            agent tool call (Bash / Agent / Copilot bash / task)
+     opt-in plugin "heavy-guard": hooks/hooks.json + hooks/run-guard (shim, no logic)
+                              |
+            agent tool call (Bash / Agent; Copilot later)
                               |
                  +------------v-------------+
-                 |  bin/heavy-guard         |  adapter: claude | copilot  (stdin JSON -> Call)
-                 |    normalise -> decide   |  decision -> agent JSON / exit code
+                 |  bin/heavy-guard         |  adapter: claude (copilot deferred)
+                 |    normalise -> decide   |  mode: observe (default) | enforce
                  +----+------------+--------+
                       |            |
-          Heavy::Classify     Heavy::Gate (agent launches only)
+          Heavy::Classify     launch logging (Agent calls)
           Heavy::Shell             |
           Heavy::Rules        Heavy::Probe  <--- snapshot cache (5 s TTL)
                       |            |
                       +-----+------+
                             v
-                      Heavy::Log  ---> decisions.jsonl, calls.jsonl
+                      Heavy::Log  ---> decisions.jsonl, calls.jsonl  (command shapes only)
                             ^
                             |
    bin/heavy (CLI) ---------+--- units, line, urgent (unchanged flock design)
-     -w N, -m SIZE, --quick, --status, --log, --report, --explain, --classify, --trust
-     lease files authenticate HEAVY_HELD; sampler writes memory use of the running job
+     -w N, -m SIZE, --quick, --status, --urgent
+     heavy guard report|enforce|observe, heavy log, heavy explain, heavy report, heavy classify,
+     heavy suggest-memory, heavy check-rules, heavy trust, heavy doctor
+     lease files authenticate HEAVY_HELD; a sampler records each job's memory
 ```
+
+New commands are words (`heavy guard report`), not options. They cannot clash with the job form,
+whose first argument is always a number of seconds or an option. The existing `--status` and
+`--urgent` keep their spelling.
 
 ### 4.1 Components
 
-- **`bin/heavy`** stays the one command users and agents call. New options are additive.
+- **`bin/heavy`** stays the one command users and agents call. New options and commands are
+  additive. It never needs the plugin.
+- **The plugin** (packaging.md) carries only hook wiring and a shim that runs the installed
+  `heavy-guard`; it is the only thing that makes the guard run, and it is opt-in.
 - **`bin/heavy-guard`**: the hook entry point, separate so that its start-up loads only what the
-  common path needs. It is called as `heavy-guard --agent claude` or `--agent copilot`. A second
+  common path needs. It is called as `heavy-guard --agent claude` (`--agent copilot` later). Linked
+  by `install.sh` but inert until the plugin is installed. A second
   executable rather than `heavy --guard`: `bin/heavy` loads `POSIX` and `Time::HiRes` at start
   (7 to 8 ms measured for those two alone) and will grow with the queue, status and reports; the
   guard's non-matching path must load none of that.
@@ -211,8 +239,9 @@ https://docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli/allowing-
   simple commands (see classifier.md).
 - **`Heavy::Classify`** and **`Heavy::Rules`**: verdicts and the rules files.
 - **`Heavy::Probe`**: one snapshot of the machine, cached in a file, shared by `heavy`, the guard's
-  launch gate and `--status`.
-- **`Heavy::Log`**: append-only JSON Lines writer, redaction, rotation, readers for the reports.
+  launch logging and `--status`.
+- **`Heavy::Log`**: append-only JSON Lines writer, command shapes (and opt-in redaction), rotation,
+  readers for the reports.
 - **`Heavy::State`**: paths, permissions, lease files, session identity.
 
 ### 4.2 Code layout: modules in `lib/`
@@ -238,8 +267,9 @@ scope.
 | Units, line, urgent flags (unchanged) | `~/.cache/heavy-slots/` | `HEAVY_DIR` | dir 0700 (was 0755) |
 | Lease files of running jobs, memory reservations | `$HEAVY_DIR/lease/<pid>` | as above | 0600 |
 | Probe snapshot cache, gate hysteresis state | `$HEAVY_DIR/probe`, `$HEAVY_DIR/gate` | as above | 0600 |
-| Decisions log, calls log | `${XDG_STATE_HOME:-~/.local/state}/heavy/` | `HEAVY_STATE_DIR` | dir 0700, files 0600 |
-| Copilot session map | `$HEAVY_STATE_DIR/sessions/` | as above | 0600 |
+| Decisions log, calls log, the hashing key | `${XDG_STATE_HOME:-~/.local/state}/heavy/` | `HEAVY_STATE_DIR` | dir 0700, files 0600 |
+| Copilot session map (deferred) | `$HEAVY_STATE_DIR/sessions/` | as above | 0600 |
+| Plugin (wiring only) | `plugin/` in this repo, installed through Claude Code's plugin manager | none | as installed |
 | User rules, guard settings, trusted repo rules | `${XDG_CONFIG_HOME:-~/.config}/heavy/{rules,guard.conf,trusted}` | `HEAVY_CONFIG_DIR` | as the user's |
 | Repo rules | `<repo root>/.heavy/rules` | none | untrusted by default |
 | Built-in rules | `share/heavy/rules.default` in this repo | none | read-only |
@@ -256,7 +286,8 @@ A **session key** is `<agent>:<id>`:
 
 1. `claude:<CLAUDE_CODE_SESSION_ID>` when that variable is set (fast path; observed to be
    inherited by every child of a Claude Code session).
-2. `copilot:<sessionId>` for Copilot CLI. The hook input carries the id; children may not (U2).
+2. `copilot:<sessionId>` for Copilot CLI (deferred with its adapter; kept here so the core does
+   not block it). The hook input carries the id; children may not (U2).
    The guard's `sessionStart` handler writes `sessions/copilot-<pid>` = id, where `<pid>` is the
    nearest ancestor of the hook process whose command is the Copilot CLI. `heavy` and `mine`
    resolve a session by walking their own ancestors (one `ps -Ao pid=,ppid=,comm=`, 12 ms) to a
@@ -271,20 +302,24 @@ Claude sessions stay valid because the Claude key's id part is the same string.
 
 ## 5. Cross-cutting design
 
+Where this section says the guard denies, that is enforce mode. In the default observe mode the
+same decision is logged as a would-deny and the call runs (guard-hook.md section 2); the two
+refusals that protect the guard's own settings (`heavy trust`, `heavy guard ...`) apply in both.
+
 ### 5.1 Fail open or fail closed, per component
 
 | Component | On its own failure | Why | Who notices |
 |---|---|---|---|
-| Guard hook (any internal error, bad input, missing module) | **open**: exit 0, no decision | A broken guard must not block every shell call of every session. Copilot treats a non-zero exit as deny, so the guard wraps everything in `eval` and always exits 0 except for a deliberate deny. | `guard.error` in the log; `heavy --status` prints "guard errors in the last 24 h: N (last: ...)" in its first lines; the guard also writes one line to stderr (where each agent shows hook stderr on a successful exit is not relied on) |
-| Guard timeout (hook config `timeout` 5 s for shell calls) | open (both agents) | Same | The guard logs its own duration; calls above 1 s are reported by `--report guard` |
-| Rules file syntax error | that line ignored, others apply | One typo must not disable all rules | `heavy --check-rules`; a deny message names a broken rules file once a day |
-| Classifier says "unknown" | open (pass, logged) | Denying the unknown would deny most of what agents run | `--report unknown`, long-running unknowns as false-negative candidates |
+| Guard hook (any internal error, bad input, missing module, missing or non-executable `heavy-guard`) | **open**: exit 0, no decision | A broken guard must not block every shell call of every session. The plugin shim passes when the guard is missing (packaging.md). Copilot (deferred) treats a non-zero exit as deny, so the guard wraps everything in `eval` and always exits 0 except for a deliberate deny. | `guard.error` in the log; `heavy --status` prints "guard errors in the last 24 h: N (last: ...)" in its first lines; the guard also writes one line to stderr (where each agent shows hook stderr on a successful exit is not relied on) |
+| Guard timeout (hook config `timeout` 5 s for shell calls) | open (both agents) | Same | The guard logs its own duration; calls above 1 s are reported by `heavy report guard` |
+| Rules file syntax error | that line ignored, others apply | One typo must not disable all rules | `heavy check-rules`; a deny message names a broken rules file once a day |
+| Classifier says "unknown" | open (pass, logged) | Denying the unknown would deny most of what agents run | `heavy report unknown`, long-running unknowns as false-negative candidates |
 | A probe fails (sysctl key missing, `vm_stat` format change) | open for that gate only | A changed OS output must not stop all work for 15 minutes at a time | stderr line on every `heavy` start ("heavy: memory probe failed, memory gate OFF"), a red line at the top of `--status`, `probe.error` in the log. This replaces today's silent behaviour |
 | All load-bearing probes fail at once | closed (treat as busy) | Then heavy knows nothing; waiting and saying so is safer | exit 75 after `HEAVY_MAX_WAIT` with the reason |
 | Lock directory unusable | closed (exit with an error) | Unchanged; without locks there is no queue | the caller sees the error |
 | Log write fails (disk full, permissions) | open | Logging must never stop a job | one stderr line per process |
 | Lease check of `HEAVY_HELD` fails | take units normally, with a fallback (5.3) | A forged mark must not skip the queue | `held.forged` in the log |
-| Agent-launch gate error | open (allow the launch) | Same reason as the guard | `gate.error` |
+| Launch logging error | open (the launch proceeds; logging never blocks) | Same reason as the guard | `guard.error` |
 
 ### 5.2 Threat model
 
@@ -295,7 +330,7 @@ here (they own the files); that is out of scope.
 
 | Bypass | Defence |
 |---|---|
-| Just running `mvn test` | the guard denies with the wrapped command |
+| Just running `mvn test` | observe mode: logged as `guard.would_deny` with the wrapped command; enforce mode: denied with that command as the message |
 | `HEAVY_HELD=1 mvn test` or `HEAVY_HELD=1 heavy 600 mvn test` | the guard ignores `HEAVY_HELD` entirely (it is not a wrapper). `heavy` authenticates it (5.3) |
 | `sh -c 'mvn test'`, `bash -lc`, `eval`, `$(...)`, heredoc to `bash` | the parser recurses into the string (classifier.md) |
 | `cd x && mvn test \| tee log`, `FOO=1 mvn test`, `time`, `nice`, `env`, `sudo` | wrappers and env prefixes are unwrapped; every simple command in a list is classified |
@@ -304,8 +339,8 @@ here (they own the files); that is out of scope.
 | `mvn test &` or Bash `run_in_background: true` | backgrounding does not change the verdict; the deny message tells how to background the wrapped command |
 | `python -c "import subprocess; subprocess.run(['mvn','test'])"` | not caught in general (string heads inside other languages are scanned only for known tool names in `-c` strings; see classifier.md). Measured as false negatives through the calls log |
 | Writing a new script and running it | caught when the script is read (one level); a script that builds commands dynamically is not |
-| A repo whose `.heavy/rules` marks everything light | repo rules can only tighten until the user runs `heavy --trust` (classifier.md) |
-| A repo whose `.claude/settings.json` sets `disableAllHooks` | not preventable without managed settings, which need administrator rights (excluded). `heavy --status` warns when the calls log shows no guard activity from a session that ran `heavy` jobs (a silent-failure detector), see decisions-log.md |
+| A repo whose `.heavy/rules` marks everything light | repo rules can only tighten until the user runs `heavy trust` (classifier.md) |
+| A repo whose `.claude/settings.json` sets `disableAllHooks`, or disables the plugin in `enabledPlugins` | not preventable without managed settings, which need administrator rights (excluded). Accepted and detected: `heavy doctor` and `heavy --status` report sessions with shell calls but no guard records (packaging.md section 6) |
 | Abusing the escape hatch | `--quick` is capped and audited (5.4) |
 
 ### 5.3 Authenticating `HEAVY_HELD`
@@ -363,13 +398,13 @@ not become the slowest.
 
 | Path | Budget (p50 / p95, this machine) | How |
 |---|---|---|
-| Guard, call that matches nothing (most calls) | 6 / 12 ms | `perl` with only `strict`/`warnings`, read stdin, one precompiled keyword regex over the raw JSON text, one append of a small start record to the calls log, exit. No JSON parse, no other file reads than the prefilter file, no child processes |
+| Guard, call that matches nothing (most calls) | 8 / 14 ms | the plugin shim (`sh`, about 2 ms measured, run in exec form), then `perl` with only `strict`/`warnings`, read stdin, one precompiled keyword regex over the raw JSON text, one append of a small start record to the calls log, exit. No JSON parse, no other file reads than the prefilter file, no child processes |
 | Guard, heavy-looking call | 25 / 40 ms | `JSON::PP` (+5 ms), parse, classify, rules, one log append |
 | Guard, with `package.json` or script resolution | 35 / 60 ms | plus file reads |
-| Guard, subagent launch, machine calm | 15 / 30 ms | probe cache hit; a miss adds one batched `sysctl`, `vm_stat`, `notifyutil` (about 6 ms) |
+| Guard, subagent launch (logging only) | 15 / 30 ms | probe cache hit and one log append; a miss adds one batched `sysctl`, `vm_stat`, `notifyutil` (about 6 ms) |
 | `heavy` job start on an idle machine | 40 ms overhead | today at least 2 s (the swap sample). One probe snapshot, no sleep |
 | `heavy --status` | about 1.3 s (unchanged) | dominated by `top -l 2 -s 1`, which is needed for a current CPU figure |
-| Sampler of a running job | under 0.2% of one core | one `ps` (12 ms) every 10 s |
+| Sampler of a running job (always on: memory monitoring) | under 0.2% of one core | one `ps` (12 ms) every 10 s |
 
 Proof is in tests, not in prose:
 
@@ -381,7 +416,7 @@ Proof is in tests, not in prose:
 - **A benchmark script** (`tests/bench_guard.sh`, not part of the normal run, run under
   `heavy -w 1`): 200 calls over a sample of the corpus, prints p50/p95 per path and compares them
   to the table above; run before each release and after any change to the guard.
-- The guard logs its own duration in each decision record; `heavy --report guard` shows the
+- The guard logs its own duration in each decision record; `heavy report guard` shows the
   real distribution from daily use.
 
 ### 5.6 Compatibility and migration
@@ -392,68 +427,55 @@ Proof is in tests, not in prose:
 - Two behaviour changes are deliberate and called out in the release notes: a job starts up to
   2 s sooner (no swap sample), and `HEAVY_HELD` must be authentic. `HEAVY_SWAP_SAMPLE` is accepted
   and ignored (the swap-out rate replaces it) for one release.
-- `install.sh` links `heavy-guard` and `lib/` alongside the existing items; `--check` covers them.
-  It does not edit any agent settings file. It prints the wiring snippets, and a new
-  `install.sh --wiring claude|copilot` prints the exact JSON to paste. Rejected: editing
-  `~/.claude/settings.json` automatically. It is the user's file, other tools edit it, and a JSON
-  merge without `jq` risks damage.
-- The guard ships with `mode = observe` available (log what it would deny, deny nothing), so
-  the rules can be checked against a week of real use before enforcing. See the open decisions.
-- Rollback: remove the hook entries; the rest is inert without them.
+- `install.sh` links `heavy-guard`, `lib/` and `share/` alongside the existing items; `--check`
+  covers them. It does not install the plugin and does not edit any settings file. Rejected:
+  editing `~/.claude/settings.json` automatically (it is the person's file, other tools edit it,
+  and a JSON merge without `jq` risks damage).
+- The guard is enabled only by installing the plugin (packaging.md); nothing changes for anyone who
+  does not. It starts in observe mode, so installing it cannot block work.
+- Rollback: `claude plugin disable heavy-guard@machine-tools` (or uninstall). The rest is inert
+  without it.
+- The hand-edited settings snippet stays documented as a fallback (packaging.md, option b): the
+  same `run-guard` shim, called by absolute path.
 
-Claude Code wiring (user settings), with the push guard kept as is:
-
-```json
-"PreToolUse": [
-  {"matcher": "Bash",       "hooks": [{"type": "command", "command": "~/.local/bin/heavy-guard --agent claude", "timeout": 5}]},
-  {"matcher": "Agent|Task", "hooks": [{"type": "command", "command": "~/.local/bin/heavy-guard --agent claude", "timeout": 30,
-                                       "statusMessage": "heavy: checking that the machine has room"}]}
-],
-"PostToolUse": [
-  {"matcher": "Bash", "hooks": [{"type": "command", "command": "~/.local/bin/heavy-guard --agent claude --post", "async": true}]}
-]
-```
-
-Copilot CLI wiring, `~/.copilot/hooks/heavy.json`:
-
-```json
-{"version": 1, "hooks": {
-  "sessionStart": [{"type": "command", "bash": "~/.local/bin/heavy-guard --agent copilot", "timeoutSec": 5}],
-  "preToolUse":   [{"type": "command", "matcher": "bash|task", "bash": "~/.local/bin/heavy-guard --agent copilot", "timeoutSec": 30}],
-  "postToolUse":  [{"type": "command", "matcher": "bash", "bash": "~/.local/bin/heavy-guard --agent copilot --post", "timeoutSec": 5}]
-}}
-```
-
-The reference documents `matcher` as a pattern anchored against the tool name; where it is not
-honoured the guard still returns at once for other tool names. The placement of `matcher` in the
-file is checked in phase 3 together with U1.
+GitHub Copilot CLI wiring is designed in guard-hook.md section 5 and deferred (decision 8).
 
 ## 6. Feature decisions in one place
 
 Each line: the pick, then the rejected alternative. Details are in the feature files.
 
-1. **Enforcement is a deny with a teaching message**, not a transparent rewrite and not an ask.
-   Rewrite hides the queue's exit codes 75 and 142 from an agent that did not ask for them, does
-   not fit inside the Bash tool's own timeout for queued jobs, and needs a correct shell
-   re-serialiser for compound commands; ask interrupts the person. Rewrite is an opt-in mode for
-   single simple commands only. (guard-hook.md)
-2. **Unknown commands pass and are logged**, rather than denied or asked. (classifier.md)
-3. **Rules files are line-based** (`verdict [options] pattern`), rather than JSON, which needs a
+1. **The guard observes first; enforcement is a deny with a teaching message, switched on by the
+   person**, not a transparent rewrite and not an ask. Rewrite hides the queue's exit codes 75 and
+   142 from an agent that did not ask for them, does not fit inside the Bash tool's own timeout for
+   queued jobs, and needs a correct shell re-serialiser for compound commands; ask interrupts the
+   person. Rewrite is an opt-in mode for single simple commands only. (guard-hook.md)
+2. **The guard is an opt-in plugin that carries only wiring** and runs the installed
+   `heavy-guard`, rather than a hand-edited settings snippet, managed settings, per-repo settings,
+   or a plugin with its own copy of the classifier. (packaging.md)
+3. **Unknown commands pass and are logged**, rather than denied or asked. (classifier.md)
+4. **Package installs are their own class, `install`**, rather than `heavy` or `light`.
+   (classifier.md)
+5. **Rules files are line-based** (`verdict [options] pattern`), rather than JSON, which needs a
    module on the hot path, or Perl, which would execute repo-supplied code. (classifier.md)
-4. **Repo rules can only tighten until trusted by content hash**, rather than being trusted by
+6. **Repo rules can only tighten until trusted by content hash**, rather than being trusted by
    location or ignored. (classifier.md)
-5. **One cached probe snapshot with a swap-out counter**, rather than per-gate spawns and a sleep.
+7. **The log stores command shapes, never arguments**; an opt-in redacted mode exists for
+   debugging, a full mode does not. (decisions-log.md)
+8. **One cached probe snapshot with a swap-out counter**, rather than per-gate spawns and a sleep.
    (machine-probes.md)
-6. **Thermal state from `notifyutil`**, rather than a compiled helper or `osascript` on every
+9. **Thermal state from `notifyutil`**, rather than a compiled helper or `osascript` on every
    check. (machine-probes.md)
-7. **Memory reservations are accounted and reported; enforcement is opt-in group termination by
-   the sampler**, rather than `taskpolicy -m`, which was measured not to cover children or an
-   `exec`. (machine-probes.md)
-8. **Keep `nice 10`; offer `taskpolicy -b` only as `--background`**, since it ran a CPU-bound
-   loop 5.6 times slower. (machine-probes.md)
-9. **The subagent gate holds briefly (20 s) then denies with a retry hint**, rather than blocking
-   for minutes inside a hook or entering the FIFO line. (guard-hook.md)
-10. **Containers: classify the client command, record labels and compose projects, bound
+10. **Memory: monitor first, then reserve from data.** No default reservation; every job's peak is
+    recorded per class and `heavy suggest-memory` proposes defaults. Enforcement stays opt-in
+    group termination by the sampler, not `taskpolicy -m`, which was measured not to cover
+    children or an `exec`. (machine-probes.md)
+11. **Battery: halve the units on battery, hold new jobs below 20% charge until AC returns**, rather
+    than ignoring the battery or waiting for AC. (machine-probes.md)
+12. **Keep `nice 10`; offer `taskpolicy -b` only as `--background`**, since it ran a CPU-bound
+    loop 5.6 times slower. (machine-probes.md)
+13. **Subagent launches are logged, not gated**, with a stated criterion for building the gate.
+    (guard-hook.md)
+14. **Containers: classify the client command, record labels and compose projects, bound
     detached containers with an opt-in `--hold-container`**, rather than probing VM internals.
     (containers.md)
 
@@ -466,35 +488,33 @@ Each line: the pick, then the rejected alternative. Details are in the feature f
 - **Cut: "make unwrapped heavy commands impossible".** No hook can see every way to start a
   process (a Python script that spawns `mvn`, a Makefile written on the fly). The honest goal is
   "loudly blocked for the common forms, and a measured false-negative rate for the rest".
+- **Cut: a "full" command mode in the log.** Shapes, or redacted text when opted in, are enough to
+  tune the classifier; full text would make the log a place where tokens collect.
+- **Deferred: the subagent-launch gate**, until launch logging meets the criterion in
+  guard-hook.md section 6.
+- **Deferred, not scheduled: the GitHub Copilot CLI adapter.** Designed (guard-hook.md section 5),
+  so the agent-agnostic core does not block it.
 - **Deferred: transparent rewrite beyond single simple commands** (needs a shell re-serialiser and
   agent-side verification of `modifiedArgs`, U3).
-- **Deferred: learned memory defaults** (p90 of past peaks per command shape) until the log has
-  data. The design leaves room for it.
 - **Deferred: injecting `-Xmx`, `MAVEN_OPTS`, `NODE_OPTIONS`**: it changes how builds behave;
   advice in deny messages only.
 - **Deferred: adapters for other agents** (Cursor, Gemini CLI, OpenAI Codex CLI, Cline). The core
   is agent-agnostic. Cursor appears to document `beforeShellExecution`/`preToolUse` hooks with decisions
   (https://cursor.com/docs/agent/hooks, reported by a search, not read first-hand); the others are UNVERIFIED.
 - **Deferred: Makefile target analysis.** `make` is heavy unless a rule says otherwise.
-- **Challenged: holding subagent launches.** Subagents are mostly remote model time; their local
-  cost is the heavy jobs they start, which `heavy` already queues. The gate is kept small (phase
-  4) and its value is to be measured from the log (how often launches met a busy machine and
-  what followed) before it grows.
 
 ### Additional proposals (not on the original list)
 
 - **Long-lived commands as their own verdict, `service`.** Dev servers, watch modes
   (`vitest` without `run`, `tsc --watch`, `jest --watch`), emulators, `docker compose up` never
   end. They are the most common source of leftover processes. The guard requires them to be
-  wrapped with a time limit and run in the background; watch modes are denied with the one-shot
-  form (`vitest run`). This is the cheapest high-value addition.
-- **A post-tool-use record of every shell call's duration** (`calls.jsonl`), which is the only
-  way to measure false negatives. It costs one asynchronous hook process per call.
-- **`heavy --doctor`**: checks the install, the wiring of each agent (reads the settings files),
-  probe health (including the thermal name cross-check), state permissions, and the last guard
-  error. One command to answer "is enforcement actually on?".
-- **Silent-guard detector**: `--status` warns when a session has run `heavy` jobs in the last
-  hour but the guard has logged nothing for it (hooks disabled or not wired for that agent).
+  wrapped with a time limit and run in the background; watch modes get the one-shot form
+  (`vitest run`). This is the cheapest high-value addition.
+- **A record of every shell call's duration** (`calls.jsonl`), which is the only way to measure
+  false negatives, and doubles as the guard's heartbeat.
+- **`heavy doctor`**: checks the install, the plugin and its wiring, probe health (including the
+  thermal name cross-check), state permissions, the last guard error, and sessions whose shell
+  calls left no guard records. One command to answer "is the guard actually on?".
 
 ## 7. Phases
 
@@ -509,69 +529,74 @@ Tests: a multi-line command in a unit file shows as one line in `--status`; dire
 a run; a stub `sysctl` that fails the pressure key produces the warning and the job still runs.
 Risk: low. Existing suite unchanged.
 
-### Phase 1: classifier, deny guard for Claude Code, decisions log
+### Phase 1: classifier, observe-mode guard as a plugin, decisions log
 
-Scope: `Heavy::Shell`, `Heavy::Classify`, `Heavy::Rules` with the built-in rules file;
-`heavy --classify [--cwd DIR] -- '<command>'` (prints verdict, width, memory, limit, reason);
-`heavy --check-rules`; `heavy --trust`; `heavy-guard --agent claude` with deny and observe
-modes; `Heavy::Log` writer, rotation, `heavy --log`; `heavy --quick`; the calls log
-(PreToolUse start, async PostToolUse end); `install.sh` links and `--wiring`.
+Scope: `Heavy::Shell`, `Heavy::Classify` (including the `install` class), `Heavy::Rules` with the
+built-in rules file; `heavy classify [--cwd DIR] -- '<command>'`; `heavy check-rules`;
+`heavy trust`; `heavy-guard --agent claude` in observe mode (and the enforce mode, off);
+`heavy guard report`, `heavy guard enforce`, `heavy guard observe`; `Heavy::Log` writer with
+command shapes, the keyed hash, rotation, `heavy log`; the calls log (start record on every call,
+end record from the async post hook); `heavy --quick`; the plugin (`plugin/`, marketplace file,
+shim); `install.sh` links; `heavy doctor` (install, plugin, heartbeat parts).
 Tests: the classifier corpus (hundreds of rows, one Perl process, under 2 s); guard golden tests
-(stdin JSON in, stdout JSON and exit code out) for deny, pass, observe, malformed input, missing
-module (fail open); the deterministic hot-path test (5.5); log concurrency test (20 writers x 200
-records, every line parses); rotation under concurrent writers; redaction table test.
-Risk: false positives annoy agents and the person. Mitigation: ship in observe mode for a week,
-review `--report would-deny`, then switch to deny.
+(stdin JSON in, stdout JSON and exit code out) for observe, enforce, pass, malformed input,
+missing module (fail open); shim tests; `claude plugin validate`; the deterministic hot-path test
+(5.5); log concurrency test (20 writers x 200 records, every line parses); rotation under
+concurrent writers; shape extraction table test; `guard report` golden output from fixture logs.
+Risk: low by construction: observe mode cannot block anything. The switch to enforce is a separate,
+explicit act after a week of data (guard-hook.md section 2).
 
-### Phase 2: heavy core: probe layer, authentic nesting, job events
+### Phase 2: heavy core: probe layer, authentic nesting, job events, memory monitoring
 
 Scope: `Heavy::Probe` (snapshot cache, swap-out rate, thermal, battery and low-power mode,
-hysteresis state); gates use it; thermal gate; `HEAVY_HELD` leases; job lifecycle events
-(`job.queued`, `job.wait`, `job.start`, `job.end` with CPU time and peak memory, `job.timeout`,
-`job.giveup`); `--explain <job>`; `HEAVY_SESSION`/`HEAVY_JOB` exported; `mine` reads
-`HEAVY_SESSION`.
+hysteresis state); gates use it; thermal gate; battery policy; `HEAVY_HELD` leases; job
+lifecycle events (`job.queued`, `job.wait`, `job.start`, `job.end` with CPU time, peak memory and
+class, `job.timeout`, `job.giveup`); the always-on memory sampler; `heavy explain <job>`;
+`HEAVY_SESSION`/`HEAVY_JOB` exported; `mine` reads `HEAVY_SESSION`; subagent-launch logging
+(machine state at each launch, and the follow-up join in `heavy report launches`).
 Tests: stubbed `sysctl`/`vm_stat`/`notifyutil`/`pmset` via `HEAVY_SYSCTL`, `HEAVY_VM_STAT`,
 `HEAVY_NOTIFYUTIL`, `HEAVY_PMSET` (the existing pattern) with recorded outputs; swap-out rate
-from two stubbed snapshots; hysteresis sequences; forged, legacy and genuine `HEAVY_HELD`; job
-start latency (no sleep) asserted by counting stub invocations rather than timing.
+from two stubbed snapshots; hysteresis sequences; battery policy sequences; forged, legacy and
+genuine `HEAVY_HELD`; job start latency (no sleep) asserted by counting stub invocations rather than
+timing; sampler with a stub `ps`; launch-log golden tests.
 Risk: a mistaken probe parse gates everything. Mitigation: recorded fixtures from real output,
 and fail-open per probe with loud warnings.
 
-### Phase 3: GitHub Copilot CLI adapter
+### Phase 3: memory reservations from data
 
-Scope: `--agent copilot` input/output, `sessionStart` session map, ancestor-based session lookup
-in `heavy` and `mine`, wiring output. First task of the phase: capture real `preToolUse` payloads
-for `bash` and `task` with a logging-only hook (settles U1, U2) and commit them as fixtures.
-Tests: golden tests from the captured payloads; a test that every internal error path exits 0
-(Copilot denies on other non-zero exits).
-Risk: undocumented payload details. Mitigation: the capture step comes first.
-
-### Phase 4: subagent-launch gate
-
-Scope: `Agent|Task` (Claude) and `task` (Copilot) through `Heavy::Gate`: calm/busy with
-hysteresis, a short hold, deny with a retry hint, launch burst budget, exempt agent types.
-Tests: stubbed probe sequences; concurrency test (10 simultaneous launches, at most the budget
-pass); hold bounded by its limit.
-Risk: denying launches the person wanted. Mitigation: observe mode first, and exempt read-only
-agent types by default.
-
-### Phase 5: memory reservations
-
-Scope: `-m SIZE`, classifier defaults, admission by available memory, the sampler, peak memory
-in `job.end`, `res.exceeded`, opt-in `--mem-hard`, `--report mem`.
+Scope: `heavy suggest-memory` (needs phase 2 data: at least the "enough data" rule in
+machine-probes.md section 6), `-m SIZE` admission by available memory, class defaults written by
+the person into rules files (`-m` option in a rule), `res.exceeded`, opt-in `--mem-hard`,
+`heavy report mem`. `-m` given explicitly is accounted from phase 2 on; this phase adds the
+admission check and defaults.
 Tests: admission arithmetic with stubbed memory and stubbed lease files; release on kill -9 (lock
-dropped); sampler with a stub `ps`; one real test that a job allocating 200 MB under `-m 100M`
-is reported (and with `--mem-hard`, terminated).
-Risk: poor default reservations make jobs wait for nothing. Mitigation: defaults small at first;
-learned defaults later.
+dropped); `suggest-memory` golden output from fixture logs (too few samples, enough samples,
+skewed distributions); one real test that a job allocating 200 MB under `-m 100M` is reported
+(and with `--mem-hard`, terminated).
+Risk: reservations make jobs wait for nothing. Mitigation: defaults come only from observed peaks,
+and only when the person writes them.
 
-### Phase 6: containers
+### Phase 4: containers
 
 Scope: container verdicts, labels and compose-project recording, `--hold-container`, container
 VMs in `--status`, `mine --containers`.
 Tests: classifier rows; argument injection golden tests; a stub `docker` executable recording
 its calls for `--hold-container` and the sweep. One manual check with a real runtime (U7, U9).
 Risk: runtime CLI differences. Mitigation: only flags common to Docker and Podman.
+
+### Phase 5 (conditional): subagent-launch gate
+
+Built only when the launch log meets the criterion in guard-hook.md section 6. Scope as designed
+there: calm/busy with hysteresis, short hold, deny with retry hint, burst budget, exemptions,
+observe mode first.
+
+### Deferred, not scheduled: GitHub Copilot CLI adapter
+
+Scope when scheduled: `--agent copilot` input/output, `sessionStart` session map, ancestor-based
+session lookup in `heavy` and `mine`, wiring file. First task: capture real `preToolUse`
+payloads for `bash` and `task` with a logging-only hook (settles U1, U2) and commit them as
+fixtures. Tests: golden tests from the captures; every internal error path exits 0 (Copilot denies
+on other non-zero exits).
 
 ## 8. Proposed GitHub issues
 
@@ -584,46 +609,67 @@ Titles and scope; not created.
 3. **heavy: read all gate values with one sysctl call; warn when a probe fails** — today 6 to 8
    spawns per poll, and a failed pressure or memory probe silently opens its gate. Phase 0.
 4. **Shell parser and command classifier with a table-driven corpus** — `Heavy::Shell`,
-   `Heavy::Classify`, built-in rules, `heavy --classify`, `tests/classifier/corpus.tsv`. Phase 1.
-5. **Rules files: user and repo layers, trust by content hash, --check-rules** — format and trust
-   model per classifier.md. Phase 1.
-6. **Decisions log: writer, rotation, redaction, heavy --log** — per decisions-log.md. Phase 1.
-7. **heavy-guard for Claude Code: deny unwrapped heavy commands (observe mode first)** — adapter,
-   deny messages with the exact wrapped command, fail-open, hot-path test, wiring snippet. Phase 1.
-8. **heavy --quick: audited escape hatch for small runs** — capped limit, misuse detection, rate
-   limit. Phase 1.
-9. **Calls log and false-negative report** — async PostToolUse records, `--report fn`,
-   corpus candidates. Phase 1.
-10. **Probe layer: snapshot cache, swap-out rate, thermal and battery gates with hysteresis** —
-    replaces the 2 s swap sample. Phase 2.
-11. **Authenticate HEAVY_HELD with lease files** — token, lock, ancestor check, legacy window.
+   `Heavy::Classify`, built-in rules including the `install` class, `heavy classify`,
+   `tests/classifier/corpus.tsv`. Phase 1.
+5. **Rules files: user and repo layers, trust by content hash, heavy check-rules** — format and
+   trust model per classifier.md. Phase 1.
+6. **Decisions log: shape-only records, keyed hash, rotation, heavy log** — per
+   decisions-log.md; redacted mode opt-in, no full mode. Phase 1.
+7. **heavy-guard for Claude Code in observe mode** — adapter, would-deny records with the exact
+   wrapped command, enforce mode present but off, fail-open, hot-path test. Phase 1.
+8. **heavy-guard plugin: marketplace file, wiring-only plugin, shim** — per packaging.md, with
+   `claude plugin validate` in the tests. Phase 1.
+9. **heavy guard report / enforce / observe** — what would have been denied by rule, session and
+   class; false-positive review; the explicit switch and its evidence checklist. Phase 1.
+10. **heavy --quick: audited escape hatch for small runs** — capped limit, misuse detection, rate
+    limit. Phase 1.
+11. **Calls log and false-negative report** — start record on every call, async end record,
+    `heavy report fn`, corpus candidates. Phase 1.
+12. **heavy doctor and the guard heartbeat check** — install, plugin, probes, permissions, sessions
+    with shell calls but no guard records. Phase 1 (heartbeat), extended in phase 2 (probes).
+13. **Probe layer: snapshot cache, swap-out rate, thermal gate, battery policy** — replaces the
+    2 s swap sample. Phase 2.
+14. **Authenticate HEAVY_HELD with lease files** — token, lock, ancestor check, legacy window.
     Phase 2.
-12. **Job lifecycle events and heavy --explain** — Phase 2.
-13. **Copilot CLI adapter and session mapping** — capture payloads first. Phase 3.
-14. **mine: attribute processes by HEAVY_SESSION too** — Phase 2 or 3.
-15. **Subagent-launch gate** — Phase 4.
-16. **Per-job memory reservations (-m) and the sampler** — Phase 5.
-17. **Container verdicts, labels, --hold-container, mine --containers** — Phase 6.
-18. **heavy --doctor and the silent-guard warning** — any phase after 1.
+15. **Job lifecycle events, always-on memory sampler, heavy explain** — peak memory per class
+    in `job.end`. Phase 2.
+16. **mine: attribute processes by HEAVY_SESSION too** — Phase 2.
+17. **Subagent-launch logging and heavy report launches** — machine state at each launch, gate
+    trips and queue give-ups in the following 10 minutes, the build criterion computed. Phase 2.
+18. **heavy suggest-memory** — per-class median, p90, max of peak memory, the "enough data" rule,
+    proposed rule lines. Phase 3.
+19. **Per-job memory reservations: admission, res.exceeded, --mem-hard** — Phase 3.
+20. **Container verdicts, labels, --hold-container, mine --containers** — Phase 4.
+21. **Subagent-launch gate** — only when issue 17's criterion is met. Phase 5, conditional.
+22. **GitHub Copilot CLI adapter** — deferred, not scheduled; payload capture first.
 
-## 9. Open decisions
+## 9. Decisions
 
-These change scope, defaults that affect daily work, or need rights this design does not assume.
-Everything else above is decided.
+Taken on 2026-12-07. Each with the reason in one line.
 
-1. **Observe first or deny at once?** Recommended: one week of observe mode, then deny.
-2. **Are package installs heavy?** (`npm ci`, `npm install`, `pnpm install`, `pip install -r`,
-   `brew install`.) The built-in default here is heavy with width 1; it adds a deny-and-retry to a
-   very common command. The alternative is quick (time limit only).
-3. **Battery policy**: on battery, halve the units (default proposed), wait below 20%, or ignore.
-4. **Default memory reservation for jobs without `-m`**: 1 GiB (proposed) or 0 (no change to
-   today's admission).
-5. **Subagent-launch gate**: build it in phase 4, or wait for log evidence that launches into a
-   busy machine are a real problem.
-6. **Hook tamper resistance**: a repo's project settings can disable user hooks; only managed
-   settings prevent that, and installing them needs administrator rights. Accept the risk
-   (proposed; the silent-guard warning detects it) or install managed settings by hand.
-7. **What the log stores of a command**: redacted text (proposed, needed for false-positive
-   review) or only the command's shape (program and subcommand).
-8. **Copilot CLI priority**: phase 3 as planned, or only when Copilot sessions are used regularly
-   on this machine.
+1. **Guard rollout: observe first.** The default mode is `observe`; `heavy guard enforce` is a
+   separate, explicit act, never automatic. Why: a week of real calls shows the false positives
+   before any agent is blocked by them.
+2. **Package installs count as heavy work, in their own class `install`** (small width, a time
+   limit, network-aware defaults). Why: they burn CPU and disk on extraction and native builds, but
+   are short and mostly waiting on the network, so they need the queue without a large reservation.
+3. **Battery: `halve` by default, hold new jobs below 20% until AC returns; `ignore|halve|wait`
+   configurable; the power state is in every job and gate record.** Why: work keeps going unplugged at
+   a visible, halved cost, and only a nearly empty battery stops new jobs; rejected `ignore` (drains
+   and heats a laptop) and `wait` (stops all work when unplugged). (machine-probes.md section 4)
+4. **Default memory reservation: none at first; monitor, then suggest.** Why: any default chosen
+   now would be a guess; per-class peaks measured on this machine are not.
+5. **Subagent-launch gate: not built now; launch logging ships, with a build criterion.** Why:
+   the local cost of a subagent is the heavy jobs it starts, which already queue, so whether launches
+   into a busy machine hurt is a question to measure before denying work; rejected building the
+   gate now. (guard-hook.md section 6)
+6. **The guard is an opt-in plugin; the core stays standalone; the "a repo can switch hooks off"
+   risk is accepted and detected.** Why: only a plugin is opt-in, versioned and removable in one
+   command; the tamper-proof alternative needs administrator rights (packaging.md).
+7. **The log stores command shapes only; redacted text is opt-in; there is no full mode.** Why:
+   the reports need the kind of command, not its arguments, and pattern redaction leaves every
+   secret it does not recognise; rejected redacted text by default. What is lost (replaying exact
+   commands) is covered by the opt-in mode and by lookup with `--cmd`. (decisions-log.md section 5)
+8. **GitHub Copilot CLI support: later.** The adapter stays designed and the core agent-agnostic,
+   but it is deferred and not scheduled. Why: one agent done well first; Copilot's payload
+   details are still unverified and its fail-closed exit handling needs care.

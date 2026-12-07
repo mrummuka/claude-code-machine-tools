@@ -16,7 +16,7 @@ an idle machine starts at least 2 s late; each waiter repeats all of it every `H
 
 `Heavy::Probe::snapshot()` returns one record and stores it in `$HEAVY_DIR/probe` (one line of
 `key=value` pairs, written to a temp file and renamed into place, mode 0600). Every reader (a
-waiting job, the launch gate, `--status`) uses the stored record when it is younger than its TTL
+waiting job, launch logging, `--status`) uses the stored record when it is younger than its TTL
 and refreshes it otherwise. Two processes refreshing at once both write a valid file; the last
 rename wins. No locks.
 
@@ -27,6 +27,7 @@ rename wins. No locks.
 | `thermal` | `notifyutil -g com.apple.system.thermalpressurelevel` | 1.9 ms | 5 s |
 | `power`, `battery_pct` | `pmset -g batt` | 4.8 ms | 60 s |
 | `low_power` | `pmset -g` (`lowpowermode`) | 5.1 ms | 60 s |
+| `online` (has a default route; used only for `install` messages) | `route -n get default` | under 10 ms | 60 s |
 | `ts`, `mono` | wall clock and `CLOCK_MONOTONIC` | none | |
 
 A refresh of the 5-second fields costs about 5 ms; with the 60-second fields about 15 ms. Each
@@ -70,7 +71,7 @@ What works without administrator rights on this machine:
 | Probe | Result | Cost | Use |
 |---|---|---|---|
 | `notifyutil -g com.apple.system.thermalpressurelevel` | 0..4: nominal, moderate, heavy, trapping, sleeping (SDK header) | 1.9 ms | **primary** |
-| `osascript -l JavaScript` with `NSProcessInfo.processInfo.thermalState` | 0..3: nominal, fair, serious, critical | 32 ms | cross-check in `--doctor` and once per hour from a waiting job |
+| `osascript -l JavaScript` with `NSProcessInfo.processInfo.thermalState` | 0..3: nominal, fair, serious, critical | 32 ms | cross-check in `heavy doctor` and once per hour from a waiting job |
 | `pmset -g therm` | prints recorded warning levels on Intel; on Apple Silicon "No thermal warning level has been recorded" | 4.8 ms | secondary, parsed when it prints a level |
 | `sysctl machdep.xcpm.*` | not present on Apple Silicon | | not used |
 | `powermetrics` | needs root | | excluded |
@@ -83,9 +84,9 @@ dependency, an unsigned binary in the user's home and a build step to `install.s
 One weakness: `notifyutil -g` prints 0 for any name nobody posts, so if Apple renamed the key the
 probe would read "nominal" forever. Mitigation: the hourly JXA cross-check logs
 `probe.mismatch` when `thermalState` is 2 or more (serious) while the notify level is 0, and
-`--doctor` reports it.
+`heavy doctor` reports it.
 
-Gate, with hysteresis (state kept in `$HEAVY_DIR/gate` with the launch gate's state):
+Gate, with hysteresis (state kept in `$HEAVY_DIR/gate`, which also holds the busy/calm state that launch logging records):
 
 - level 0 or 1: no effect (level 1 is shown in `--status` and logged on change).
 - level 2 or more: no new jobs start (waiters say "thermal pressure heavy"); running jobs are not
@@ -96,15 +97,31 @@ Urgent jobs do not pass the thermal gate, as they do not pass the other gates to
 
 ## 4. Battery and low power mode
 
-On battery, a heavy job costs charge, and macOS throttles under low power mode. Proposed default
-(open decision 3 in heavy-v2.md): on battery, the effective unit count is halved (rounded up);
-below `HEAVY_MIN_BATTERY` (default 20%) on battery, no new jobs start; in low power mode, the
-effective unit count is halved. `--status` shows the power state and the effective units. The
-setting `HEAVY_ON_BATTERY=halve|wait|ignore` selects the policy.
+On battery, a heavy job costs charge and heat in a laptop that may be on a lap, and macOS
+throttles under low power mode. Decision (heavy-v2.md, decision 3):
+
+- **`HEAVY_ON_BATTERY=halve` is the default.** On battery the effective unit count is halved,
+  rounded up (4 units become 2). Work goes on at half the width.
+- **Below `HEAVY_MIN_BATTERY` (default 20%) on battery, no new job starts**; queued jobs wait with
+  the reason "on battery at 17%: waiting for AC". They start as soon as AC returns, or give up with
+  exit 75 after `HEAVY_MAX_WAIT` as for any other gate. Running jobs are never stopped.
+- **`wait`** holds every new job while on battery; **`ignore`** treats battery like AC (the only
+  policy that reproduces today's behaviour).
+- Low power mode (on battery or AC) also halves the units; with `halve` on battery the two do not
+  multiply (still half).
+- **The power state is always recorded**: `power` (`ac`, `battery`, `charging`), `battery_pct`
+  and `low_power` go into every `job.start`, `job.wait` and gate record and every launch record,
+  under any policy. `--status` shows the power state and the effective units.
+
+Rejected: `ignore` as the default, because a full-width suite on battery drains a laptop in a
+fraction of its normal time and runs it hot where nobody expects it. Rejected: `wait` as the
+default, because it stops all work while unplugged, which is when a person most expects the
+machine to just work. `halve` keeps work going at a cost the person can see in `--status`.
 
 Effective units are enforced by taking units from the top: a job may only take slots numbered up
 to the effective count. Slots above it stay free until power returns, and running jobs keep
-theirs.
+theirs. A job asking for more than the effective count is capped to it, with a note, as `-w`
+above the unit count is today, so a `-w 4` job is not stuck until AC returns.
 
 ## 5. Real free memory
 
@@ -159,25 +176,51 @@ Activity Monitor. Its caveats:
 Memory pressure (`kern.memorystatus_vm_pressure_level`) and the swap-out rate remain the true
 signals that the machine is out of memory; `used` and `headroom` are for planning admissions.
 
-## 6. Per-job memory reservations
+## 6. Memory: monitor first, then reserve
+
+Decision (heavy-v2.md, decision 4): no default reservation. Every job's peak memory is measured
+and logged per command class; `heavy suggest-memory` turns those measurements into proposed
+per-class reservations, which the person writes into a rules file. Rejected: a fixed default
+(the earlier draft proposed 1 GiB), because any number picked now is a guess and would make jobs
+wait on a full machine for memory they may never use.
 
 ### Interface
 
 `heavy [-w N] [-m SIZE] <seconds> <command>`. `SIZE` is a number with `K`, `M` or `G` (binary
 units, case-insensitive, decimals allowed: `512M`, `1.5G`); `--mem SIZE` and `--mem=SIZE` are the
-long forms. Without `-m`, a job reserves `HEAVY_DEFAULT_MEM` (proposed 1G; open decision 4 in
-heavy-v2.md). A reservation above `total - floor` is capped with a note, like `-w` above the unit
-count. The fit check is skipped when the memory gate is opened (`HEAVY_MAX_MEM` of 100 or more),
-which is how the existing tests already say "ignore memory", so they keep passing unchanged on a
-machine whose memory is full.
+long forms. **Without `-m`, a job reserves nothing**, unless a rule for its class sets `-m`
+(classifier.md section 6), which only the person adds. A reservation above `total - floor` is
+capped with a note, like `-w` above the unit count. The fit check is skipped when the memory gate
+is opened (`HEAVY_MAX_MEM` of 100 or more), which is how the existing tests already say "ignore
+memory". With no default reservation the existing tests are unaffected in any case.
 
-During design the machine had 4.2 GiB available and a 10% floor of 3.2 GiB, so a 1 GiB default
-reservation would not have fitted and every job would have waited. The existing 85% gate would
-have held them anyway (86.8% in use), so the default changes little on a full machine; on a
-machine with room it is what keeps two large jobs from starting together.
+From phase 2, an explicit `-m` is accounted (lease file, `res.exceeded`); from phase 3 it is also
+an admission check (below).
 
-The classifier's memory hint goes into the guard's suggested command, so agents get a sensible
-`-m` without having to know it.
+### `heavy suggest-memory`
+
+```
+heavy suggest-memory [--since 30d] [--class CLASS] [--json]
+```
+
+For each class (classifier verdict plus the rule id that matched, such as `heavy/mvn-lifecycle` or
+`install/npm`), from `job.end` records:
+
+| Column | Meaning |
+|---|---|
+| jobs, days | number of completed jobs and distinct days they ran on |
+| median, p90, max | of `peak_rss` (the sampler's process-group sum, see below) |
+| proposed | p90 x 1.2, rounded up to a multiple of 256 MiB |
+| rule line | the line to paste into the user rules file, e.g. `heavy -m 3.25G mvn test` |
+
+**Enough data**: a class gets a proposal only with at least 10 completed jobs (exit status 0 or
+1; timeouts and kills are excluded, their peaks are not typical) on at least 3 distinct days.
+Below that, it prints the counts and "not enough data". A class whose max is more than 3 times its
+p90 is flagged "spiky": a reservation at p90 would be wrong often enough that the person should
+split the class (one rule for the full suite, one for a single module) before setting one.
+
+It never writes a rules file. Proposals are advice: the person reviews, edits and pastes them,
+then `heavy check-rules` confirms they parse.
 
 ### Accounting
 
@@ -185,36 +228,43 @@ Reservations live in the job's lease file (`$HEAVY_DIR/lease/<pid>`, heavy-v2.md
 `heavy` wrapper holds locked for the job's life: `reserved=<bytes> current=<bytes> peak=<bytes>
 pgid=<pgid> updated=<epoch>`. A lease whose lock is free belongs to a dead job and is ignored and
 removed by the next reader, exactly as dead tickets are today. Nothing has to "release" a
-reservation: the kernel drops the lock when the wrapper dies, even on `kill -9`.
+reservation: the kernel drops the lock when the wrapper dies, even on `kill -9`. Jobs without a
+reservation still have a lease (for `HEAVY_HELD` and the sampler) with `reserved=0`.
 
-Admission: the job first in line takes its units as today and then checks
+Admission (phase 3): the job first in line takes its units as today and then checks
 `reserved <= headroom` (formula above). If it does not fit, it releases the units and waits,
 with the reason "this job reserves 4.0 GB and 2.1 GB is free for it (2 running jobs reserve 3.0
 GB more than they use)". It stays first in line, so a large job is not starved by small ones
-(the same rule as for units).
+(the same rule as for units). A job with `reserved=0` skips the check.
 
 `headroom` subtracts only the unused part of running reservations, because `used` already
 includes what those jobs have allocated. A job that reserved 4 GB and uses 3 GB holds back 1 GB.
 
-### The sampler
+### The sampler (always on)
 
 While the job runs, the `heavy` wrapper (which today blocks in `waitpid`) instead loops: a
 non-blocking `waitpid`, then a 10 s sleep that a `SIGCHLD` handler interrupts, so the end of the
 job is still noticed at once. Each wake-up runs one
 `ps -Ao pgid=,rss=` (12 ms), sums RSS over the job's process group, and rewrites `current` and
-`peak` in its lease file. Cost: 12 ms per 10 s per running job, about 0.1% of one core.
+`peak` in its lease file. Cost: 12 ms per 10 s per running job, about 0.1% of one core; with four
+jobs running, 0.5%. It runs for every job, reservation or not, because the peaks are the data
+`suggest-memory` needs. The first sample is taken 1 s after start, so short jobs (most `install`
+runs) still get one measurement; a job that ends within that second records `peak_rss` as unknown
+and does not count toward the "enough data" rule.
 
-Caveats, stated in `--explain` output:
+Caveats, stated in `heavy explain` output and in `suggest-memory`'s header:
 
 - RSS does not include compressed or swapped pages, so it can understate a job's demand under
   pressure. `footprint` would include them but costs 12 ms per process; it is used only for the
   single largest process of the group, once per minute.
 - Processes that leave the group (daemons that `setsid`, the Gradle daemon, container VMs) are not
-  counted. `--explain` lists processes started during the job that left its group, when the
+  counted. `heavy explain` lists processes started during the job that left its group, when the
   sampler saw them as children of the group earlier.
+- Sampling every 10 s misses short spikes; p90 of peaks over many runs smooths this, which is one
+  reason a proposal needs ten jobs.
 
-`job.end` records `peak_rss`, CPU user and system seconds of waited-for children (Perl's
-`times`), wall time and the exit status.
+`job.end` records `peak_rss`, the class and rule id, CPU user and system seconds of waited-for
+children (Perl's `times`), wall time and the exit status.
 
 ### When a job exceeds its reservation
 
@@ -281,6 +331,14 @@ All without load on the machine:
   reservation that never fits gives up with 75.
 - **Sampler**: a stub `ps` returning growing RSS for the job's pgid produces `res.exceeded`, and
   with `--mem-hard` a 137 exit.
+- **Battery policy**: fixtures on AC, on battery at 69% and at 15%, charging, and low power mode,
+  under each of `ignore`, `halve`, `wait`: effective units 4, 2, 2 or 0 as specified; a queued job
+  starts when the stub flips to AC; every `job.start` carries `power`, `battery_pct`, `low_power`.
+- **Memory monitoring**: a job without `-m` has `reserved=0`, never waits on memory, and its
+  `job.end` carries `peak_rss` and the class; a job ending within 1 s records it as unknown.
+- **`heavy suggest-memory`**: golden output from fixture logs with 9 jobs (not enough), 10 jobs on
+  2 days (not enough), 10 jobs on 3 days (proposal), a spiky class, and excluded timeouts; the
+  proposal arithmetic (p90 x 1.2, rounded up to 256 MiB) on known numbers.
 - **Real cases** (few, small): one job allocating 200 MB with `-m 100M` reports the overrun, and
   under `--mem-hard` is stopped (uses 200 MB for under 15 s); the existing nice test extended to
   `--background`.
@@ -288,4 +346,5 @@ All without load on the machine:
 Mutation expectations: using `swap_used` growth instead of the counter fails the rate tests;
 dropping the hysteresis window fails the sequence test; counting full reservations instead of
 the unused part fails the admission arithmetic test; a probe failure that defaults to "normal"
-fails the loud-failure test.
+fails the loud-failure test; a default reservation creeping back in fails the memory-monitoring
+test; a battery policy that stops running jobs fails the battery sequence.

@@ -55,7 +55,8 @@ use Fcntl qw(:flock);
 use POSIX ();
 use Time::HiRes ();
 
-$ENV{HEAVY_SYSCTL} //= '/usr/sbin/sysctl';    # overridable for the tests
+my $sysctl_bin = $ENV{HEAVY_SYSCTL} // '/usr/sbin/sysctl';    # overridable for the tests
+delete $ENV{HEAVY_SYSCTL};                                      # and not passed on to the jobs
 my $usage = "usage: heavy [-w N] <seconds> <command> [args...]\n       heavy --status\n       heavy --urgent [TIME|off]\n";
 my $ncpu     = (sysctl('hw.ncpu') // 4) + 0;
 my $units    = $ENV{HEAVY_UNITS}    // default_units();
@@ -87,7 +88,8 @@ sub default_units {
     return $half > 0 ? $half : 1;
 }
 sub sysctl {
-    my $v = `$ENV{HEAVY_SYSCTL} -n $_[0] 2>/dev/null`;
+    local $ENV{LC_ALL} = 'C';    # sysctl follows the locale: under fi_FI or de_DE it prints "4,95" and "4842,25M"
+    my $v = `$sysctl_bin -n $_[0] 2>/dev/null`;
     return undef if $? != 0;
     chomp $v;
     return $v;

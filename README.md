@@ -1,0 +1,88 @@
+# claude-code-machine-tools
+
+Small tools for running several [Claude Code](https://claude.com/claude-code) sessions on one Mac without them
+stepping on each other. Plain Perl and bash, no dependencies, each with a test script.
+
+| Tool | What it does |
+|---|---|
+| [`bin/heavy`](bin/heavy) | A job queue for the machine. Runs a heavy job (test suite, build, E2E, mutation sweep) only when there is room: units of capacity shared by every session, one line in arrival order, a load / memory / swap gate, `nice 10`, and a hard time limit. `heavy --status` shows who holds the machine and who waits; `heavy --urgent` puts one session's jobs ahead for a while. |
+| [`bin/mine`](bin/mine) | Finds, and closes, the leftover processes **this** Claude Code session started (browsers, emulators, dev servers), using the `CLAUDE_CODE_SESSION_ID` every child process inherits. Never touches another session's processes, GUI apps or system processes. |
+| [`bin/awake`](bin/awake) | "Caffeine for infinity": keeps the Mac awake with an indefinite [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) session, verified, with a `caffeinate` fallback. |
+| [`hooks/junk-identity-guard.sh`](hooks/junk-identity-guard.sh) | A Claude Code `PreToolUse` / `PostToolUse` hook that blocks a `git push` carrying commits by a throwaway identity such as `t@t` (usually made by a test that ran git inside a pre-push hook, where `GIT_DIR` points at the real repository). |
+| [`agents/implementer.md`](agents/implementer.md), [`agents/reviewer.md`](agents/reviewer.md) | Two subagent definitions that use the tools above: a cost-conscious implementer and an independent reviewer. They are opinionated; edit them to taste. |
+
+**macOS only.** `heavy` reads `sysctl`, `vm_stat`, `top` and `lsof`; `mine` reads other processes' environments with
+`ps -E`; `awake` drives Amphetamine and `caffeinate`.
+
+## heavy
+
+```
+heavy [-w N] <seconds> <command> [args...]
+heavy --status
+heavy --urgent [TIME|off]
+```
+
+`-w N` is how many cores the job keeps busy; the machine has `HEAVY_UNITS` units (default 4: about the number of
+performance cores; more only buy contention). Without `-w` a job takes half the units. Typical widths:
+
+- `-w 1`: one process (a plain pytest run, a script, one mutant)
+- `-w 3`: `vitest --maxWorkers=3`, `pytest -n 3`, `make -j3`, a Playwright run with its browser and dev server
+- `-w 4`: `node --test --test-concurrency=4`
+
+```
+heavy -w 3 600 npx vitest run --maxWorkers=3
+heavy -w 1 120 python -m pytest tests/test_one_module.py
+```
+
+Exit 142 means the time limit fired (a hang to fix, never a pass); exit 75 means the machine stayed busy for
+`HEAVY_MAX_WAIT` seconds (default 900). Settings: `HEAVY_UNITS`, `HEAVY_DEFAULT_WIDTH`, `HEAVY_MAX_LOAD`,
+`HEAVY_MAX_MEM`, `HEAVY_MAX_WAIT`, `HEAVY_GRACE`, `HEAVY_DIR`; the header of [`bin/heavy`](bin/heavy) documents each and
+the design (flock-based, so a killed job never leaves a stale unit).
+
+A pre-push hook that runs a test suite is a heavy job too: `heavy -w 3 600 git push`. A `heavy` called inside a heavy job
+takes no units and just runs its command under its own limit, so the nesting is harmless.
+
+## Install
+
+```
+git clone <this repo> ~/gits/claude-code-machine-tools
+~/gits/claude-code-machine-tools/install.sh           # symlinks into ~/.local/bin, ~/.claude/hooks, ~/.claude/agents
+~/gits/claude-code-machine-tools/install.sh --check   # ok / missing / differs per item; exit 1 if anything is off
+```
+
+Make sure `~/.local/bin` is on your `PATH`. An existing, different regular file at a target is copied to
+`<name>.bak-<date>` first. The links point into the checkout, so develop in a `git worktree` rather than switching
+branches in it.
+
+To wire the hook, add this to `~/.claude/settings.json` (it needs `jq`):
+
+```json
+"hooks": {
+  "PreToolUse":  [{"matcher": "Bash", "hooks": [{"type": "command", "command": "bash ~/.claude/hooks/junk-identity-guard.sh", "timeout": 20}]}],
+  "PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "bash ~/.claude/hooks/junk-identity-guard.sh", "timeout": 20}]}]
+}
+```
+
+## Tests
+
+```
+for t in tests/test_*.sh hooks/test_junk_identity_guard.sh; do bash "$t"; done
+```
+
+`tests/test_heavy.sh` takes about a minute and a half and uses its own `HEAVY_DIR`, so it neither waits on nor
+blocks the real queue; run it directly, never under `heavy` (a nested `heavy` would only run the command, not test
+it). `tests/test_mine.sh` needs `node`.
+
+## Known limits
+
+- `mine` cannot attribute processes whose environment macOS hides: Apple platform binaries (`/bin/bash`,
+  `/usr/bin/perl`, `/bin/sleep`, ...). Browsers, adb, node and venv pythons, which are what actually get left
+  behind, work.
+- `mine` never kills a command that starts under `/Applications`, `/System`, `/Library` or `/usr`: a GUI app launched
+  by `open` or `osascript` from a session inherits the session's id, so the id alone does not prove a leftover. Such
+  processes are listed under "kept". `MINE_KEEP` overrides the pattern (an extended regex matched against the command).
+- A live browser shows helper processes with parent 1 while it runs: run `mine --kill` only after the job has finished.
+
+## License
+
+[MIT](LICENSE)

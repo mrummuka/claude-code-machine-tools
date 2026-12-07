@@ -2,17 +2,12 @@
 # test_heavy.sh — behaviour tests for bin/heavy.
 #
 #   test_heavy.sh                     test $HEAVY_BIN (default: bin/heavy of this repo)
-#   test_heavy.sh --compare OLD       also run the shared cases against OLD, the earlier
-#                                     2-slot version, and check a job started by OLD counts
-#                                     as one unit
 #
 # Every case runs in its own HEAVY_DIR with the load, memory and swap gates opened and a short
 # poll, so it neither waits on nor blocks the real machine-wide units. Every heavy call carries
 # its own limit, so nothing outlives the script by more than a minute.
 set -u
 BIN=${HEAVY_BIN:-$(cd "$(dirname "$0")/.." && pwd)/bin/heavy}
-OLD=''
-[ "${1:-}" = --compare ] && OLD=${2:?--compare needs the old heavy}
 T=$(mktemp -d "${TMPDIR:-/tmp}/heavy-test.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 export HEAVY_MAX_LOAD=1000 HEAVY_MAX_MEM=101 HEAVY_POLL=0.1 HEAVY_SWAP_SAMPLE=0 HEAVY_MAX_WAIT=30
@@ -49,7 +44,7 @@ started() { awk -v n="$1" '$1 == n && $2 == "start" {print $3}' "$LOG"; }
 ended() { awk -v n="$1" '$1 == n && $2 == "end" {print $3}' "$LOG"; }
 later_or_same() { perl -e 'exit($ARGV[0] >= $ARGV[1] - 0.001 ? 0 : 1)' "$1" "$2"; }
 
-# --- cases shared with the earlier version ------------------------------------------------------
+# --- basics ------------------------------------------------------
 shared_cases() {
   local bin=$1 tag=$2
   fresh "rc.$tag"
@@ -67,8 +62,7 @@ shared_cases() {
   check "$tag: jobs without -w run two at a time" "$(overlap | cut -d' ' -f1)" max=2
 }
 
-shared_cases "$BIN" new
-[ -n "$OLD" ] && shared_cases "$OLD" old
+shared_cases "$BIN" basic
 
 # --- nesting: a heavy inside a heavy job takes no units ----------------------------------------------
 fresh nest
@@ -140,9 +134,8 @@ else
   bad "a narrow job jumped the queue: $(overlap); A ended $(ended A), B started $(started B), C started $(started C)"
 fi
 
-# Arrival order holds for the whole line, not only its head (issue #9). In the earlier version
-# only the head held a lock; the waiters behind it raced on their own polls, so a late arrival
-# that polled more often (E, every 0.1 s) started before earlier ones that polled less (C, D: 3 s).
+# Arrival order holds for the whole line, not only its head: waiters behind the head must not race on their
+# own polls, or a late arrival that polls more often (E, every 0.1 s) would start before earlier ones that poll less (C, D: 3 s).
 fresh fifo
 (
   export HEAVY_UNITS=1
@@ -315,17 +308,6 @@ case $st in *"heavy units: 2 of 6 in use"*) ok "status counts the units in use" 
 case $st in *"  2 units: pid "*) ok "status groups a job's units into one line" ;; *) bad "status grouping: $st" ;; esac
 case $st in *"next in line: pid "*", 6 units, waiting since "*) ok "status names the queue head" ;; *) bad "status queue: $st" ;; esac
 wait
-
-# --- transition from the slot version ----------------------------------------------------------
-if [ -n "$OLD" ]; then
-  fresh transition
-  job "$OLD" O 9 &          # the earlier version holds file slot1 (after its 2 s admission check)
-  sleep 2.5
-  HEAVY_MAX_WAIT=1 "$BIN" -w 6 5 true 2>/dev/null; check "a job of the slot version blocks a 6-unit job" $? 75
-  job "$BIN" F 0.2 -w 5     # 5 of 6 are free beside it
-  wait
-  check "a job of the slot version takes only one unit" "$(overlap | cut -d' ' -f1)" max=2
-fi
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

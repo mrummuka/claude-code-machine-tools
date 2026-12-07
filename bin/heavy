@@ -117,9 +117,6 @@ sub mem {
 sub swap_mb { my ($u) = (sysctl('vm.swapusage') // '') =~ /used = ([\d.]+)M/; return $u // 0 }
 sub gb { sprintf '%.1f GB', $_[0] / 2**30 }
 sub unit_file { "$dir/slot$_[0]" }
-# The single queue lock of the version before the line (until 2026-12-05). A waiter of that
-# version still running holds it: new jobs count it as ahead of them, so it is not overtaken.
-my $queue_file = "$dir/queue";
 
 # What a locked file's holder wrote in it, or undef when nobody holds it.
 sub holder_of {
@@ -168,8 +165,7 @@ sub tickets {
 }
 
 # The units in use, and one line per job holding them, as the holders wrote it. A job writes
-# the same line into each of its units, so its lines group into one with the count. A job
-# started by the earlier slot version holds one file and counts as one unit.
+# the same line into each of its units, so its lines group into one with the count.
 sub holders {
     my (%count, @order);
     for my $i (1 .. $units) {
@@ -180,9 +176,7 @@ sub holders {
     $used += $_ for values %count;
     my $out = "heavy units: $used of $units in use (a job without -w takes $default_width)\n";
     $out .= sprintf "  %d unit%s: %s\n", $count{$_}, $count{$_} == 1 ? '' : 's', $_ for @order;
-    my $old = holder_of($queue_file);
-    $out .= "  next in line: $old\n" if defined $old;
-    my $first = !defined $old;
+    my $first = 1;
     for my $t (tickets()) {
         my $urgent = $t->[0] =~ /^0/ ? ' (urgent)' : '';
         $out .= sprintf "  %s%s: %s\n", $first ? 'next in line' : 'then', $urgent, $t->[1];
@@ -394,10 +388,7 @@ while (1) {
     }
     my $name = ($ticket =~ m{([^/]+)\z})[0];
     my @ahead = grep { $_->[0] lt $name } tickets();
-    my $old = holder_of($queue_file);
-    if (defined $old) {
-        $why = "a job of the earlier heavy is ahead in line: $old";
-    } elsif (@ahead) {
+    if (@ahead) {
         $why = sprintf '%d %s ahead in line, first %s%s', scalar @ahead, @ahead == 1 ? 'job' : 'jobs',
             $ahead[0][0] =~ /^0/ ? '(urgent) ' : '', $ahead[0][1];
     } else {

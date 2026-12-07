@@ -75,7 +75,7 @@ HEAVY_HELD=abc "$BIN" 5 true 2>/dev/null; check "a non-numeric HEAVY_HELD is ign
 
 # --- -w ----------------------------------------------------------------------------------------
 fresh usage
-for args in "-w 0 5 true" "-w 7 5 true" "-w x 5 true" "-w" "--width" "-w 2" "-w 2 5" "--width=0 5 true"; do
+for args in "-w 0 5 true" "-w x 5 true" "-w" "--width" "-w 2" "-w 2 5" "--width=0 5 true"; do
   # shellcheck disable=SC2086
   "$BIN" $args 2>/dev/null; check "usage error: heavy $args" $? 2
 done
@@ -86,7 +86,7 @@ done
 HEAVY_UNITS=4 "$BIN" -w 5 5 true 2>"$T/w5.err"; check "-w above HEAVY_UNITS is capped, not refused" $? 0
 grep -q "taking all 4" "$T/w5.err"; check "the cap is announced" $? 0
 HEAVY_UNITS=4 "$BIN" -w 0 5 true 2>/dev/null; check "-w 0 is a usage error" $? 2
-fresh cap; HEAVY_UNITS=2 job "$BIN" W 1 -w 9 & sleep 0.3; HEAVY_UNITS=2 HEAVY_MAX_WAIT=1 "$BIN" -w 1 5 true 2>/dev/null; check "a capped job takes every unit" $? 75; wait
+fresh cap; HEAVY_UNITS=2 job "$BIN" W 4 -w 9 & sleep 0.3; HEAVY_UNITS=2 HEAVY_MAX_WAIT=1 "$BIN" -w 1 5 true 2>/dev/null; check "a capped job takes every unit" $? 75; wait
 HEAVY_UNITS=0 "$BIN" 5 true 2>/dev/null; check "HEAVY_UNITS=0 is refused" $? 255
 want=$(sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || echo $(( $(sysctl -n hw.ncpu) / 2 )))
 (unset HEAVY_UNITS; "$BIN" --status 2>/dev/null | grep -q "of $want in use"); check "the default is one unit per performance core ($want)" $? 0

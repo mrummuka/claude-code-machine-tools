@@ -7,10 +7,13 @@
 # team".
 # What is checked: the commits reachable from HEAD and from every ref the command names (src of src:dst), or from
 # all local branches for --all/--mirror, that are on no remote. Test: hooks/test_junk_identity_guard.sh
-# JUNK_EMAIL_RE overrides the pattern (extended regex, matched against each email).
+# JUNK_EMAIL_RE overrides the pattern (extended regex, matched against each email). Needs jq (without it the hook says so
+# and exits 1, a visible non-blocking error). Only a `git push` written as a command of its own is recognised: not one
+# hidden in `bash -c "..."` or after a global option other than -c and -C (`git --no-pager push`).
 set -uf   # -f: no globbing of a `*` refspec below
 RE=${JUNK_EMAIL_RE:-'^[^@]*@[^.@]*$'}
 
+command -v jq >/dev/null 2>&1 || { echo "junk-identity-guard: jq is not installed, so this push was NOT checked for throwaway identities" >&2; exit 1; }
 input=$(cat)
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null)
 event=$(printf '%s' "$input" | jq -r '.hook_event_name // "PreToolUse"' 2>/dev/null)

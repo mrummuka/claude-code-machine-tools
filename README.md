@@ -1,7 +1,7 @@
 # claude-code-machine-tools
 
 Small tools for running several [Claude Code](https://claude.com/claude-code) sessions on one Mac without them
-stepping on each other. Plain Perl and bash, no dependencies, each with a test script.
+stepping on each other. Plain Perl and bash using only what macOS ships (the hook also needs `jq`, `tests/test_mine.sh` needs `node`), each tool with a test script.
 
 | Tool | What it does |
 |---|---|
@@ -22,8 +22,9 @@ heavy --status
 heavy --urgent [TIME|off]
 ```
 
-`-w N` is how many cores the job keeps busy; the machine has `HEAVY_UNITS` units (default 4: about the number of
-performance cores; more only buy contention). Without `-w` a job takes half the units. Typical widths:
+`-w N` is how many cores the job keeps busy; the machine has `HEAVY_UNITS` units (default: one per performance core, so 4
+on an M-series Mac with four, or half the cores where the machine does not report them; more units only buy
+contention). Without `-w` a job takes half the units; a width above the unit count takes all of them. Typical widths:
 
 - `-w 1`: one process (a plain pytest run, a script, one mutant)
 - `-w 3`: `vitest --maxWorkers=3`, `pytest -n 3`, `make -j3`, a Playwright run with its browser and dev server
@@ -78,9 +79,10 @@ it). `tests/test_mine.sh` needs `node`.
 - `mine` cannot attribute processes whose environment macOS hides: Apple platform binaries (`/bin/bash`,
   `/usr/bin/perl`, `/bin/sleep`, ...). Browsers, adb, node and venv pythons, which are what actually get left
   behind, work.
-- `mine` never kills a command that starts under `/Applications`, `/System`, `/Library` or `/usr`: a GUI app launched
+- `mine` never kills a command that starts under `/Applications`, `/System`, `/Library`, `/usr/bin`, `/usr/sbin` or `/usr/libexec` (`/usr/local` is not protected): a GUI app launched
   by `open` or `osascript` from a session inherits the session's id, so the id alone does not prove a leftover. Such
   processes are listed under "kept". `MINE_KEEP` overrides the pattern (an extended regex matched against the command).
+- The push guard recognises a `git push` written as a command of its own, not one hidden in `bash -c "..."` or after a global option other than `-c` and `-C` (`git --no-pager push`). Without `jq` it says so and exits 1.
 - A live browser shows helper processes with parent 1 while it runs: run `mine --kill` only after the job has finished.
 
 ## License

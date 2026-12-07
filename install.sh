@@ -20,6 +20,8 @@ link() {  # link <source in repo> <target>
   src="$REPO/$1"; dst="$2"
   mkdir -p "$(dirname "$dst")"
   if [ -L "$dst" ] && [ "$(readlink "$dst")" = "$src" ]; then echo "ok        $dst"; return; fi
+  # a directory (or a link to one) is somebody's: mv would move our link INTO it, and report success
+  if [ -d "$dst" ]; then echo "differs   $dst (is a directory: left alone)"; bad=1; return; fi
   if [ "$mode" = check ]; then
     if [ -e "$dst" ] || [ -L "$dst" ]; then echo "differs   $dst"; else echo "missing   $dst"; fi; bad=1; return
   fi
@@ -37,4 +39,5 @@ if [ "$mode" = check ]; then
   [ $bad = 0 ] && echo "all linked" || echo "NOT all linked: run ./install.sh"
   exit $bad
 fi
-echo "done. ~/.claude/settings.json (the hook wiring) is not touched: see the README."
+[ $bad = 0 ] && echo "done. ~/.claude/settings.json (the hook wiring) is not touched: see the README." || echo "done, but some targets were left alone (see \"differs\" above)"
+exit $bad

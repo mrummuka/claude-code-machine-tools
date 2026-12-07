@@ -24,4 +24,7 @@ rm "$T/.local/bin/mine"; "$R/install.sh" --check >/dev/null 2>&1 && bad "--check
 "$R/install.sh" >/dev/null 2>&1; [ "$(readlink "$T/.local/bin/mine")" = "$R/bin/mine" ] && ok "install restores the link" || bad "install did not restore the link"
 rm "$T/.local/bin/awake"; ln -s /nonexistent "$T/.local/bin/awake"
 "$R/install.sh" --check >/dev/null 2>&1 && bad "--check passes on a link to elsewhere" || ok "--check reports a link to elsewhere"
+mkdir "$T/.local/bin/heavy.d"; rm "$T/.local/bin/heavy"; ln -s "$T/.local/bin/heavy.d" "$T/.local/bin/heavy"
+"$R/install.sh" >/dev/null 2>&1 && bad "install exits 0 on a link to a directory" || ok "a link to a directory is reported, not replaced"
+[ -z "$(ls -A "$T/.local/bin/heavy.d")" ] && ok "nothing was moved into the directory" || bad "a link was moved into the directory"
 [ $fail = 0 ] && echo "all tests passed" || { echo "SOME TESTS FAILED"; exit 1; }

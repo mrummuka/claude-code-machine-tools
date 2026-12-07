@@ -109,4 +109,7 @@ run PostToolUse "$T/repo" "git status"
 check "after a non-push command: silent" '[ "$(rc)" = 0 ] && [ ! -s "$T/err" ]'
 run PreToolUse "$T/repo" ""
 check "an empty command passes" '[ "$(rc)" = 0 ]'
+# without jq the hook cannot read the command: it must say so (exit 1), not pass the push silently
+echo '{"tool_input":{"command":"git push"},"cwd":"/"}' | PATH=/nonexistent /bin/bash "$HOOK" 2>"$T/err"; echo $? > "$T/rc"
+check "without jq the hook exits 1 and says the push was not checked" '[ "$(rc)" = 1 ] && grep -q "jq is not installed" "$T/err"'
 exit $fail

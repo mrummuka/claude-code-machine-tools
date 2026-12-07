@@ -137,7 +137,7 @@ the prefilter passes (that is where false negatives hide). Options:
 
 - (a) The PreToolUse guard appends a small start record for every call: one `open` with
   `O_APPEND` and one `syswrite` of about 120 bytes (`tool_use_id`, time, session key, prefilter
-  result, normalised head), well under 1 ms; the time comes from Perl's built-in `time` (whole
+  result, first word of the command), well under 1 ms; the time comes from Perl's built-in `time` (whole
   seconds, enough for a 30 s threshold), so `Time::HiRes` stays unloaded.
 - (b) The async PostToolUse hook records only the end, and durations come from the agent's
   transcript. Fragile and agent-specific.
@@ -204,6 +204,9 @@ Differences that matter:
   process, found with one `ps` walk) containing the session id; files older than 7 days whose pid
   is gone are removed by the next writer. `heavy` and `mine` look a session up by ancestor pid
   (heavy-v2.md 4.4).
+- **No asynchronous hooks are documented** for Copilot, so its `postToolUse` handler delays the
+  agent; it must stay under 20 ms (one backwards scan of at most 1 MiB and one append). If phase 3
+  measures more, the Copilot post handler writes only the end time and the report does the join.
 - **Background shell commands**: whether Copilot has an equivalent of `run_in_background` is not
   documented; the deny message for Copilot omits background advice and suggests `&` with output
   to a log file plus `heavy --status` to watch, only for `service` verdicts.

@@ -330,8 +330,9 @@ Which test catches which regression (mutation-check expectations):
 | package script cycle not stopped | fixture `npm-cycle` row (must end, verdict unknown) |
 | `--no-verify` push still resolved | `git push --no-verify` row |
 
-**False-negative measurement over time.** The calls log (decisions-log.md) records, for every
-shell call that the guard passed, the verdict and the measured duration. `heavy --report fn
+**False-negative measurement over time.** The calls log (decisions-log.md) records every shell
+call's duration, and for calls longer than 30 s their redacted command; the decisions log has
+the verdict of every call that reached the matching path. `heavy --report fn
 [--since 7d]` lists passed calls that ran longer than 30 s, grouped by normalised head, with
 counts and total time. The tracked number is:
 

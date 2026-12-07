@@ -20,6 +20,11 @@ pa=$(pgrep -f "mine-test-A"); pb=$(pgrep -f "mine-test-B")
 [ -n "$pa" ] && [ -n "$pb" ] && ok "planted orphans $pa (A) and $pb (B)" || { bad "could not plant orphans"; exit 1; }
 [ "$(ps -o ppid= -p "$pa" | tr -d ' ')" = 1 ] && ok "A is an orphan (ppid 1)" || bad "A is not an orphan"
 
+# the default keep pattern: system paths are kept, user software under /usr/local is not
+re=$(sed -n "s/^KEEP=\${MINE_KEEP:-'\(.*\)'}\$/\1/p" "$BIN")
+[ -n "$re" ] && [[ /usr/bin/perl =~ $re ]] && [[ /System/Library/x =~ $re ]] && [[ /Applications/A.app/x =~ $re ]] && ok "the default pattern keeps system paths and apps" || bad "default pattern misses a system path ($re)"
+[[ /usr/local/bin/node =~ $re ]] && bad "the default pattern keeps /usr/local/bin/node" || ok "the default pattern does not keep /usr/local"
+
 out=$(CLAUDE_CODE_SESSION_ID=$A "$BIN" 2>&1)
 mine_part=${out%%== other*}
 echo "$mine_part" | grep -q "^ *$pa " && ok "lists its own orphan" || bad "own orphan missing"

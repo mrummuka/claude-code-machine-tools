@@ -11,7 +11,7 @@ BIN=${HEAVY_BIN:-$(cd "$(dirname "$0")/.." && pwd)/bin/heavy}
 T=$(mktemp -d "${TMPDIR:-/tmp}/heavy-test.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 export HEAVY_MAX_LOAD=1000 HEAVY_MAX_MEM=101 HEAVY_POLL=0.1 HEAVY_SWAP_SAMPLE=0 HEAVY_MAX_WAIT=30
-unset HEAVY_DEFAULT_WIDTH HEAVY_SLOTS HEAVY_HELD CLAUDE_CODE_SESSION_ID  # each case names its session
+unset HEAVY_DEFAULT_WIDTH HEAVY_HELD CLAUDE_CODE_SESSION_ID  # each case names its session
 export HEAVY_UNITS=6  # the cases below were written for 6 units; the default is 4 (see the default case)
 pass=0 fail=0
 ok() { pass=$((pass + 1)); echo "ok   $1"; }
@@ -83,7 +83,10 @@ for args in "-w 2 5 true" "-w2 5 true" "--width 2 5 true" "--width=2 5 true" "-w
   # shellcheck disable=SC2086
   "$BIN" $args; check "accepted: heavy $args" $? 0
 done
-HEAVY_UNITS=4 "$BIN" -w 5 5 true 2>/dev/null; check "-w above HEAVY_UNITS is a usage error" $? 2
+HEAVY_UNITS=4 "$BIN" -w 5 5 true 2>"$T/w5.err"; check "-w above HEAVY_UNITS is capped, not refused" $? 0
+grep -q "taking all 4" "$T/w5.err"; check "the cap is announced" $? 0
+HEAVY_UNITS=4 "$BIN" -w 0 5 true 2>/dev/null; check "-w 0 is a usage error" $? 2
+fresh cap; HEAVY_UNITS=2 job "$BIN" W 1 -w 9 & sleep 0.3; HEAVY_UNITS=2 HEAVY_MAX_WAIT=1 "$BIN" -w 1 5 true 2>/dev/null; check "a capped job takes every unit" $? 75; wait
 HEAVY_UNITS=0 "$BIN" 5 true 2>/dev/null; check "HEAVY_UNITS=0 is refused" $? 255
 want=$(sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || echo $(( $(sysctl -n hw.ncpu) / 2 )))
 (unset HEAVY_UNITS; "$BIN" --status 2>/dev/null | grep -q "of $want in use"); check "the default is one unit per performance core ($want)" $? 0
@@ -94,6 +97,23 @@ status_line() { (unset HEAVY_UNITS HEAVY_DEFAULT_WIDTH; HEAVY_SYSCTL="$T/sysctl"
 stub 'echo 7' 12; case $(status_line) in *"of 7 in use (a job without -w takes 3)"*) ok "units follow the performance cores (7 reported)" ;; *) bad "stubbed perf cores: $(status_line)" ;; esac
 stub 'exit 1' 12; case $(status_line) in *"of 6 in use (a job without -w takes 3)"*) ok "no performance cores reported: half the cores" ;; *) bad "stubbed fallback: $(status_line)" ;; esac
 stub 'exit 1' 1; case $(status_line) in *"of 1 in use (a job without -w takes 1)"*) ok "a one-core machine still gets one unit" ;; *) bad "stubbed one core: $(status_line)" ;; esac
+# sysctl follows the locale: with a decimal comma the load and swap figures must still be read right
+cat > "$T/sysctl_loc" <<'LOC'
+#!/bin/sh
+sep=,; [ "$LC_ALL" = C ] && sep=.
+case "$2" in
+  vm.loadavg) echo "{ 4${sep}95 4${sep}90 4${sep}80 }" ;;
+  vm.swapusage) echo "total = 6144${sep}00M  used = 4842${sep}25M  free = 1301${sep}75M  (encrypted)" ;;
+  *) exec /usr/sbin/sysctl "$@" ;;
+esac
+LOC
+chmod +x "$T/sysctl_loc"
+fresh locale
+st=$(HEAVY_SYSCTL="$T/sysctl_loc" "$BIN" --status 2>/dev/null)
+case $st in *"load 4.95 4.90 4.80 on"*) ok "the load is read in the C locale" ;; *) bad "locale load: $(echo "$st" | head -1)" ;; esac
+case $st in *"swap 4.73 GB used"*) ok "the swap figure is read in the C locale" ;; *) bad "locale swap: $(echo "$st" | sed -n 3p)" ;; esac
+HEAVY_SYSCTL="$T/sysctl_loc" HEAVY_MAX_LOAD=4.6 HEAVY_MAX_WAIT=1 "$BIN" 5 true 2>/dev/null; check "a load of 4.95 holds a job back under a decimal-comma locale" $? 75
+(unset HEAVY_SYSCTL; HEAVY_SYSCTL="$T/sysctl_loc" "$BIN" 5 sh -c 'echo "${HEAVY_SYSCTL:-unset}"' > "$T/leak" 2>/dev/null); check "HEAVY_SYSCTL is not passed on to the job" "$(cat "$T/leak")" unset
 
 fresh six
 for n in 1 2 3 4 5 6; do job "$BIN" "N$n" 2 -w 1 & done

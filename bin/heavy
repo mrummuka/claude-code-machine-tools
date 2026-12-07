@@ -21,8 +21,8 @@
 #     1  one process: a unittest or pytest run without xdist, one script, one mutant
 #     3  vitest --maxWorkers=3, pytest -n 3, make -j3, Playwright plus its browser and dev server
 #     4  node --test --test-concurrency=4
-#   Without -w a job takes HEAVY_DEFAULT_WIDTH (default half the units, 2): two such jobs fill
-#   the machine.
+#   More than all the units is capped to all of them. Without -w a job takes HEAVY_DEFAULT_WIDTH
+#   (default half the units): two such jobs fill the machine.
 # - Jobs wait their turn in one line, in arrival order. Only the first in line takes units, as
 #   soon as enough are free, so a stream of narrow jobs cannot starve a wide one.
 # - Urgent: by default every job is normal. A session you are waiting on is flagged with
@@ -304,9 +304,13 @@ my $width = $default_width;
 if (@ARGV && $ARGV[0] =~ /^(?:-w|--width=?)(.*)\z/s) {    # -w N, -wN, --width N, --width=N
     shift @ARGV;
     my $w = length $1 ? $1 : shift @ARGV;
-    unless (defined $w && $w =~ /^[1-9]\d*\z/ && $w <= $units) {
-        print STDERR "heavy: -w takes a whole number of units from 1 to $units\n", $usage;
+    unless (defined $w && $w =~ /^[1-9]\d*\z/) {
+        print STDERR "heavy: -w takes a whole number of units, 1 or more\n", $usage;
         exit 2;
+    }
+    if ($w > $units) {    # a small machine: a job that wants more than all of it takes all of it
+        print STDERR "heavy: -w $w is more than this machine's $units unit", ($units == 1 ? '' : 's'), "; taking all $units\n";
+        $w = $units;
     }
     $width = $w;
 }

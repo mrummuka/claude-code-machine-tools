@@ -24,6 +24,11 @@ rule sets one), `limit` (seconds), and `reason` (the id of the rule or resolver 
 message and the log: `b:<name>` for a built-in rule, `u:<line>` and `r:<line>` for user and repo
 rules, `x:<resolver>` for a resolver; decisions-log.md section 2).
 
+The width hint is no longer advice only: `heavy` measures each job's cores and throttles a job
+that stays above 1.5 times its declared width (heavy-v2.md section 2). A hint that is too low
+therefore slows the job, and one that is too high wastes units. Hints are checked against
+measurement by `heavy report width` and `heavy suggest-width` (section 9).
+
 The summary verdict of a command line is the most severe of its findings
 (`service` > `heavy` > `install` > `quick` > `unknown` > `light`), excluding findings inside a `heavy`
 wrapper. Width hints of a list are the maximum, not the sum: `a && b` runs one after the other.
@@ -88,7 +93,15 @@ Steps, applied repeatedly until the head is stable:
    `gradle`). A head that is a relative or absolute path to a file in the working tree that is not a
    known tool is a local script (section 5).
 7. `heavy [options] <seconds> X...` marks everything in `X` as `wrapped` (still classified, for the
-   log and for width advice). `heavy --quick <seconds> X` marks `wrapped-quick`.
+   log and for width advice). `heavy --quick <seconds> X` marks `wrapped-quick`. The width options
+   are recognised in every spelling `heavy` accepts: `-w N`, `-wN`, `--width N`, `--width=N`.
+   Assignments in front of `heavy` (step 1) are checked, not just dropped: `HEAVY_DIR`,
+   `HEAVY_UNITS`, `HEAVY_MAX_LOAD`, `HEAVY_MAX_MEM`, `HEAVY_HELD`, `HEAVY_LEASE`, and
+   `HEAVY_ENFORCE` set to `off` or `warn` make the segment **not wrapped** (they leave the shared
+   queue, its gates, or its measurement; an agent's tool call is never inside a heavy job, so a
+   nested-call mark there is always forged);
+   `HEAVY_SWEEP`, `HEAVY_KEEP`, `HEAVY_GRACE`, `HEAVY_MAX_WAIT` keep it wrapped. Either way the
+   names go into the log's `overrides` field.
 
 The working directory for resolution is the hook's `cwd`, updated by `cd DIR` and `pushd DIR`
 segments earlier in the same list (as the push guard already does), and by tool options
@@ -112,7 +125,7 @@ Reservations come from measured peaks, through `heavy suggest-memory` and a rule
 | `mvn` / `mvnw` lifecycle goals (`compile`, `test`, `verify`, `package`, `install`, `-pl ... test`) | heavy | 3 / 4G / 1800 | width from `-T N` (or `-T 1C` = cores); advice: `-T 3` |
 | `mvn --version`, `-v`, `help:*`, `dependency:tree` | light | | `dependency:tree` reads the local repository; other `dependency:*` goals download, see `install` |
 | `mvn -Dtest=One test` (one class) | quick | 1 / 2G / 300 | JVM start-up dominates |
-| `gradle`/`gradlew` tasks `build`, `test`, `assemble*`, `check`, `connected*`, `lint*` | heavy | 3 / 4G / 1800 | width from `--max-workers N`; the Gradle daemon outlives the job (section 8) |
+| `gradle`/`gradlew` tasks `build`, `test`, `assemble*`, `check`, `connected*`, `lint*` | heavy | 3 / 4G / 1800 | width from `--max-workers N`; advice: `--no-daemon` (section 8) |
 | `gradle --version`, `tasks`, `help`, `projects` | light | | starts a daemon, noted in the log |
 | `npm|pnpm|yarn|bun` `test`, `t`, `run X`, `X` (pnpm/yarn script shorthand) | resolved (section 5) | | |
 | `npm ci`, `npm install`, `pnpm install`, `yarn install`, `bun install` | install | 1 / - / 600 | see "Package installs" below |
@@ -303,6 +316,7 @@ JSON escape (`\n`) next to a word does not hide it.
 | `cd x && mvn test \| tee log` | heavy (mvn), cwd `x` for resolution; `tee` light |
 | `FOO=1 mvn test`, `env FOO=1 mvn test` | heavy |
 | `HEAVY_HELD=1 mvn test` | heavy (assignments are dropped, never trusted) |
+| `HEAVY_HELD=1 heavy 600 mvn test` | heavy, not wrapped (a forged nested-call mark, section 3 step 7) |
 | `bash -c "cd a; npm test"` | resolved inside the string |
 | `ssh host mvn test` | light locally (it runs elsewhere); `unknown` if the host is `localhost` |
 | `xargs -P 4 -n 1 pytest` | heavy, width 4 |
@@ -317,7 +331,10 @@ JSON escape (`\n`) next to a word does not hide it.
 | `f() { mvn test; }; f` | heavy |
 | a shell alias defined in the person's rc files | unknown (aliases are not visible to the guard); a user rule can name it |
 | `docker ps`, `npm view x`, `mvn --version`, `pytest --collect-only` | light |
-| `heavy -w 1 600 npm test` where `npm test` resolves to width 3 | wrapped (pass); the log records `width_advice: 3`, and the guard adds a one-line note to the agent through `additionalContext` |
+| `heavy -w 1 600 npm test` where `npm test` resolves to width 3 | wrapped (pass); the log records `width_advice: 3`, and the guard adds a one-line note to the agent through `additionalContext` (`heavy` would throttle it to one core) |
+| `heavy -w 1 600 npx vitest run` (no `--maxWorkers`) | wrapped (pass); note: vitest defaults to the machine's cores, so add `--maxWorkers=1` or declare more |
+| `HEAVY_ENFORCE=off heavy -w 1 600 mvn test`, `HEAVY_DIR=/tmp/q heavy 600 mvn test` | heavy, not wrapped (override, section 3 step 7) |
+| `HEAVY_SWEEP=off heavy -w 1 300 podman machine start` | wrapped (service); the override is logged |
 | `heavy 600 sh -c 'mvn test; vitest'` | wrapped |
 | `mvn test & heavy 600 vitest run` | denied for `mvn` only; the message names that segment |
 | `perl -e 'alarm shift; exec @ARGV' 600 mvn test` | heavy (a time limit is not the queue) |
@@ -329,10 +346,13 @@ JSON escape (`\n`) next to a word does not hide it.
 - Programs that spawn heavy work themselves (Python, Node or Go programs calling `subprocess`,
   a `Makefile` calling `mvn`) are judged by their head only. `make` is heavy anyway; other
   programs are `unknown` and show up in the false-negative report if they run long.
-- The Gradle and Kotlin daemons, `mvnd`, the TypeScript server and similar daemons detach and
-  outlive the job and its process group. `heavy` cannot stop them without breaking their
-  purpose. The deny message for Gradle suggests `--no-daemon` for one-off runs; the
-  `--status` top list shows them with the session that started them, as today.
+- The Gradle and Kotlin daemons, `mvnd`, the TypeScript server and similar daemons detach from
+  the job's process group. Since 8a19dbb `heavy`'s end sweep stops them when the sampler saw them
+  in the job's tree or they carry the job's marker, even when another session's build is using
+  the same daemon at that moment (heavy-v2.md, finding F2; the fix keeps known shared daemons
+  through `HEAVY_KEEP`). Either way a daemon brings no benefit under `heavy`, so the suggestion
+  for Gradle always carries `--no-daemon`; a kept daemon shows in the `--status` top list with the
+  session that started it.
 - The guard sees only what the agent sends through its tool interface. Work started by a
   person in a terminal is not guarded (it is not the problem being solved).
 
@@ -374,6 +394,8 @@ Which test catches which regression (mutation-check expectations):
 | package script cycle not stopped | fixture `npm-cycle` row (must end, verdict unknown) |
 | `--no-verify` push still resolved | `git push --no-verify` row |
 | `install` merged into `heavy` (width 3 suggested for `npm ci`) | `npm ci` width row |
+| `HEAVY_*` assignments in front of `heavy` dropped instead of checked | `HEAVY_ENFORCE=off heavy ...` row |
+| only `-w N` recognised as the width option | `heavy --width=3 ...` row |
 
 **False-negative measurement over time.** The calls log (decisions-log.md) records every shell
 call's duration, and for calls longer than 30 s their shape (program, subcommand, flag names,
@@ -408,3 +430,10 @@ What shape-only logging loses, and how review copes:
 
 Duration is a proxy: a 40-second `curl` download is long but not heavy. The report shows CPU time
 for wrapped jobs only (unwrapped calls' CPU is not observable cheaply), so review is a human step.
+
+**Width hints over time.** Wrapped jobs are measured by `heavy` itself, so the width hints can
+be checked against what jobs really used. `heavy report width` puts each class's built-in hint
+beside the declared `-w` and the measured `cores_avg` and `cores_p90` (decisions-log.md
+section 6); `heavy suggest-width` flags a hint that is off by a unit or more once the class has
+enough data. Each flagged hint is a candidate change to the built-in table, made with a corpus
+row; a repo-specific difference goes into that repo's or the user's rules as `-w N`.

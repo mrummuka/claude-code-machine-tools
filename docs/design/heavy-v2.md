@@ -430,8 +430,8 @@ here (they own the files); that is out of scope.
 | Bypass | Defence |
 |---|---|
 | Just running `mvn test` | observe mode: logged as `guard.would_deny` with the wrapped command; enforce mode: denied with that command as the message |
-| `HEAVY_HELD=1 mvn test` or `HEAVY_HELD=1 heavy 600 mvn test` | the guard ignores `HEAVY_HELD` entirely (it is not a wrapper). `heavy` today runs the second form bare (F1); v2 queues it (5.3) |
-| `HEAVY_HELD=1 HEAVY_LEASE=<another job's id> heavy ...` | today it borrows that job's units and runs unmeasured outside its tree (F1); v2 requires the caller to be in the lease's job (5.3) |
+| `HEAVY_HELD=1 mvn test` or `HEAVY_HELD=1 heavy 600 mvn test` | the guard never counts `HEAVY_HELD` as a wrapper, and in front of `heavy` it makes the call not wrapped (an agent's tool call is never inside a job). `heavy` today runs the second form bare (F1); v2 queues it (5.3) |
+| `HEAVY_HELD=1 HEAVY_LEASE=<another job's id> heavy ...` | today it borrows that job's units and runs unmeasured outside its tree (F1); v2 requires the caller to be in the lease's job (5.3); the guard treats it as not wrapped |
 | `HEAVY_DIR=/tmp/q heavy ...`, `HEAVY_UNITS=`, `HEAVY_MAX_LOAD=`, `HEAVY_MAX_MEM=`, `HEAVY_ENFORCE=off` or `warn` as a prefix | `heavy` honours them (tests need them). The guard treats such a call as **not wrapped** (it leaves the shared queue or its checks) and logs the override; `HEAVY_SWEEP=off`, `HEAVY_KEEP`, `HEAVY_GRACE`, `HEAVY_MAX_WAIT` are accepted and logged (classifier.md section 3) |
 | Declaring `-w 1` for a runner that uses every core | measured by the sampler that exists and throttled to one core; the guard adds advice when the runner's worker flag is missing (guard-hook.md section 3) |
 | Escaping the job's tree (`setsid`, double fork, `nohup ... &`) | the marker scan finds it within five samples (15 s) and at the end; Apple's own binaries show no environment and escape the marker; processes that start and end between samples escape measurement. Accepted and documented |

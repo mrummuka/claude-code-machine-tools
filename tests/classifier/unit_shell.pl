@@ -164,4 +164,27 @@ is($r->{list}{seq}[0][0]{heredoc}, "mvn test\n", 'a here-string is kept like a h
 $r = Heavy::Shell::parse('bash <<< "$X"');
 ok(!defined $r->{list}{seq}[0][0]{heredoc} && $r->{list}{seq}[0][0]{herestring_dyn}, 'a here-string with an expansion says so');
 
+# --- substitutions in an unquoted heredoc body and inside ${...} -------------------------------------------------------------
+sub subs_of { my ($t) = @_; my $r = Heavy::Shell::parse($t); return "ERR:$r->{error}" if $r->{error}; my $c = first_cmd($t); return join(' | ', map { d($_) } @{$c->{rsubs} || []}, map { @{$_->{subs}} } @{$c->{words}}) }
+is(subs_of("cat <<EOF\n\$(mvn test)\nEOF\n"), 'mvn test', 'an unquoted heredoc body: the command substitution is found');
+is(subs_of("cat <<EOF\nsay \"hi\" `mvn test` \$HOME\nEOF\n"), 'mvn test', '... a backtick one too, with a plain " in the text');
+is(subs_of("cat <<'EOF'\n\$(mvn test)\nEOF\n"), '', 'a quoted delimiter: the body is text');
+is(subs_of("cat <<\"EOF\"\n\$(mvn test)\nEOF\n"), '', '... with double quotes too');
+is(subs_of("cat <<\\EOF\n\$(mvn test)\nEOF\n"), '', '... and with a backslash');
+is(subs_of("cat <<EOF\n\\\$(mvn test)\nEOF\n"), '', 'an escaped dollar-paren in an unquoted body is text');
+is(subs_of("cat <<EOF\n\$(mvn test\nEOF\n"), 'ERR:unbalanced parenthesis', 'an unbalanced substitution in a body is an error');
+is(subs_of('echo ${x:-$(mvn test)}'), 'mvn test', 'a substitution inside ${...}');
+is(subs_of('echo "${x:-`mvn test`}"'), 'mvn test', '... a backtick one, inside double quotes');
+is(subs_of('echo ${a:-${b:-$(mvn test)}} "${c#"$(ls)"}"'), 'mvn test | ls', '... nested, and inside quotes in the braces');
+is(subs_of('echo ${x:-{a,b}}'), '', 'a plain brace in ${...} stays text');
+is(p('echo ${x:-$(a)} b'), 'echo $${x:-$(a)} b', '... the word is still one dynamic word');
+for my $evil (['heredoc with substitutions', "cat <<A\n" . ('$(' x 3000) . "\nA\n"], ['nested ${', '${' x 20000], ['heredocs with bodies', "cat <<A\n\$(ls)\nA\n" x 3000], ['${ with quotes', '${x:-' . ('"$(' x 5000)]) {
+    my $t0 = time;
+    my $res = eval { Heavy::Shell::parse($evil->[1]) };
+    my $ms = (time - $t0) * 1000;
+    ok(defined $res && !$@, "adversarial input '$evil->[0]' does not die");
+    ok($ms < 100, sprintf("adversarial input '%s' parses in under 100 ms (%.1f)", $evil->[0], $ms));
+}
+
+
 done();

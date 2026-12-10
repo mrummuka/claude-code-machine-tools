@@ -20,13 +20,13 @@
 # What it gives up on, and says so with `error` instead of guessing (the classifier then says `unknown`, which passes):
 # an unbalanced quote, parenthesis or brace ('unbalanced quote', 'unbalanced parenthesis', 'unbalanced brace'), a stray
 # `)` or `;;` ('syntax error'), a NUL byte ('nul byte'), more than 64 KiB ('too long'), more than 6 levels of nesting
-# ('too deep'). A heredoc body is not scanned for `$(...)` (a `cat <<EOF` that expands a substitution is missed), and
-# `$(( ))` is skipped, not parsed. zsh-only syntax parses as plain words, which is harmless.
+# ('too deep'). The substitutions in an unquoted heredoc body and inside `${...}` are found like those of a double-quoted
+# string; `$(( ))` is skipped, not parsed. zsh-only syntax parses as plain words, which is harmless.
 package Heavy::Shell;
 use strict;
 use warnings;
 
-our ($s, @pending, %funcs, $depth, $steps, $inbrace);
+our ($s, @pending, %funcs, $depth, $steps, $inbrace, $hd);
 my $MAX_LEN   = 65536;
 my $MAX_DEPTH = 6;
 my $MAX_STEPS = 600_000;    # a bound on work, so no input can make the parser run long
@@ -40,6 +40,7 @@ sub parse {
     local @pending;
     local %funcs;
     local $depth = 0;
+    local $hd = 0;
     local $steps = 0;
     my $list;
     my $ok = eval { $list = parse_list('top'); 1 };
@@ -76,7 +77,20 @@ sub heredocs {
             $body .= "$line\n";
         }
         $h->{cmd}{heredoc} = $body;
+        push @{$h->{cmd}{rsubs}}, heredoc_subs($body) if !$h->{quoted} && $body =~ /[\$`]/;
     }
+}
+
+# The substitutions of an unquoted heredoc body: it is expanded like a double-quoted string, in which a `"` is just a character.
+sub heredoc_subs {
+    my ($body) = @_;
+    local $s = $body;
+    local @pending;
+    local $hd = $hd + 1;
+    fail('too deep') if $hd > $MAX_DEPTH;
+    my ($dyn, @subs) = (0);
+    read_dq(\$dyn, \@subs, 1);
+    return @subs;
 }
 
 # A list of pipelines. MODE: top, bt (the inside of backticks), paren (up to `)`), brace (up to `}`), case (up to `;;`).
@@ -229,7 +243,7 @@ sub redirect {
     ws(0);
     if ($op =~ /^<<-?$/) {
         my $w = read_word() // fail('syntax error');
-        push @pending, { cmd => $cmd, delim => $w->{s}, strip => $op eq '<<-' };
+        push @pending, { cmd => $cmd, delim => $w->{s}, strip => $op eq '<<-', quoted => $w->{raw} =~ /['"\\]/ ? 1 : 0 };
     } elsif ($op eq '<<<') {    # a here-string is a one-line heredoc
         my $w = read_word() // fail('syntax error');
         push @{$cmd->{rsubs}}, @{$w->{subs}};
@@ -268,12 +282,13 @@ sub read_word {
     return { s => $txt, raw => $raw, dyn => $dyn, subs => \@subs };
 }
 
-sub read_dq {    # after the opening quote
-    my ($dyn, $subs) = @_;
+sub read_dq {    # after the opening quote; $here: the text of a heredoc body, which ends with the input
+    my ($dyn, $subs, $here) = @_;
     my $txt = '';
     while (1) {
         ++$steps > $MAX_STEPS and fail('too long');
-        if    ($s =~ /\G"/gc)                  { last }
+        if    ($here ? $s =~ /\G\z/gc : $s =~ /\G"/gc) { last }
+        elsif ($here && $s =~ /\G"/gc)         { $txt .= '"' }
         elsif ($s =~ /\G([^"\\\$`]+)/gc)       { $txt .= $1 }
         elsif ($s =~ /\G\\([\$`"\\])/gc)       { $txt .= $1 }
         elsif ($s =~ /\G\\\n/gc)               { }
@@ -298,11 +313,15 @@ sub expansion {
     } elsif ($s =~ /\G\$\{/gc) {
         my $b = pos($s);
         my $n = 1;
+        local $depth = $depth + 1;    # a substitution inside the braces is a command of its own
+        fail('too deep') if $depth > $MAX_DEPTH;
         while ($n) {
             ++$steps > $MAX_STEPS and fail('too long');
-            if    ($s =~ /\G(?:[^{}'"\\]+|\\.|'[^']*'|"(?:[^"\\]|\\.)*")/gcs) { }
+            if    ($s =~ /\G(?:[^{}'"\\\$`]+|\\.|'[^']*')/gcs) { }
+            elsif ($s =~ /\G"/gc)  { my $d; read_dq(\$d, $subs) }
             elsif ($s =~ /\G\{/gc) { $n++ }
             elsif ($s =~ /\G\}/gc) { $n-- }
+            elsif (expansion(\my $t, \my $d, $subs)) { }
             else { fail('unbalanced brace') }
         }
         $$txt .= '${' . substr($s, $b, pos($s) - $b);

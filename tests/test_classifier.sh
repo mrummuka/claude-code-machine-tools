@@ -11,6 +11,7 @@ set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BIN=${HEAVY_BIN:-$ROOT/bin/heavy}
 T=$(mktemp -d "${TMPDIR:-/tmp}/heavy-classifier.XXXXXX" | sed "s#//*#/#g")
+T=$(cd "$T" && pwd -P)    # the trust list holds real paths
 trap 'rm -rf "$T"' EXIT
 unset HEAVY_HELD HEAVY_UNITS HEAVY_DEFAULT_WIDTH
 export HEAVY_DIR="$T/queue" HEAVY_CONFIG_DIR="$T/cfg"
@@ -53,9 +54,14 @@ check "an untrusted repo rule that loosens is ignored" "$("$BIN" classify --cwd 
 grep -q "^trusted $R/.heavy/rules" "$T/trust.out"; check "trust: names the file" $? 0
 grep -qE "^$R/.heavy/rules [0-9a-f]{64}\$" "$HEAVY_CONFIG_DIR/trusted"; check "trust: the path and the content hash are recorded" $? 0
 check "a trusted repo rule applies" "$("$BIN" classify --cwd "$R/sub" -- 'mvn test' | head -1 | cut -d' ' -f1)" light
+ln -s "$R" "$T/link"
+check "a trusted repo rule applies through a symlink to the directory" "$("$BIN" classify --cwd "$T/link/sub" -- 'mvn test' | head -1 | cut -d' ' -f1)" light
 printf 'light mvn *\nlight gradle *\n' >"$R/.heavy/rules"
 check "an edited repo rules file is untrusted again" "$("$BIN" classify --cwd "$R" -- 'mvn test' | head -1 | cut -d' ' -f1)" heavy
 "$BIN" trust "$T/nonexistent" >/dev/null 2>&1; check "trust: a missing file is an error" $? 1
+mkdir -p "$T/repo3/.git" "$T/repo3/.heavy"; echo 'light mvn *' >"$T/repo3/.heavy/rules"; ln -s "$T/repo3" "$T/link3"
+"$BIN" trust "$T/link3" >/dev/null
+check "trust through a symlink records the real path" "$("$BIN" classify --cwd "$T/repo3" -- 'mvn test' | head -1 | cut -d' ' -f1)" light
 "$BIN" trust a b >/dev/null 2>&1; check "trust: two arguments are a usage error" $? 2
 
 # --- heavy check-rules --------------------------------------------------------------------------------------------------
@@ -77,7 +83,9 @@ mkdir -p "$HEAVY_CONFIG_DIR"; printf 'nonsense\n' >"$HEAVY_CONFIG_DIR/rules"
 grep -q "cfg/rules: line 1:" "$T/cr.out"; check "check-rules: ... and names it" $? 0
 rm "$HEAVY_CONFIG_DIR/rules"
 (cd "$T" && "$BIN" check-rules >"$T/cr.out"); check "check-rules: the built-in rules pass" $? 0
-(cd "$R" && "$BIN" check-rules | grep -q 'is untrusted'); check "check-rules: says that this repository's rules file is untrusted" $? 0
+(cd "$R" && "$BIN" check-rules | grep -q 'has changed since it was trusted'); check "check-rules: says that this repository's edited rules file is no longer trusted" $? 0
+mkdir -p "$T/repo2/.git" "$T/repo2/.heavy"; echo 'light x' >"$T/repo2/.heavy/rules"
+(cd "$T/repo2" && "$BIN" check-rules | grep -q 'is untrusted'); check "check-rules: says that a new repository rules file is untrusted" $? 0
 
 # --- the queue path does not load the classifier -----------------------------------------------------------------------
 mkdir "$T/probe"

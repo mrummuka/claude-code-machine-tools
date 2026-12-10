@@ -10,14 +10,22 @@ use warnings;
 our ($C, %STRUCT);    # declared in Heavy/Classify.pm
 
 # --- the commands that are more than a program name -----------------------------------------------------------------------
+# A directory the call cannot name (cd "$X", cd -, popd) leaves the current directory unknown (undef) until a cd to an
+# absolute path: what would be read from it is then unknown too, never read from the directory before.
 $STRUCT{cd} = $STRUCT{pushd} = sub {
     my ($w, $st, $nh, $norm) = @_;
-    my @a = grep { $_->{s} !~ /^-[PLe@]+\z/ } @$w[1 .. $#$w];
+    my @a = grep { $_->{s} !~ /^-[PLe@]+\z/ && $_->{s} ne '--' } @$w[1 .. $#$w];
     my $d = $a[0];
     if (!defined $d) { $C->{cwd} = $ENV{HOME} if $nh eq 'cd' && defined $ENV{HOME} }
-    elsif (!$d->{dyn} && $d->{s} ne '-') { $C->{cwd} = Heavy::Resolve::abspath($C->{cwd}, $d->{s}) }
+    else {
+        $d = expand_home($d) // $d;
+        if ($d->{dyn} || $d->{s} eq '-') { $C->{cwd} = undef }
+        elsif (defined $C->{cwd}) { $C->{cwd} = Heavy::Resolve::abspath($C->{cwd}, $d->{s}) }
+        elsif ($d->{s} =~ m{^/}) { $C->{cwd} = Heavy::Resolve::abspath('/', $d->{s}) }
+    }
     return res(mk('light', {}, "x:$nh", $norm, $st));
 };
+$STRUCT{popd} = sub { my ($w, $st, $nh, $norm) = @_; $C->{cwd} = undef; return res(mk('light', {}, 'x:popd', $norm, $st)) };
 
 # `shift [N]` inside a function drops the first arguments of its call.
 $STRUCT{shift} = sub {
@@ -27,11 +35,29 @@ $STRUCT{shift} = sub {
     return res(mk('light', {}, 'x:shift', $norm, $st));
 };
 
+# Variables that reach the environment of what runs next: `export NAME[=value]`, `declare -x`, and what is assigned while
+# `set -a` is on. A plain NAME=value is only remembered (a later `export NAME` makes it an exported one).
 $STRUCT{export} = $STRUCT{declare} = $STRUCT{typeset} = sub {
     my ($w, $st, $nh, $norm, $args) = @_;
     return undef if $nh ne 'export' && !grep { /^-[a-zA-Z]*x/ } @$args;
-    for (@$args) { $C->{exported}{$1} = $2 if /^(HEAVY_\w+)=(.*)\z/s }
+    for (@$args) {
+        if (/^(HEAVY_\w+)=(.*)\z/s) { $C->{exported}{$1} = $2 }
+        elsif (/^(HEAVY_\w+)\z/ && exists $C->{vars}{$1}) { $C->{exported}{$1} = $C->{vars}{$1} }
+    }
     return res(mk('light', {}, "x:$nh", $norm, $st));
+};
+
+# `set -a` / `set -o allexport`: assignments from now on are exported; `+a` stops that (what was exported stays).
+$STRUCT{set} = sub {
+    my ($w, $st, $nh, $norm, $args) = @_;
+    my @a = @$args;
+    while (@a) {
+        my $o = shift @a;
+        if ($o =~ /^-[a-zA-Z]*a/ && $o !~ /^--/) { $C->{allexport} = 1 }
+        elsif ($o =~ /^\+[a-zA-Z]*a/) { $C->{allexport} = 0 }
+        elsif ($o =~ /^([-+])o\z/ && @a && $a[0] eq 'allexport') { $C->{allexport} = $1 eq '-' ? 1 : 0; shift @a }
+    }
+    return res(mk('light', {}, 'x:set', $norm, $st));
 };
 
 $STRUCT{$_} = \&shell for qw(bash sh zsh dash ksh);
@@ -79,7 +105,8 @@ $STRUCT{source} = $STRUCT{'.'} = sub {
 sub local_script {
     my ($path, $st, $norm, $hook) = @_;
     return res(unk('x:local-script', $norm, $st, 'a script that starts a script')) if $C->{script};
-    my $abs = Heavy::Resolve::abspath($C->{cwd}, $path);
+    return res(unk('x:local-script', $norm, $st, 'the directory is not known')) unless defined $C->{cwd} || $path =~ m{^/};
+    my $abs = Heavy::Resolve::abspath($C->{cwd} // '/', $path);
     my $text = Heavy::Resolve::script_text($abs, $hook);
     return res(final(unk('x:local-script', $norm, $st, 'not a shell script, or not readable'), $norm)) unless defined $text;
     local $C->{script} = 1;
@@ -178,7 +205,7 @@ $STRUCT{git} = sub {
     my $dir = $C->{cwd};
     my $i = 0;
     while ($i <= $#a && $a[$i] =~ /^-/) {
-        if ($a[$i] eq '-C' && $i < $#a) { $dir = Heavy::Resolve::abspath($dir, $a[$i + 1]); $i += 2 }
+        if ($a[$i] eq '-C' && $i < $#a) { $dir = defined $dir || $a[$i + 1] =~ m{^/} ? Heavy::Resolve::abspath($dir // '/', $a[$i + 1]) : undef; $i += 2 }
         elsif ($a[$i] =~ /^(?:-c|--git-dir|--work-tree|--namespace|--exec-path)$/) { $i += 2 }
         else { $i++ }
     }
@@ -186,6 +213,7 @@ $STRUCT{git} = sub {
     return undef unless $sub eq 'push' || $sub eq 'commit';
     my @rest = @a[$i + 1 .. $#a];
     return undef if grep { /^(?:--no-verify|--dry-run|-n)\z/ } @rest;    # -n is --dry-run for push, --no-verify for commit
+    return res(final(unk('x:git-hook', $norm, $st, 'the directory is not known, so its hook cannot be read'), $norm)) unless defined $dir;
     my $h = Heavy::Resolve::git_hook($dir, $sub eq 'push' ? 'pre-push' : 'pre-commit') or return undef;
     return undef unless $h->{exec};
     my $text = Heavy::Resolve::script_text($h->{path}, 1);
@@ -216,7 +244,8 @@ $STRUCT{npm} = sub {
     return undef unless @$args >= 2 && $args->[0] eq 'run';
     my $name = $args->[1];
     if ($st->{ws}) { return res(final(mk('heavy', { w => 3, t => 900, note => 'workspaces are not enumerated' }, 'x:npm-workspaces', $norm, $st), $norm)) }
-    my $cwd = defined $st->{pm_cwd} ? Heavy::Resolve::abspath($C->{cwd}, $st->{pm_cwd}) : $C->{cwd};
+    my $cwd = defined $st->{pm_cwd} ? Heavy::Resolve::abspath($C->{cwd} // '/', $st->{pm_cwd}) : $C->{cwd};
+    return res(final(unk('x:npm-script', $norm, $st, 'the directory is not known'), $norm)) unless defined $cwd && (defined $C->{cwd} || $st->{pm_cwd} =~ m{^/});
     if (Heavy::Resolve::pkg_too_big($cwd)) { return res(final(mk('heavy', { w => 3, t => 900, note => 'package.json is too large (over 64 KiB) to read' }, 'x:npm-script', $norm, $st), $norm)) }
     my $r = script_result($name, $cwd, $st->{pm} // 'npm');
     return res(final(unk('x:npm-script', $norm, $st, 'no such script, or no package.json'), $norm)) unless $r;
@@ -261,6 +290,7 @@ sub run_all {
         if (/^(?:-p|--parallel)\z/) { $parallel = 1 } elsif (/^(?:-s|--serial|--sequential)\z/) { $parallel = 0 }
         elsif (/^-/) { next } else { push @names, $_ }
     }
+    return res(unk('x:npm-script', $norm, $st, 'the directory is not known')) unless defined $C->{cwd};
     my $scripts = Heavy::Resolve::scripts_of($C->{cwd}) || {};
     my @r;
     for my $n (@names) {

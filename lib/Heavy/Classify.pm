@@ -17,6 +17,7 @@
 package Heavy::Classify;
 use strict;
 use warnings;
+use Cwd ();
 use Heavy::Shell;
 use Heavy::Rules;
 use Heavy::Tools;
@@ -35,7 +36,7 @@ my %WRAP = (
     command => {}, builtin => {}, exec => { arg => qr/^-a$/ }, nohup => {}, setsid => {}, chronic => {}, unbuffer => {},
     time => { arg => qr/^(?:-o|--output|-f|--format)$/ }, nice => { arg => qr/^(?:-n|--adjustment)$/ },
     caffeinate => { arg => qr/^-[tw]$/ }, taskpolicy => { arg => qr/^-[cdgl]$/ },
-    sudo => { arg => qr/^-[ughprtCDTU]$/ }, doas => { arg => qr/^-[uC]$/ }, arch => { arg => qr/^-e$/ },
+    sudo => { arg => qr/^-[ughprtCDTU]$/, assign => 1 }, doas => { arg => qr/^-[uC]$/ }, arch => { arg => qr/^-e$/ },
     xcrun => { arg => qr/^(?:-sdk|--sdk|-toolchain|--toolchain)$/ }, stdbuf => { arg => qr/^-[ioe]$/ }, ionice => { arg => qr/^-[cnp]$/ },
     script => { pos => 1 },
     timeout => { arg => qr/^(?:-k|-s|--kill-after|--signal)$/, pos => 1, limit => 1 },
@@ -60,7 +61,9 @@ sub classify {
     require POSIX;
     my $here = POSIX::getcwd() // '/';
     local $C = { units => $o{units} || $ENV{HEAVY_UNITS} || 4, cfg => $o{config_dir} // Heavy::Rules::config_dir(),
-                 cwd => Heavy::Resolve::abspath($here, $o{cwd} // $here), depth => 0, funcs => {}, exported => {}, seen => {}, calling => {}, lay => {}, work => 0, pkgres => {} };
+                 cwd => Heavy::Resolve::abspath($here, $o{cwd} // $here), depth => 0, vars => {},
+                 heavy_paths => [ grep { defined } ref $o{heavy_path} ? @{$o{heavy_path}} : $o{heavy_path} ], funcs => {}, exported => {}, seen => {}, calling => {}, lay => {}, work => 0, pkgres => {} };
+    $C->{start} = $C->{cwd};
     my $r = eval { string($text) };
     if (my $e = $@) {
         die $e unless ref $e && ref $e eq 'Heavy::Classify::Over';
@@ -107,7 +110,8 @@ sub summary {
     my @f = @{$r->{f}};
     return { verdict => 'light', reason => 'x:empty', cmd => '', findings => [] } unless @f;
     my @un = grep { $_->{verdict} ne 'wrapped' } @f;
-    unless (@un) { return { verdict => 'wrapped', reason => $f[0]{reason}, cmd => $f[0]{cmd}, findings => \@f } }
+    @un = () if @un < @f && !grep { $_->{verdict} ne 'light' } @un;    # `cd x && heavy 600 mvn test`: all that matters is queued
+    unless (@un) { my ($w) = grep { $_->{verdict} eq 'wrapped' } @f; return { verdict => 'wrapped', reason => $w->{reason}, cmd => $w->{cmd}, findings => \@f } }
     my $i = 0;
     my ($top) = map { $_->[1] } sort { $SEV{$b->[1]{verdict}} <=> $SEV{$a->[1]{verdict}} || ($b->[1]{width} // 0) <=> ($a->[1]{width} // 0) || $a->[0] <=> $b->[0] }
                 map { [ $i++, $_ ] } @un;
@@ -139,7 +143,12 @@ sub collapse {
 }
 
 # --- rules layers ---------------------------------------------------------------------------------------------------
-sub layers { return $C->{lay}{$C->{cwd}} //= Heavy::Rules::layers($C->{cwd}, $C->{cfg}) }
+# The rules layers of the current directory (the one the call started in when a cd led somewhere unknown). The trust list
+# holds real paths, so the directory is resolved through symlinks first.
+sub layers {
+    my $dir = $C->{cwd} // $C->{start};
+    return $C->{lay}{$dir} //= Heavy::Rules::layers(Cwd::abs_path($dir) // $dir, $C->{cfg});
+}
 
 # The untrusted repository layer may only tighten: a loosening line is listed on the finding as ignored; a heavy, install
 # or service line replaces a less severe result and widens an equal one.
@@ -215,6 +224,13 @@ sub cmd {
     my ($n) = @_;
     my @r;
     for my $w (@{$n->{words}}, map { $_->[2] } @{$n->{assigns}}) { push @r, list($_) for @{$w->{subs}} }
+    unless (@{$n->{words}}) {    # NAME=value alone: remembered, and exported while `set -a` is on
+        for (@{$n->{assigns}}) {
+            next unless $_->[0] =~ /^HEAVY_/;
+            $C->{vars}{$_->[0]} = $_->[1];
+            $C->{exported}{$_->[0]} = $_->[1] if $C->{allexport};
+        }
+    }
     if (@{$n->{words}}) {
         my $st = { over => [], limit => 0, forge => 0, heredoc => $n->{heredoc} };
         note_assign($st, $_->[0], $_->[1]) for @{$n->{assigns}};
@@ -242,6 +258,10 @@ sub simple {
         return res(mk('light', {}, 'x:empty', '', $st)) unless @$w;
         my $h = $w->[0];
         if ($h->{dyn}) {
+            my $x = expand_home($h);
+            if ($x && is_heavy_path($x->{s})) { $w = [ $x, @$w[1 .. $#$w] ]; next }
+        }
+        if ($h->{dyn}) {
             my $name = which_head($h);
             return res(unk('x:dynamic-head', $h->{s}, $st, 'the command name is not known before it runs')) unless defined $name;
             $w = [ { s => $name, raw => $name, dyn => 0, subs => [] }, @$w[1 .. $#$w] ];
@@ -257,10 +277,10 @@ sub simple {
             $w = unwrap($w, $wr, $st);
             next;
         }
-        return heavy_wrapper($w, $st) if $base eq 'heavy';
-        if ($base eq 'perl' && @$w > 3 && $w->[1]{s} eq '-e' && $w->[2]{s} =~ /alarm.*exec\s*\@ARGV/s) {
+        return heavy_wrapper($w, $st) if $name eq 'heavy' || is_heavy_path($name);
+        if ($base eq 'perl' && @$w > 3 && $w->[1]{s} eq '-e' && $w->[2]{s} =~ /\balarm\b.*\bexec\s*\(?\s*\@ARGV/s) {    # the limit idiom
             $st->{limit} = 1;
-            $w = [ @$w[4 .. $#$w] ];
+            $w = [ @$w[($w->[2]{s} =~ /\balarm\s*\(?\s*shift\b/ ? 4 : 3) .. $#$w] ];
             next;
         }
         if (my $rw = runner($base, $w)) { $w = $rw; next }
@@ -282,6 +302,24 @@ sub simple {
     }
     return res(unk('x:wrappers', join(' ', map { $_->{s} } @$w[0 .. 3]) . ' ...', $st, 'too many wrappers in a row')) if $guard >= 40;
     return leaf($w, $st);
+}
+
+# $HOME/x, ${HOME}/x and ~/x as a word of the path they stand for (nothing else is expanded), or undef.
+sub expand_home {
+    my ($w) = @_;
+    my $home = $ENV{HOME};
+    return undef unless defined $home && $home =~ m{^/} && $w->{dyn};
+    return undef unless $w->{raw} =~ m{^"?(?:~|\$HOME|\$\{HOME\})((?:/[^\$*?\[\]`"'~\\\s]*)?)"?\z};
+    my $s = $home . $1;
+    return { s => $s, raw => $s, dyn => 0, subs => [] };
+}
+
+# The installed `heavy` by path: under the home directory, or where the running heavy found itself.
+sub is_heavy_path {
+    my ($p) = @_;
+    return 0 unless $p =~ m{^/};
+    return 1 if defined $ENV{HOME} && $p eq "$ENV{HOME}/.local/bin/heavy";
+    return (grep { $p eq $_ } @{$C->{heavy_paths}}) ? 1 : 0;
 }
 
 sub dummy { return { s => $_[0], raw => $_[0], dyn => 0, subs => [] } }
@@ -317,9 +355,17 @@ sub leaf {
 sub unwrap {
     my ($w, $wr, $st) = @_;
     my @a = @$w[1 .. $#$w];
+    my $env = $w->[0]{s} eq 'env';
     while (@a) {
         my $s = $a[0]{s};
         if ($s eq '--') { shift @a; last }
+        if ($env && $s =~ /^(?:-S|--split-string)(?:=(.*))?\z|^-S(.+)\z/s) {    # env -S 'words': the words are the command
+            shift @a;
+            my $str = defined $1 ? $1 : defined $2 ? $2 : @a ? shift(@a)->{s} : '';
+            return [ { s => '$?', raw => '$?', dyn => 1, subs => [] } ] if $str =~ /[\$`"'\\]/;    # not split here: unknown
+            unshift @a, map { dummy($_) } split ' ', $str;
+            next;
+        }
         if ($s =~ /^-./) { shift @a; shift @a if $wr->{arg} && $s =~ $wr->{arg} && @a; next }
         if ($wr->{assign} && $s =~ /^([A-Za-z_]\w*)=(.*)\z/s) { note_assign($st, $1, $2); shift @a; next }
         last;

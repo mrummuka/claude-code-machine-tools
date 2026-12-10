@@ -554,6 +554,56 @@ unknown	-	scripts	./py.py
 unknown	-	scripts	./missing.sh
 unknown	-	-	./run-tests.sh
 unknown	-	scripts	run-tests.sh
+# cd to a directory that cannot be resolved: the directory is unknown, and what is read from it is unknown
+heavy	3	npm-vitest	npm test
+unknown	-	npm-vitest	cd $VAR && npm test
+unknown	-	npm-vitest	cd "$X/sub" && npm test
+unknown	-	npm-vitest	cd ~/nowhere-at-all && npm test
+unknown	-	npm-vitest	cd "$HOME/nowhere-at-all" && npm test
+unknown	-	npm-vitest	cd - && npm test
+unknown	-	npm-vitest	cd $VAR; cd . ; npm test
+unknown	-	npm-vitest	pushd $VAR && npm test
+unknown	-	npm-vitest	cd $VAR; popd; npm test
+unknown	-	npm-vitest	popd; npm test
+heavy	3	npm-vitest	(cd $VAR); npm test
+unknown	-	hook-heavy	cd $VAR && git push
+unknown	-	scripts	cd $VAR && ./run-tests.sh
+# variables that reach the environment
+heavy	3	-	HEAVY_DIR=/tmp/q; export HEAVY_DIR; heavy 600 mvn test
+heavy	3	-	HEAVY_DIR=/tmp/q; declare -x HEAVY_DIR; heavy 600 mvn test
+heavy	3	-	set -a; HEAVY_DIR=/tmp/q; heavy 600 mvn test
+heavy	3	-	set -a; HEAVY_DIR=/tmp/q; set +a; heavy 600 mvn test
+heavy	3	-	set -o allexport; HEAVY_UNITS=99; heavy 600 mvn test
+wrapped	-	-	HEAVY_DIR=/tmp/q; heavy 600 mvn test
+wrapped	-	-	export HEAVY_DIR; heavy 600 mvn test
+wrapped	-	-	HEAVY_DIR=/tmp/q; set -a; heavy 600 mvn test
+heavy	3	-	sudo HEAVY_DIR=/tmp/q heavy 600 mvn test
+heavy	3	-	sudo -E HEAVY_UNITS=99 heavy 600 mvn test
+heavy	3	-	sudo FOO=1 mvn test
+heavy	3	-	env -S 'mvn test'
+heavy	3	-	env -S'mvn test'
+heavy	3	-	env --split-string='mvn test'
+heavy	3	-	env -S 'HEAVY_DIR=/tmp/q heavy 600 mvn test'
+unknown	-	-	env -S '$CMD'
+unknown	-	-	env -S 'a "b c"'
+unknown	-	-	env -S 'ls $(mvn test)'
+light	-	-	env -S
+heavy	3	-	perl -e 'alarm 600; exec @ARGV' mvn test
+heavy	3	-	perl -e 'alarm(600); exec(@ARGV)' mvn test
+heavy	3	-	perl -e 'alarm shift; exec(@ARGV)' 600 mvn test
+# only the installed heavy is the wrapper
+unknown	-	-	./heavy 600 mvn test
+unknown	-	-	bin/heavy 600 mvn test
+unknown	-	-	/tmp/x/heavy 600 mvn test
+unknown	-	-	../heavy -w 3 600 mvn test
+wrapped	-	-	~/.local/bin/heavy 600 mvn test
+wrapped	-	-	$HOME/.local/bin/heavy 600 mvn test
+wrapped	-	-	"$HOME/.local/bin/heavy" -w 3 600 mvn test
+wrapped	-	-	${HOME}/.local/bin/heavy 600 mvn test
+wrapped	-	-	!perl:"$ENV{HOME}/.local/bin/heavy 600 mvn test"
+wrapped	-	-	command heavy 600 mvn test
+wrapped	-	-	env FOO=1 heavy 600 mvn test
+unknown	-	-	~/other/heavy 600 mvn test
 # --- HEAVY_* and the wrapper
 wrapped	-	-	heavy -w 3 600 npx vitest run --maxWorkers=3
 wrapped	-	-	heavy 600 mvn test

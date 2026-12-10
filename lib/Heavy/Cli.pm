@@ -10,6 +10,7 @@
 package Heavy::Cli;
 use strict;
 use warnings;
+use Cwd ();
 use Heavy::Rules;
 use Heavy::Resolve;
 
@@ -102,7 +103,8 @@ sub check_rules {
     elsif (defined $rt) {
         $bad += check_text("$root/.heavy/rules", $rt, 'r');
         my $L = Heavy::Rules::layers($root, $cfg);
-        print "     $root/.heavy/rules is $L->{repo}{state}" . ($L->{repo}{state} eq 'trusted' ? '' : '; its rules that loosen are ignored (heavy trust)') . "\n";
+        my $s = $L->{repo}{state};
+        print "     $root/.heavy/rules " . ($s eq 'trusted' ? 'is trusted' : $s eq 'changed' ? 'has changed since it was trusted' : 'is untrusted') . ($s eq 'trusted' ? '' : '; its rules that loosen are ignored (heavy trust)') . "\n";
     } else { print "none this repository has no .heavy/rules\n" }
     return $bad ? 1 : 0;
 }
@@ -112,8 +114,8 @@ sub trust {
     return usage_trust() if @$a > 1 || (@$a && $a->[0] =~ /^-/);
     require POSIX;
     my $arg = @$a ? $a->[0] : POSIX::getcwd();
-    my $path = -d $arg ? (Heavy::Rules::repo_root(Heavy::Resolve::abspath(POSIX::getcwd(), $arg)) // $arg) . '/.heavy/rules' : $arg;
-    $path = Heavy::Resolve::abspath(POSIX::getcwd(), $path);
+    my $abs = Cwd::abs_path($arg) // Heavy::Resolve::abspath(POSIX::getcwd(), $arg);    # the trust list holds real paths
+    my $path = -d $abs ? (Heavy::Rules::repo_root($abs) // $abs) . '/.heavy/rules' : $abs;
     my $r = eval { Heavy::Rules::trust($path, cfgdir()) };
     unless ($r) { print STDERR "heavy trust: $@"; return 1 }
     print "$_\n" for map { "$path: $_" } @{$r->{errors}};

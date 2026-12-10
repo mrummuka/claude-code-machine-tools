@@ -6,6 +6,7 @@ use strict;
 use warnings;
 use FindBin;
 use lib "$FindBin::Bin/../../lib", $FindBin::Bin;
+use Cwd ();
 use File::Temp qw(tempdir);
 use Digest::SHA qw(sha256_hex);
 use Time::HiRes qw(time);
@@ -13,7 +14,7 @@ use T;
 use Heavy::Classify;
 
 my $corpus = shift or die "usage: run_corpus.pl CORPUS.TSV\n";
-my $tmp = tempdir(CLEANUP => 1);
+my $tmp = Cwd::abs_path(tempdir(CLEANUP => 1));    # the trust list holds real paths
 system('cp', '-R', "$FindBin::Bin/fixtures", "$tmp/fx") == 0 or die "cannot copy the fixtures\n";
 system('mkdir', '-p', "$tmp/empty");
 for my $fx (glob "$tmp/fx/*") {

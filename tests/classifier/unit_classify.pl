@@ -82,4 +82,19 @@ is($r->{verdict}, 'unknown', 'a hook that runs a command held in a variable is u
 like($r->{findings}[0]{note} // '', qr/could not be resolved/, '... and the finding says the hook could not be resolved');
 is($r->{findings}[0]{reason}, 'x:git-hook', '... naming the hook as the reason');
 
+# --- cd to an unknown place, then an absolute cd, resolves again -----------------------------------------------------------------
+mkdir "$T/pk" or die;
+open $h, '>', "$T/pk/package.json" or die; print $h '{"scripts": {"test": "mvn test"}}'; close $h;
+is(c("cd \$X; cd $T/pk; npm test")->{verdict}, 'heavy', 'an absolute cd after an unknown one names the directory again');
+is(c("cd \$X; npm test", cwd => "$T/pk")->{verdict}, 'unknown', 'but a relative step from an unknown one does not');
+
+# --- only the heavy that this machine runs is the wrapper ----------------------------------------------------------------------
+mkdir "$T/bin" or die;
+is(c("$T/bin/heavy 600 mvn test")->{verdict}, 'unknown', 'a heavy at some other path is not the wrapper');
+is(c("$T/bin/heavy 600 mvn test", heavy_path => "$T/bin/heavy")->{verdict}, 'wrapped', '... unless it is the one that is running');
+is(c("$T/bin/heavy 600 mvn test", heavy_path => ["/x/y", "$T/bin/heavy"])->{verdict}, 'wrapped', '... in a list of paths too');
+ok(c('perl -e \'alarm 600; exec @ARGV\' mvn test')->{findings}[0]{has_limit}, 'perl alarm N: has_limit');
+is(c('perl -e \'alarm shift; exec @ARGV\' 600 mvn test')->{findings}[0]{cmd}, 'mvn test', 'perl alarm shift: the limit is not part of the command');
+is(c('perl -e \'alarm 600; exec @ARGV\' mvn test')->{findings}[0]{cmd}, 'mvn test', 'perl alarm N: the first argument is kept');
+
 done();

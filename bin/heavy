@@ -250,13 +250,6 @@ sub mem {
 sub swap_mb { my ($u) = ($_[0]{'vm.swapusage'} // '') =~ /used = ([\d.]+)M/; return $u }
 sub gb { sprintf '%.1f GB', $_[0] / 2**30 }
 sub unit_file { "$dir/slot$_[0]" }
-# Text for a unit file, a ticket or --status, which are read line by line: control characters (a newline
-# in a `sh -c` script, an escape sequence) shown as \n, \t, \r, \xNN.
-sub one_line {
-    my $s = shift;
-    $s =~ s/([\x00-\x1f\x7f])/{ "\n" => '\n', "\t" => '\t', "\r" => '\r' }->{$1} \/\/ sprintf('\x%02x', ord $1)/ge;
-    return $s;
-}
 
 # What a locked file's holder wrote in it, or undef when nobody holds it.
 sub holder_of {
@@ -620,7 +613,7 @@ if (@ARGV && $ARGV[0] =~ /^--urgent(?:=(.*))?\z/s) {
     my $until = time + $secs;
     my $tmp = "$f.new.$$";
     open(my $h, '>', $tmp) or die "heavy: $tmp: $!\n";
-    printf $h "%d set %s, in %s\n", $until, POSIX::strftime('%Y-%m-%dT%H:%M:%S', localtime), one_line(Cwd::getcwd() // '?');
+    printf $h "%d set %s, in %s\n", $until, POSIX::strftime('%Y-%m-%dT%H:%M:%S', localtime), Heavy::Fs::one_line(Cwd::getcwd() // '?');
     close $h or die "heavy: $tmp: $!\n";
     rename $tmp, $f or die "heavy: $f: $!\n";
     print STDERR "heavy: jobs of session $session go ahead of normal ones until ", hhmm($until),
@@ -812,8 +805,8 @@ sub take_locks {
 sub take_units { take_locks(\&unit_file, $units, $width) }
 
 require Cwd;
-my $cwd = one_line(Cwd::getcwd() // '?');
-my $cmdline = one_line(join ' ', @cmd);
+my $cwd = Heavy::Fs::one_line(Cwd::getcwd() // '?');
+my $cmdline = Heavy::Fs::one_line(join ' ', @cmd);
 my @held;
 my $start = Time::HiRes::time();
 # Our ticket: written and locked under a temporary name, then renamed into the line, so no job

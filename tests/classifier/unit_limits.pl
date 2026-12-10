@@ -103,6 +103,13 @@ sub unknown_fast {
     is($r->{verdict}, 'light', '... and, since each script is read once, the answer is right');
     is(scalar @warn, 0, '... without warnings');
 }
+{
+    my $d = repo('cyc');
+    put("$d/package.json", JSON::PP::encode_json({ scripts => { a => join(' ; ', ('npm run b') x 6), b => join(' ; ', ('npm run a') x 6) } }));
+    my ($ms, $r) = ms('npm run a', cwd => $d);
+    ok($ms < 40, "two scripts that call each other six times each: a cycle is cut at once ($ms ms)");
+    is($r->{verdict}, 'unknown', '... and is unknown');
+}
 unknown_fast('xargs ten thousand times', ('xargs ' x 10000) . 'ls');
 unknown_fast('nohup ten thousand times', ('nohup ' x 10000) . 'ls');
 unknown_fast('find -exec four thousand times', 'find . ' . ('-exec ls {} \\; ' x 4000));

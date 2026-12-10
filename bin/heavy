@@ -7,7 +7,7 @@
 #   heavy --status          what is running now: load, memory, units, the line, top processes by session
 #   heavy --urgent [TIME|off]  this Claude Code session's jobs go ahead of normal ones in the line for TIME
 #                           (default 2h; 90m, 1h, 30s; at most 12h), or no longer (off)
-#   A heavy called from inside a heavy job (HEAVY_HELD set) takes no units and just runs the command under its limit.
+#   A heavy called from inside a heavy job takes no machine units but is charged against that job's width (see below).
 #
 # Why: several sessions (or terminals) on one laptop each run "one heavy job at a time", but nothing
 # coordinates them, so their jobs add up and the fans spin. heavy is that coordination: every job
@@ -43,6 +43,40 @@
 #   of the shell that started it. The job runs in its own process group: when the limit fires
 #   or heavy gets INT/TERM/HUP, the whole group gets TERM, then KILL after HEAVY_GRACE seconds
 #   (default 5), so nothing the job started outlives it.
+# - -w is checked, not trusted. While the job runs, heavy samples the CPU of its whole process tree
+#   every HEAVY_SAMPLE seconds (default 3) and compares it with -w. A tree above HEAVY_OVERRUN_FACTOR
+#   (default 1.5) times its width for HEAVY_OVERRUN_WINDOW seconds (default 10) is reported once on
+#   stderr, with the numbers, and then HEAVY_ENFORCE decides: throttle (the default) stops and continues
+#   the tree in cycles of HEAVY_THROTTLE_PERIOD seconds (default 0.5) so that it runs the share of the
+#   time that fits its width, and lets go when it fits; warn only reports; kill ends the job with exit
+#   76; off does not measure at all. If heavy dies with the tree stopped, a helper continues it.
+#   `heavy --status` shows measured against declared cores per job. A job within its width prints
+#   nothing; sampling costs about 1.5% of a core while a job runs (one `ps` per sample), and the end
+#   of every job one more scan: about 0.07 s of CPU and 55 ms of wall time. Runner settings that mean "all cores" break
+#   -w: `node --test --test-concurrency=0`, `pytest -n auto`, `make -j` without a number, a
+#   Playwright default. Give the runner the same number you give -w.
+#   The estimate misses the CPU of processes that start and end between two samples: a driver that
+#   starts a runner for a second at a time reads far too low. Such a driver is held to its width by
+#   charging its runners to a lease (below): start them with `heavy -w K`. A job that was throttled
+#   says so when it ends, since a slow or timed-out run may be that.
+# - A heavy inside a heavy job is not free. The job holds a lease (HEAVY_LEASE, in HEAVY_DIR/lease) of
+#   its width W; a nested `heavy -w K` takes K of those W (K above W is capped to W), waiting while its
+#   sibling nested jobs hold the rest (one waiter at a time holds a queue lock, so a wide job is not
+#   starved by narrow ones; equal waiters are not served in strict arrival order), and its own children draw on the K it took. Nested jobs take no
+#   machine units, since the outer job already holds them. Without a live lease (an outer heavy of an
+#   older version, an environment copied out of a finished job) the command just runs under its limit.
+# - When the job ends, on its own, by its limit or by a signal, heavy stops what it left behind: TERM,
+#   then KILL after HEAVY_GRACE seconds, and says "N leftover processes stopped". That covers what is
+#   still in the job's process group and what left it (a runner whose workers start their own group).
+#   Those are found by the sampler's memory of the tree, and by the HEAVY_JOB marker every process of
+#   the job inherits in its environment; macOS shows no environment for Apple's own binaries (sleep,
+#   perl, zsh), so a process of theirs that left the group between two samples is missed.
+#   HEAVY_SWEEP=off leaves the leftovers alone (a job that starts a daemon on purpose). A process that
+#   only the marker ties to the job, and whose command line (as `ps -E` prints it, the environment follows;
+#   anchor the pattern with ^) matches HEAVY_KEEP, is left alone: by default
+#   what runs from /Applications, /System, /Library, /usr/bin, /usr/sbin or /usr/libexec, since an app
+#   a job opened with `open` inherits the marker. The sweep also stops daemons a job started
+#   (an ssh ControlPersist master, a Gradle daemon): the next call starts them again.
 # - The units and the line are flock(2) locks on files in HEAVY_DIR (default
 #   ~/.cache/heavy-slots): unit i is the file slot<i>; each waiter holds a ticket in line/, named
 #   <rank>-<arrival in microseconds>-<pid> (rank 0 urgent, 1 normal), so the names sort in line
@@ -70,13 +104,34 @@ die "heavy: HEAVY_UNITS must be a positive whole number\n" unless $units =~ /^[1
 my $default_width = $ENV{HEAVY_DEFAULT_WIDTH} // ($units >= 2 ? int($units / 2) : 1);
 die "heavy: HEAVY_DEFAULT_WIDTH must be a whole number from 1 to $units\n"
     unless $default_width =~ /^[1-9]\d*$/ && $default_width <= $units;
-for ([HEAVY_POLL => $poll], [HEAVY_SWAP_SAMPLE => $swap_dt]) {
+# Measuring the job against its declared width (see the header): what to do about an overrun, how
+# often to sample, how far over and for how long counts, the length of one throttle cycle, and whether
+# to stop what the job leaves behind.
+my $enforce   = $ENV{HEAVY_ENFORCE}          // 'throttle';
+my $sample_dt = $ENV{HEAVY_SAMPLE}           // 3;
+my $o_factor  = $ENV{HEAVY_OVERRUN_FACTOR}   // 1.5;
+my $o_window  = $ENV{HEAVY_OVERRUN_WINDOW}   // 10;
+my $slice     = $ENV{HEAVY_THROTTLE_PERIOD}  // 0.5;
+my $sweep_on  = $ENV{HEAVY_SWEEP}            // 'on';
+# Commands the sweep never stops when only the marker ties them to the job (mine's list): a GUI app a job opened
+# with `open` inherits the marker, and is not a leftover.
+my $keep      = $ENV{HEAVY_KEEP};
+$keep = '^(?:/Applications/|/System/|/Library/|/usr/(?:bin|sbin|libexec)/)' unless defined $keep && length $keep;    # empty would match everything
+for ([HEAVY_POLL => $poll], [HEAVY_SWAP_SAMPLE => $swap_dt], [HEAVY_SAMPLE => $sample_dt],
+     [HEAVY_OVERRUN_FACTOR => $o_factor], [HEAVY_OVERRUN_WINDOW => $o_window], [HEAVY_THROTTLE_PERIOD => $slice]) {
     die "heavy: $_->[0] must be a number of seconds\n" unless $_->[1] =~ /^\d+(?:\.\d+)?$/;
 }
 die "heavy: HEAVY_POLL must be above 0\n" unless $poll > 0;
-my $line_dir   = "$dir/line";
-my $urgent_dir = "$dir/urgent";
-for my $d ("$ENV{HOME}/.cache", $dir, $line_dir, $urgent_dir) { mkdir $d unless -d $d }
+die "heavy: HEAVY_SAMPLE and HEAVY_THROTTLE_PERIOD must be above 0\n" unless $sample_dt > 0 && $slice > 0;
+die "heavy: HEAVY_OVERRUN_FACTOR must be at least 1\n" unless $o_factor >= 1;
+die "heavy: HEAVY_ENFORCE must be throttle, warn, kill or off\n" unless $enforce =~ /^(?:throttle|warn|kill|off)\z/;
+die "heavy: HEAVY_SWEEP must be on or off\n" unless $sweep_on =~ /^(?:on|off)\z/;
+$keep = eval { qr/$keep/ } // die "heavy: HEAVY_KEEP is not a regular expression\n";
+my $line_dir    = "$dir/line";
+my $urgent_dir  = "$dir/urgent";
+my $lease_dir   = "$dir/lease";      # one file per running job: what a nested heavy draws its units from
+my $measure_dir = "$dir/measure";    # one file per running job: what the sampler last measured
+for my $d ("$ENV{HOME}/.cache", $dir, $line_dir, $urgent_dir, $lease_dir, $measure_dir) { mkdir $d unless -d $d }
 my $session = $ENV{CLAUDE_CODE_SESSION_ID} // '';
 $session = '' unless $session =~ /^[\w-]{1,100}\z/;
 
@@ -147,6 +202,129 @@ sub urgent_until {
 }
 sub hhmm { POSIX::strftime('%H:%M', localtime $_[0]) }
 
+# --- the job's process tree: who belongs to it, and what it has used ----------------------------
+# ps TIME is [[DD-]HH:]MM:SS[.cc]; the CPU seconds it stands for.
+sub cpu_secs {
+    my $t = shift;
+    my $days = $t =~ s/^(\d+)-// ? $1 : 0;
+    my $s = 0;
+    $s = $s * 60 + $_ for split /:/, $t;
+    return $days * 86400 + $s;
+}
+# Every process: pid => [ppid, pgid, CPU seconds, start time]. One plain ps (about 13 ms), cheap enough
+# for each sample. The start time tells a pid from a later process that was given the same number.
+sub proc_table {
+    my %t;
+    local $ENV{LC_ALL} = 'C';    # lstart follows the locale
+    for (`/bin/ps -Ao pid=,ppid=,pgid=,time=,lstart= 2>/dev/null`) {
+        my ($p, $pp, $pg, $tm, $ls) = split ' ', $_, 5;    # split is several times cheaper than a regex over 800 rows
+        next unless defined $ls && $p =~ /^\d+\z/;
+        chomp $ls;
+        $t{$p} = [$pp, $pg, cpu_secs($tm), $ls];
+    }
+    return \%t;
+}
+# The job's tree: its process group, everything below its first process $root (0 once that has been
+# waited for and its number may belong to someone else), and everything below a
+# process $known (pid => start time) saw in the tree before it left the group or lost its parent.
+sub tree_pids {
+    my ($tab, $root, $pgid, $known) = @_;
+    my (%kids, %in);
+    push @{ $kids{ $tab->{$_}[0] } }, $_ for keys %$tab;
+    my @todo = ($root ? $root : (), grep { exists $tab->{$_} && $tab->{$_}[3] eq $known->{$_} } keys %$known);
+    while (defined(my $p = shift @todo)) { next if $in{$p}++; push @todo, @{ $kids{$p} // [] } }
+    $in{$_} = 1 for grep { $tab->{$_}[1] == $pgid } keys %$tab;
+    return grep { exists $tab->{$_} } keys %in;
+}
+# Live processes of job $id wherever they went: those still in its process group, and those carrying
+# its HEAVY_JOB marker (inherited through fork and exec, so also a child that left the group or whose
+# parent died and left it with PPID 1). `ps -E` reads every environment: about 54 ms, so it runs at
+# the end of a job and now and then, not at every sample. macOS shows no environment for Apple's own
+# binaries (sleep, perl, zsh), so for those the sampler's memory of the tree (see tree_pids) is what
+# finds a process that left the group; a process that clears its environment escapes the marker; one
+# whose command line merely contains the marker text is taken for a member.
+sub job_scan {
+    my ($id, $pgid) = @_;
+    my @p;
+    my $mark = " HEAVY_JOB=$id";
+    for (`/bin/ps -Aww -E -o pid=,pgid=,stat=,command= 2>/dev/null`) {
+        my ($p, $g, $st, $rest) = split ' ', $_, 4;    # the lines are long (the environment follows the command)
+        next if $p == $$ || $st =~ /^Z/;
+        if ($g == $pgid) { push @p, $p; next }
+        my $i = index $_, $mark;                 # the marker is a whole word: followed by a space or the end
+        next unless $i >= 0 && substr($_, $i + length $mark, 1) =~ /^[\s]?\z/;
+        push @p, $p unless $rest =~ $keep;       # an app the job opened inherits the marker; not a leftover
+    }
+    return @p;
+}
+# Which of these pids are still running (a zombie is gone as far as anyone can tell).
+sub still_running {
+    return () unless @_;
+    my @live;
+    for (`/bin/ps -o pid=,stat= -p @{[join ',', @_]} 2>/dev/null`) {
+        my ($p, $st) = /^\s*(\d+)\s+(\S+)/ or next;
+        push @live, $p unless $st =~ /^Z/;
+    }
+    return @live;
+}
+
+# --- leases: what a nested heavy draws its units from ------------------------------------------
+# A running job holds lease/<id>, locked for its life and saying its width; the units a nested heavy
+# may use are the files lease/<id>.s1 .. .s<width>, locked like the machine's units. The kernel drops
+# the lock when the job dies; a lease nobody holds is removed, with its unit files, by the next heavy.
+sub lease_width {
+    my $id = shift // '';
+    return 0 unless $id =~ /^[\w.-]+\z/ && $id !~ /^\./;
+    my ($w) = (holder_of("$lease_dir/$id") // '') =~ /width (\d+)/;
+    return $w // 0;
+}
+sub make_lease {
+    my ($id, $w) = @_;
+    my $tmp = "$lease_dir/.new-$$-$w";    # written and locked under a temporary name, as the ticket is
+    open(my $h, '+>', $tmp) or die "heavy: $tmp: $!\n";
+    flock($h, LOCK_EX) or die "heavy: $tmp: $!\n";
+    printf $h "pid %d, width %d\n", $$, $w;
+    $h->flush;
+    rename $tmp, "$lease_dir/$id" or die "heavy: $lease_dir/$id: $!\n";
+    return $h;
+}
+sub lease_files {
+    opendir(my $dh, $lease_dir) or return ();
+    my @n = grep { /^[\w][\w.-]*\z/ } readdir $dh;
+    closedir $dh;
+    return @n;
+}
+sub drop_lease {
+    my ($id, $h) = @_;
+    unlink "$lease_dir/$id";
+    unlink "$lease_dir/$_" for grep { /^\Q$id\E\.(?:s\d+|q)\z/ } lease_files();
+    close $h;
+}
+sub clear_stale_leases {
+    my @n = lease_files();
+    my %have = map { $_ => 1 } @n;
+    for my $n (@n) {
+        my $owner = $n =~ /^(.*)\.(?:s\d+|q)\z/ ? $1 : undef;
+        next if defined $owner && $have{$owner};    # an owner exists: its unit files go with it
+        open(my $h, '<', "$lease_dir/$n") or next;
+        if (flock($h, LOCK_SH | LOCK_NB)) {    # nobody holds it
+            unlink "$lease_dir/$n";
+            unlink "$lease_dir/$_" for grep { /^\Q$n\E\.(?:s\d+|q)\z/ } @n;
+        }
+        close $h;
+    }
+    # What a heavy killed with -9 leaves behind: its measure file, and temporary files it had not yet renamed.
+    if (opendir(my $dh, $measure_dir)) {
+        for my $f (readdir $dh) { unlink "$measure_dir/$f" if $f =~ /^\d+\z/ && !kill(0, $f) && !$!{EPERM} }
+        closedir $dh;
+    }
+    for my $d ($lease_dir, $measure_dir) {
+        next unless opendir(my $dh, $d);
+        for my $f (grep { /^\.new-/ } readdir $dh) { my $m = (stat "$d/$f")[9]; unlink "$d/$f" if $m && $m < time - 3600 }
+        closedir $dh;
+    }
+}
+
 # The line: every live ticket, first in line first, as [name, what its waiter wrote]. A ticket
 # whose lock can be taken belongs to a waiter that died: it is removed.
 sub tickets {
@@ -166,6 +344,25 @@ sub tickets {
     return @live;
 }
 
+# What the sampler last measured of the job whose holder line is $who: the status line, and
+# "pid N (2.9 cores of 1)" when the job is over its width. A file that has stopped being updated
+# (its job was killed with -9) is not shown, and is removed once its process is gone.
+sub measure_line {
+    my ($who) = @_;
+    my ($hp) = $who =~ /^pid (\d+),/ or return ('', undef);
+    my $f = "$measure_dir/$hp";
+    open(my $h, '<', $f) or return ('', undef);
+    my ($t, $cores, $decl, $duty, $state) = (<$h> // '') =~ /^(\d+) ([\d.]+) (\d+) (\d+) (\w+)/;
+    close $h;
+    return ('', undef) unless defined $state;
+    unless (kill 0, $hp) { unlink $f; return ('', undef) }
+    return ('', undef) if time - $t > 30;
+    my $over = $state eq 'throttled' || $cores > $o_factor * $decl;
+    my $note = $state eq 'throttled' ? sprintf('; over its width, throttled to %d%%', $duty) : $over ? '; over its width' : '';
+    return (sprintf("    measured %.1f cores of %d declared%s\n", $cores, $decl, $note),
+        $over ? sprintf('pid %d (%.1f cores of %d)', $hp, $cores, $decl) : undef);
+}
+
 # The units in use, and one line per job holding them, as the holders wrote it. A job writes
 # the same line into each of its units, so its lines group into one with the count.
 sub holders {
@@ -177,7 +374,15 @@ sub holders {
     my $used = 0;
     $used += $_ for values %count;
     my $out = "heavy units: $used of $units in use (a job without -w takes $default_width)\n";
-    $out .= sprintf "  %d unit%s: %s\n", $count{$_}, $count{$_} == 1 ? '' : 's', $_ for @order;
+    my @over;
+    for (@order) {
+        $out .= sprintf "  %d unit%s: %s\n", $count{$_}, $count{$_} == 1 ? '' : 's', $_;
+        my ($line, $o) = measure_line($_);
+        $out .= $line;
+        push @over, $o if $o;
+    }
+    $out .= sprintf "  the load is above the limit and these jobs are over their width: %s\n", join ', ', @over
+        if @over && load1() > $max_load;
     my $first = 1;
     for my $t (tickets()) {
         my $urgent = $t->[0] =~ /^0/ ? ' (urgent)' : '';
@@ -301,6 +506,7 @@ if (@ARGV && $ARGV[0] =~ /^--urgent(?:=(.*))?\z/s) {
     exit 0;
 }
 my $width = $default_width;
+my $explicit_width = 0;
 if (@ARGV && $ARGV[0] =~ /^(?:-w|--width=?)(.*)\z/s) {    # -w N, -wN, --width N, --width=N
     shift @ARGV;
     my $w = length $1 ? $1 : shift @ARGV;
@@ -313,18 +519,88 @@ if (@ARGV && $ARGV[0] =~ /^(?:-w|--width=?)(.*)\z/s) {    # -w N, -wN, --width N
         $w = $units;
     }
     $width = $w;
+    $explicit_width = 1;
 }
 unless (@ARGV >= 2 && $ARGV[0] =~ /^[1-9]\d*$/) { print STDERR $usage; exit 2 }
 my ($limit, @cmd) = @ARGV;
-# Nested call: the job of an outer heavy already holds the units, and asking again would wait on (or deadlock
-# against) the outer job's own claim. Run the command directly under its own time limit. HEAVY_HELD is set below
-# for every job heavy starts, so a pre-push hook under `heavy ... git push` may call heavy itself.
+# Nested call: the job of an outer heavy already holds the machine's units, and asking again would wait on (or
+# deadlock against) the outer job's own claim. HEAVY_HELD is set below for every job heavy starts, so a pre-push
+# hook under `heavy ... git push` may call heavy itself. A nested call takes no machine units, but it is not
+# free: it is charged against the width of the job it runs in. That job's lease (HEAVY_LEASE) names its width W;
+# the nested job takes -w units out of those W (never more than W, and it waits while sibling nested jobs hold
+# them), and its own children draw on what it took. Without a live lease (an outer heavy of an older
+# version, or an environment copied out of a finished job) the command just runs under its own time limit.
 if (($ENV{HEAVY_HELD} // '') =~ /^[1-9]\d*$/) {
-    print STDERR "heavy: already inside a heavy job (pid $ENV{HEAVY_HELD}); running without taking units again\n";
-    alarm $limit;
-    { no warnings 'exec'; exec { $cmd[0] } @cmd; }
-    print STDERR "heavy: $cmd[0]: $!\n";
-    exit 127;
+    my $lease = $ENV{HEAVY_LEASE} // '';
+    my $pool = lease_width($lease);
+    unless ($pool) {
+        print STDERR "heavy: already inside a heavy job (pid $ENV{HEAVY_HELD}); running without taking units again\n";
+        alarm $limit;
+        { no warnings 'exec'; exec { $cmd[0] } @cmd; }
+        print STDERR "heavy: $cmd[0]: $!\n";
+        exit 127;
+    }
+    if ($width > $pool) {
+        print STDERR "heavy: -w $width is more than the $pool unit", ($pool == 1 ? '' : 's'), " of the job it runs in; taking $pool\n"
+            if $explicit_width;
+        $width = $pool;
+    }
+    my $t0 = Time::HiRes::time();
+    my $noted = 0;
+    my ($got, $q);
+    my $npoll = $poll < 0.1 ? $poll : 0.1;    # a nested job is short-lived and its siblings end often: look often
+    # Only the waiter that holds the queue lock tries for units, so a wide job is not starved by a stream of
+    # narrow siblings that would otherwise each take a unit the moment one frees up.
+    while (1) {
+        unless ($q) {
+            open($q, '+>>', "$lease_dir/$lease.q") or die "heavy: $lease_dir/$lease.q: $!\n";
+            unless (flock($q, LOCK_EX | LOCK_NB)) { close $q; undef $q }
+        }
+        if ($q) {
+            ($got) = take_locks(sub { "$lease_dir/$lease.s$_[0]" }, $pool, $width);
+            if ($got) { close $q; last }
+        }
+        my $waited = Time::HiRes::time() - $t0;
+        if ($waited >= $max_wait) {
+            print STDERR "heavy: the job this runs in holds $pool unit", ($pool == 1 ? '' : 's'), " and other nested jobs have them; giving up after ", int($waited), "s (exit 75).\n";
+            exit 75;
+        }
+        if (!$noted && $waited >= 1) {
+            print STDERR "heavy: waiting for $width of the $pool unit", ($pool == 1 ? '' : 's'), " of the job this runs in (other nested jobs hold the rest)\n";
+            $noted = 1;
+        }
+        Time::HiRes::sleep($npoll);
+    }
+    my $nested_lease = "$lease.n$$";
+    my $lease_fh = make_lease($nested_lease, $width);
+    my $cpid = fork // die "heavy: fork: $!\n";
+    if ($cpid == 0) {
+        $ENV{HEAVY_LEASE} = $nested_lease;
+        alarm $limit;
+        { no warnings 'exec'; exec { $cmd[0] } @cmd; }
+        print STDERR "heavy: $cmd[0]: $!\n";
+        POSIX::_exit(127);
+    }
+    my $stopped_by_signal = 0;
+    $SIG{$_} = do { my $sig = $_; sub { $stopped_by_signal = 1; kill $sig, $cpid } } for qw(INT TERM HUP);
+    1 while waitpid($cpid, 0) == -1 && $!{EINTR};
+    my $st = $?;
+    # The job's own limit (or a signal to this heavy) ends the command; what it started below it goes too.
+    if ($stopped_by_signal || ($st & 127) == POSIX::SIGALRM()) {
+        my $tab = proc_table();
+        my %kids;
+        push @{ $kids{ $tab->{$_}[0] } }, $_ for keys %$tab;
+        my (@below, @todo);
+        @todo = @{ $kids{$cpid} // [] };
+        while (defined(my $p = shift @todo)) { push @below, $p; push @todo, @{ $kids{$p} // [] } }
+        kill 'TERM', @below;
+        my $deadline = Time::HiRes::time() + ($ENV{HEAVY_GRACE} // 5);
+        Time::HiRes::sleep(0.1) while still_running(@below) && Time::HiRes::time() < $deadline;
+        kill 'KILL', @below;
+    }
+    drop_lease($nested_lease, $lease_fh);
+    close $_ for @$got;
+    exit($st & 127 ? 128 + ($st & 127) : $st >> 8);
 }
 my $units_word = $width == 1 ? 'unit' : 'units';
 
@@ -344,22 +620,25 @@ sub busy {
     return '';
 }
 
-# Take $width free units at once, or none: returns their handles, or undef and how many were
-# free. Only the first in line calls this. Two jobs can both see themselves first for the moment
-# a ticket takes to appear (near-simultaneous arrivals, a re-rank); then they may split the free
-# units, both fail, and the next poll sorts them out: a lost poll, never a shared unit.
-sub take_units {
+# Take $want free locks at once from the files $path->(1) .. $path->($n), or none: returns their
+# handles, or undef and how many were free. For the machine's units only the first in line calls
+# this. Two jobs can both see themselves first for the moment a ticket takes to appear
+# (near-simultaneous arrivals, a re-rank); then they may split the free units, both fail, and the
+# next poll sorts them out: a lost poll, never a shared unit.
+sub take_locks {
+    my ($path, $n, $want) = @_;
     my @got;
-    for my $i (1 .. $units) {
-        open(my $h, '+>>', unit_file($i)) or die "heavy: " . unit_file($i) . ": $!\n";
-        if (flock($h, LOCK_EX | LOCK_NB)) { push @got, $h; last if @got == $width }
+    for my $i (1 .. $n) {
+        open(my $h, '+>>', $path->($i)) or die "heavy: " . $path->($i) . ": $!\n";
+        if (flock($h, LOCK_EX | LOCK_NB)) { push @got, $h; last if @got == $want }
         else { close $h }
     }
-    return \@got if @got == $width;
+    return \@got if @got == $want;
     my $free = @got;
     close $_ for @got;
     return (undef, $free);
 }
+sub take_units { take_locks(\&unit_file, $units, $width) }
 
 require Cwd;
 my $cwd = Cwd::getcwd() // '?';
@@ -436,7 +715,6 @@ print STDERR "heavy: got $width $units_word after ${waited}s\n" if $had_to_wait;
 # in the terminal's foreground, the job's group is handed the terminal for its run (as a shell
 # does for a job), so a job that reads the terminal is not stopped by SIGTTIN and Ctrl-C
 # reaches all of it.
-my $grace = $ENV{HEAVY_GRACE} // 5;   # seconds between TERM and KILL when stopping the group
 my ($tty, $hand_tty);
 if (open $tty, '<', '/dev/tty') {
     my $fg = POSIX::tcgetpgrp(fileno $tty);
@@ -447,13 +725,18 @@ sub tty_to {
     local $SIG{TTOU} = 'IGNORE';
     POSIX::tcsetpgrp(fileno $tty, $pgrp);
 }
+clear_stale_leases();
+my $job_id = "$$." . time;
+my $lease_fh = make_lease($job_id, $width);
 my $pid = fork // die "heavy: fork: $!\n";
 if ($pid == 0) {
     setpgrp(0, 0);
     tty_to($$) if $hand_tty;
     my $nice = getpriority(0, 0);
     setpriority(0, 0, 10) if $nice < 10;
-    $ENV{HEAVY_HELD} = getppid();   # marks the job: a nested heavy runs directly (see above)
+    $ENV{HEAVY_HELD} = getppid();   # marks the job: a nested heavy is charged against its lease (see above)
+    $ENV{HEAVY_LEASE} = $job_id;    # the units a nested heavy draws on
+    $ENV{HEAVY_JOB} = $job_id;      # inherited by everything the job starts, so the sweep finds it wherever it went
     alarm $limit;
     { no warnings 'exec'; exec { $cmd[0] } @cmd; }
     print STDERR "heavy: $cmd[0]: $!\n";
@@ -461,20 +744,215 @@ if ($pid == 0) {
 }
 setpgrp($pid, $pid);   # also from here, so a signal that arrives before the child's own call still finds the group
 my $stopping = 0;
-$SIG{$_} = do { my $s = $_; sub { $stopping = 1; kill $s, -$pid } } for qw(INT TERM HUP);
-1 while waitpid($pid, 0) == -1 && $!{EINTR};
-my $status = $?;
+my ($status, $overran);
+
+# Watch the job while it runs: every $sample_dt seconds, the CPU its whole tree used since the last
+# sample, in cores. Over $o_factor x its width for $o_window seconds is an overrun: it is reported once, and
+# (HEAVY_ENFORCE) the tree is throttled by stopping and continuing it in cycles of $slice seconds, so that
+# it runs the fraction of the time that fits its width (macOS has no cgroups), or ended with exit 76.
+# The estimate is cheap (one plain ps per sample) and loses the CPU of processes that start and end
+# between two samples. HEAVY_ENFORCE=off skips all of this and just waits.
+my ($wake_r, $wake_w);
+my $poke = sub { };
+if ($enforce ne 'off') {
+    pipe($wake_r, $wake_w) or die "heavy: pipe: $!\n";
+    for ($wake_r, $wake_w) { fcntl($_, Fcntl::F_SETFL(), Fcntl::O_NONBLOCK()) }
+    $poke = sub { syswrite $wake_w, 'x' };    # wakes the loop below from a signal handler
+}
+$SIG{CHLD} = $poke if $enforce ne 'off';
+$SIG{PIPE} = 'IGNORE';    # a helper that is gone must not kill heavy (set after the job started: it must not inherit this)
+$SIG{$_} = do { my $s = $_; sub { $stopping = 1; kill $s, -$pid; kill 'CONT', -$pid; $poke->() } } for qw(INT TERM HUP);
+
+my $grace = $ENV{HEAVY_GRACE} // 5;   # seconds between TERM and KILL when stopping the group
+my (%prev, @win, %outside, %known);   # CPU seen per pid at the last sample; the sample window; tree pids outside the group; every tree pid seen (pid => start time)
+my ($state, $duty, $phase, $phase_until, $warned, $kill_at) = ('ok', 1, 'run', 0, 0, 0);
+my ($t_last, $n_sample) = (Time::HiRes::time(), 0);
+my $t_start = $t_last;
+my $next_sample = $t_last + $sample_dt;
+my ($deadman, $deadman_w);
+my $throttled_s = 0;     # seconds the job ran throttled, for the note at its end
+
+# Stop or continue the whole tree: its process group, and the members that left it.
+sub signal_tree { my $sig = shift; kill $sig, -$pid; kill $sig, keys %outside }
+# While the tree is throttled, a helper waits on a pipe; if heavy dies (even with kill -9) with the tree
+# stopped, the pipe closes and the helper continues it. heavy ends it with "done" in the normal case.
+sub start_deadman {
+    pipe(my $r, my $w) or return;
+    my $d = fork;
+    return unless defined $d;
+    if ($d == 0) {
+        $SIG{$_} = 'DEFAULT' for qw(INT TERM HUP CHLD);
+        POSIX::setsid();    # a group kill aimed at heavy must not take the helper with it
+        close $w;
+        close $_ for @held, $lease_fh;    # not a holder of anything
+        my %out;            # the tree's members outside the job's group, as the last sample saw them (pid => start time)
+        while (defined(my $line = <$r>)) {
+            POSIX::_exit(0) if $line =~ /^done/;
+            %out = map { split /=/, $_, 2 } grep { length } split /;/, $1 if $line =~ /^set (.*)$/;
+        }
+        # The pipe closed without "done": heavy is gone with the tree stopped. Continue everything it can still name.
+        kill 'CONT', job_scan($job_id, $pid);
+        kill 'CONT', -$pid;
+        my $tab = proc_table();
+        kill 'CONT', grep { exists $tab->{$_} && $tab->{$_}[3] eq $out{$_} } keys %out;
+        POSIX::_exit(0);
+    }
+    close $r;
+    ($deadman, $deadman_w) = ($d, $w);
+}
+sub tell_deadman {
+    return unless $deadman_w;
+    syswrite $deadman_w, 'set ' . join(';', map { "$_=$known{$_}" } grep { exists $known{$_} } keys %outside) . "\n";
+}
+sub write_measure {
+    my ($cores) = @_;
+    my $tmp = "$measure_dir/.new-$$";
+    open(my $h, '>', $tmp) or return;
+    printf $h "%d %.2f %d %d %s\n", time, $cores, $width, int($duty * 100 + 0.5), $state;
+    close $h;
+    rename $tmp, "$measure_dir/$$";
+}
+sub report_overrun {
+    my ($cores) = @_;
+    my $what = $enforce eq 'throttle' ? sprintf('throttling it to fit (about %d%% of the time)', 100 * ($width / $cores < 0.05 ? 0.05 : $width / $cores))
+             : $enforce eq 'kill'     ? 'stopping it (HEAVY_ENFORCE=kill)'
+             :                          'HEAVY_ENFORCE=warn only reports it';
+    printf STDERR "heavy: this job uses %.1f cores, over its width of %d (for %g s); %s. -w is how many cores the job keeps busy: declare that, and set the runner's worker count to match.\n",
+        $cores, $width, $o_window, $what;
+}
+sub take_sample {
+    my $now = Time::HiRes::time();
+    my $dt = $now - $t_last;
+    return if $dt <= 0;
+    $throttled_s += $dt if $state eq 'throttled';
+    my $tab = proc_table();
+    my %in = map { $_ => 1 } tree_pids($tab, $pid, $pid, \%known);
+    if ($n_sample++ % 5 == 0) { $in{$_} = 1 for grep { exists $tab->{$_} } job_scan($job_id, $pid) }
+    %outside = map { $_ => 1 } grep { $tab->{$_}[1] != $pid } keys %in;
+    %known = map { $_ => $tab->{$_}[3] } keys %in;    # what has ended is forgotten, so this stays as small as the tree
+    my ($cpu, %seen) = (0);
+    for my $p (keys %in) {
+        my $t = $tab->{$p}[2];
+        # A process met for the first time has run for at most this interval, on every core.
+        my $d = exists $prev{$p} ? $t - $prev{$p} : ($t < $dt * $ncpu ? $t : $dt * $ncpu);
+        $cpu += $d > 0 ? $d : 0;
+        $seen{$p} = $t;
+    }
+    %prev = %seen;
+    $t_last = $now;
+    my $cores = $cpu / $dt;
+    push @win, [$dt, $cpu];
+    my ($wt, $wc) = (0, 0);
+    $wt += $_->[0], $wc += $_->[1] for @win;
+    while (@win > 1 && $wt - $win[0][0] >= $o_window) { $wt -= $win[0][0]; $wc -= $win[0][1]; shift @win }
+    my $avg = $wt > 0 ? $wc / $wt : 0;
+    if ($state eq 'ok') {
+        if ($wt >= $o_window && $avg > $o_factor * $width) {
+            unless ($warned) { report_overrun($avg); $warned = 1 }
+            if ($enforce eq 'throttle') {
+                $state = 'throttled';
+                $duty = $width / $avg;
+                $duty = 0.05 if $duty < 0.05;
+                ($phase, $phase_until) = ('run', $now + $duty * $slice);
+                start_deadman() unless $deadman;
+            } elsif ($enforce eq 'kill' && !$overran) {
+                $overran = 1;
+                $kill_at = $now + $grace;
+                signal_tree('TERM');
+            }
+        } elsif ($avg <= 1.1 * $width) { $warned = 0 }
+    } elsif ($state eq 'throttled') {
+        # What the tree would use unthrottled is what it used divided by the share of time it ran.
+        my $free = $cores / $duty;
+        if ($free <= 1.1 * $width) {
+            signal_tree('CONT') if $phase eq 'stop';
+            ($state, $duty, $phase, $warned, @win) = ('ok', 1, 'run', 0);
+            print STDERR "heavy: the job is back within its width of $width; no longer throttled.\n";
+        } else {
+            $duty = $width / $free;
+            $duty = 0.05 if $duty < 0.05;
+            $duty = 1 if $duty > 1;
+        }
+    }
+    write_measure($cores);
+    tell_deadman();
+}
+sub step_throttle {
+    my $now = shift;
+    return unless $state eq 'throttled' && $now >= $phase_until;
+    if ($phase eq 'run') {
+        signal_tree('STOP');
+        ($phase, $phase_until) = ('stop', $now + (1 - $duty) * $slice);
+    } else {
+        signal_tree('CONT');
+        ($phase, $phase_until) = ('run', $now + $duty * $slice);
+    }
+}
+
+if ($enforce eq 'off') {
+    1 while waitpid($pid, 0) == -1 && $!{EINTR};
+    $status = $?;
+} else {
+    while (1) {
+        my $r = waitpid($pid, POSIX::WNOHANG());
+        if ($r == $pid || ($r == -1 && !$!{EINTR})) { $status = $?; last }
+        my $now = Time::HiRes::time();
+        if ($now >= $next_sample) {
+            take_sample();
+            $next_sample = $now + $sample_dt;
+        }
+        step_throttle($now);
+        if ($overran && $kill_at && $now >= $kill_at) { signal_tree('KILL'); $kill_at = 0 }
+        my $next = $next_sample;
+        $next = $phase_until if $state eq 'throttled' && $phase_until < $next;
+        $next = $kill_at if $kill_at && $kill_at < $next;
+        my $wait = $next - Time::HiRes::time();
+        $wait = 0.01 if $wait < 0.01;
+        $wait = 1 if $wait > 1;    # a signal that lands between the check and the select is picked up by the next round
+        my $rin = '';
+        vec($rin, fileno($wake_r), 1) = 1;
+        select(my $rout = $rin, undef, undef, $wait);
+        sysread($wake_r, my $junk, 4096);
+    }
+}
 tty_to(getpgrp()) if $hand_tty;
-# The limit fired (the job died of SIGALRM) or heavy was signalled: stop whatever the job left
-# running. TERM first, so a wrapper that leads its own group (a timeout wrapper) can
-# pass it on; KILL after HEAVY_GRACE seconds for whatever ignored it. A job that ends on its
-# own is left as before. Not covered: heavy itself killed with -9; the job's own alarm still
-# stops the command heavy ran, but not what it started.
-if ($stopping || ($status & 127) == POSIX::SIGALRM()) {
+unlink "$measure_dir/$$";
+# Whatever the tree was holding stopped must run again to be ended, and the helper has nothing left to do.
+signal_tree('CONT');
+if ($deadman) { syswrite $deadman_w, "done\n"; close $deadman_w; waitpid($deadman, 0) }
+# The limit fired (the job died of SIGALRM), heavy was signalled, or the job overran under
+# HEAVY_ENFORCE=kill: stop whatever the job left running. TERM first, so a wrapper that leads its own
+# group (a timeout wrapper) can pass it on; KILL after HEAVY_GRACE seconds for whatever ignored it.
+# Not covered: heavy itself killed with -9; the job's own alarm still stops the command heavy ran, but
+# not what it started (a throttled tree is continued by the helper, see start_deadman).
+if ($stopping || $overran || ($status & 127) == POSIX::SIGALRM()) {
     kill 'TERM', -$pid;
     my $deadline = Time::HiRes::time() + $grace;
     Time::HiRes::sleep(0.1) while kill(0, -$pid) && Time::HiRes::time() < $deadline;
     kill 'KILL', -$pid;
 }
+# What is left of the job in any case, also a normal end: members that left the process group (found by
+# the marker the job's environment carries) and background work its command did not wait for. They go
+# the same way: TERM, then KILL after HEAVY_GRACE seconds. HEAVY_SWEEP=off leaves them alone.
+if ($sweep_on eq 'on') {
+    my %left = map { $_ => 1 } job_scan($job_id, $pid);
+    my $tab = proc_table();
+    $left{$_} = 1 for tree_pids($tab, 0, $pid, \%known);
+    delete $left{$$};
+    my @left = keys %left;
+    if (@left) {
+        kill 'CONT', @left;
+        kill 'TERM', @left;
+        my $deadline = Time::HiRes::time() + $grace;
+        my @alive = @left;
+        while (@alive = still_running(@alive)) { last if Time::HiRes::time() >= $deadline; Time::HiRes::sleep(0.1) }
+        kill 'KILL', @alive;
+        printf STDERR "heavy: %d leftover process%s stopped\n", scalar @left, @left == 1 ? '' : 'es';
+    }
+}
+printf STDERR "heavy: the job ran throttled for %d s of %d s: it used more cores than its width of %d. A slow or timed-out run may be this.\n",
+    $throttled_s + 0.5, Time::HiRes::time() - $t_start + 0.5, $width if $throttled_s >= 1;
+drop_lease($job_id, $lease_fh);
 for my $h (@held) { truncate($h, 0); close $h }
+exit(76) if $overran;
 exit($status & 127 ? 128 + ($status & 127) : $status >> 8);

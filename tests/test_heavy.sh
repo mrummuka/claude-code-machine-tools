@@ -534,8 +534,9 @@ $known{$victim} = 'Mon Jan  1 00:00:00 1990';
 push @r, join ',', live_outside();
 %outside = (2147483 => 1); %known = (2147483 => $ls);
 push @r, join ',', live_outside();
-my ($signal) = $text =~ /^(sub signal_tree .*)$/m;    # and signal_tree sends only to those
-push @r, $signal =~ /live_outside\(\)/ ? 'used' : 'unused';
+my ($signal) = $text =~ /^(sub signal_tree \{.*?^\})/ms;    # and signal_tree sends everything but CONT only to those
+my $calls = () = $signal =~ /live_outside/g;
+push @r, $signal =~ /eq 'CONT'.*live_outside\(\)/s && $calls == 1 ? 'used' : 'unused';
 print join('|', @r), "\n";
 LIVE
 sleep 30 & vp=$!

@@ -949,8 +949,17 @@ sub live_outside {
     }
     return @live;
 }
-# Stop or continue the whole tree: its process group, and the members that left it.
-sub signal_tree { my $sig = shift; kill $sig, -$pid; kill $sig, live_outside() }
+# Stop or continue the whole tree: its process group, and the members that left it. Everything but CONT checks the start
+# times first (one ps: a STOP per throttle cycle, not two); CONT goes to what the last signal reached and to the current
+# members unchecked, since a CONT to a pid given to another process since does nothing to a running one, and a member must
+# never stay stopped because it dropped out of the list meanwhile.
+my @reached;
+sub signal_tree {
+    my $sig = shift;
+    kill $sig, -$pid;
+    if ($sig eq 'CONT') { kill $sig, keys %outside, @reached }
+    else { @reached = live_outside(); kill $sig, @reached }
+}
 # While the tree is throttled, a helper waits on a pipe; if heavy dies (even with kill -9) with the tree
 # stopped, the pipe closes and the helper continues it. heavy ends it with "done" in the normal case.
 # Returns false when the helper cannot be had: a stopped tree with nobody to continue it is worse than an overrun.

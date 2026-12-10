@@ -20,8 +20,10 @@ and the decisions taken.
 
 ## 1. Summary
 
-`heavy` today is a polite queue: it works for agents that remember to use it. Agents forget,
-improvise, or do not know. v2 adds a **guard**: a small, fast hook executable, packaged as an
+`heavy` today is a polite queue: it works for agents that remember to use it. Since 8a19dbb it
+also measures each wrapped job against its declared width, throttles one that overruns, charges
+nested calls to their job, and stops what a job leaves behind; none of that reaches a command
+that is not wrapped. Agents forget, improvise, or do not know. v2 adds a **guard**: a small, fast hook executable, packaged as an
 opt-in Claude Code plugin, that every shell call of an agent passes through. It recognises heavy
 commands that are not wrapped in `heavy`. It starts in **observe** mode: it logs what it would
 have denied, with the exact wrapped command, and lets the command run. Only after a week of data
@@ -49,7 +51,9 @@ that wrapped command as the message. Around that:
 The core tools stay standalone: a person who installs `heavy` without the plugin gets no hooks and
 sees no change apart from the fixes and new options.
 
-The first shippable phase is the classifier, the observe-mode guard as a plugin, and the log,
+After phase 0 (the open defects, including the nested-call forgery and the shared-daemon sweep
+found in the current code, section 2.1), the first feature phase is the classifier, the
+observe-mode guard as a plugin, and the log,
 because that measures the largest gap (unwrapped heavy commands) without any risk of blocking
 work, and produces the data every later step is tuned with.
 

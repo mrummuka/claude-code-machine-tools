@@ -74,7 +74,8 @@
 #   with the job's heavy above it, is nested. Anyone else, however the variables got there (typed, copied out
 #   of a running or finished job), says so on stderr and queues for machine units like any other job; a
 #   call is never run bare. One exception, for an upgrade: with no live lease, but HEAVY_HELD naming a
-#   running ancestor that is an older heavy (one that made no leases), the command runs under its limit.
+#   running ancestor that is an older heavy (one that made no leases: a perl running a script called heavy), the
+#   command runs under its limit.
 # - When the job ends, on its own, by its limit or by a signal, heavy stops what it left behind: TERM,
 #   then KILL after HEAVY_GRACE seconds, and says "N leftover processes stopped". That covers what is
 #   still in the job's process group and what left it (a runner whose workers start their own group).
@@ -638,7 +639,9 @@ sub nested_job {
         my ($held) = ($ENV{HEAVY_HELD} // '') =~ /^([1-9]\d*)\z/;
         if (defined $held && grep { $_ == $held } ancestors()) {
             my $cmd = `/bin/ps -o command= -p $held 2>/dev/null`;
-            return ('legacy') if $cmd =~ m{(?:^|[\s/])heavy(?:\s|$)};
+            # the command STARTS with perl running a script called heavy (as the shebang starts it); a shell that only
+            # mentions heavy in its command line is not one. A heavy under another name is not recognised: it queues.
+            return ('legacy') if $cmd =~ m{^\S*perl\S*\s+(?:-\S+\s+)*(?:\S*/)?heavy(?:\s|$)};
         }
         return ('', 'HEAVY_LEASE names no live lease');
     }

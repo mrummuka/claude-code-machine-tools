@@ -86,8 +86,9 @@ three of them at a time.
 The nested mark is checked, not trusted. `HEAVY_HELD` and `HEAVY_LEASE` are believed only from inside the job whose
 live lease they name (the caller is in that job's process group or has its `heavy` above it). A process that merely sets
 them, or copies them from a job that is running or finished, gets one stderr line and queues for machine units like any
-other job; it is never run bare. For one upgrade window, a call under an older `heavy` that made no leases still runs
-without units.
+other job; it is never run bare. The one exception, for an upgrade window: a call whose ancestor `HEAVY_HELD` names is an
+older `heavy` that made no leases (a `perl` running a script called `heavy`) still runs without units; a shell that merely
+mentions `heavy` in its command line does not qualify.
 
 ### Leftovers
 

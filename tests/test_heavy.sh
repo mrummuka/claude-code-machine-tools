@@ -620,6 +620,13 @@ grep -q "HEAVY_LEASE names no live lease; queueing like any other job" "$T/forge
 HEAVY_UNITS=1 HEAVY_MAX_WAIT=1 HEAVY_HELD=$hp HEAVY_LEASE=$lease "$BIN" -w 1 10 true 2>"$T/forged.err"; check "another job's live lease, from outside that job, queues like any job" $? 75
 grep -q "not in the job its lease names; queueing like any other job" "$T/forged.err"; check "the borrowed lease is reported with its reason" $? 0
 kill "$hp"; wait "$hp" 2>/dev/null
+# the legacy rule needs an ancestor that IS a heavy, not a shell whose command line mentions one
+fresh forgedlegacy
+HEAVY_UNITS=1 "$BIN" -w 1 60 sleep 30 & hp=$!
+sleep 0.5
+HEAVY_UNITS=1 HEAVY_MAX_WAIT=1 sh -c 'HEAVY_HELD=$$ "$1" -w 1 10 true; exit $?  # heavy -w 1 true' sh "$BIN" 2>"$T/fl.err"; check "a shell naming heavy in its command line, with HEAVY_HELD set to itself, queues (75)" $? 75
+grep -q "queueing like any other job" "$T/fl.err"; check "and is reported" $? 0
+kill "$hp"; wait "$hp" 2>/dev/null
 # a genuine nested call is accepted wherever it stands in the job: in its process group, or below its wrapper
 fresh genuine
 HEAVY_UNITS=1 HEAVY_MAX_WAIT=1 "$BIN" -w 1 20 perl -MPOSIX -e 'if (!fork) { POSIX::setsid(); exec @ARGV } wait; exit $? >> 8' "$BIN" -w 1 10 true 2>/dev/null

@@ -1,0 +1,3 @@
+#!/bin/sh
+PY=python3
+"$PY" -m pytest

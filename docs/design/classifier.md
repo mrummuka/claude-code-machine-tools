@@ -48,7 +48,9 @@ Handled:
 - Heredocs: `<<EOF`, `<<-EOF`, `<<'EOF'`. The body is kept; when the command reading it is a shell
   (`bash`, `sh`, `zsh`, `bash -s`), the body is parsed as a script.
 - Command substitution `$( ... )`, backticks, process substitution `<( ... )`, `>( ... )`: parsed
-  recursively; each inner simple command is classified as well.
+  recursively; each inner simple command is classified as well. So are the substitutions inside
+  `${x:-$(...)}` and inside an unquoted heredoc body (expanded like a double-quoted string; a
+  quoted delimiter, `<<'EOF'`, makes the body plain text).
 - `name() { ...; }` and `function name { ...; }` in the same command line: the body is stored and
   a later call of `name` is classified as its body.
 - `for`/`while`/`until`/`if`/`case` bodies: the commands inside are classified (a loop of
@@ -134,8 +136,8 @@ Reservations come from measured peaks, through `heavy suggest-memory` and a rule
 | `node --test` | heavy | `--test-concurrency=N` or 2 / 1G / 900 | |
 | `node --test FILE` (one file) | quick | 1 | |
 | `node script.js` | unknown | | |
-| `vitest run`, `vitest --run` | heavy | `--maxWorkers=N` or 3 / 2G / 900 | advice: `--maxWorkers=3` |
-| `vitest` (watch is the default), `vitest watch`, `jest --watch`, `--watchAll` | service | | denied with the `run` form |
+| `vitest run`, `vitest --run`, bare `vitest` | heavy | `--maxWorkers=N` or 3 / 2G / 900 | advice: `--maxWorkers=3`. A bare `vitest` without a terminal or CI runs once and exits, which is how a tool call starts it |
+| `vitest watch`, `vitest dev`, `vitest --watch` / `-w`, `vitest --ui`, `jest --watch`, `--watchAll` | service | | denied with the `run` form |
 | `jest` | heavy | `-w N`/`--maxWorkers` or 3 / 2G / 900 | `--runInBand` gives width 1 |
 | `jest FILE`, `vitest run FILE` (one file) | quick | 1 / 1G / 120 | |
 | `pytest`, `python -m pytest`, `py.test` | heavy | `-n N` or 1 / 1G / 900 | `-n auto` counts as all units |
@@ -153,15 +155,19 @@ Reservations come from measured peaks, through `heavy suggest-memory` and a rule
 | `cargo build|test|check|clippy|bench|run|install` | heavy | `-j N` or 3 / 3G / 1800 | advice: `-j 3` |
 | `cargo --version|metadata|tree|fmt` | light | | |
 | `go test` | heavy | `-p N` or 3 / 2G / 900 | |
-| `go build|vet|generate` | heavy | 2 / 2G / 900 | `go version|env|list -m` light |
-| `make`, `gmake`, `ninja`, `cmake --build`, `bazel build|test`, `meson compile` | heavy | `-j N` or 2 (bazel 4) / 2G / 1800 | `make -n`, `-q`, `help`, `clean` light |
+| `go build|vet|generate|install` | heavy | 2 / 2G / 900 | `go version|env|list -m` light |
+| `sbt test|compile`, `dotnet test|build|publish`, `mix test|compile`, `deno test|compile`, `flutter test|build` | heavy | 2 (flutter 3) / 2-3G / 900-1800 | |
+| `rake test|spec`, `rspec`, `phpunit` (also behind `bundle exec`) | heavy | 1 / 1G / 900 | |
+| `make`, `gmake`, `ninja`, `cmake --build`, `bazel build|test`, `meson compile` (also bare) | heavy | `-j N` or 2 (bazel 4) / 2G / 1800 | `make -n`, `-q`, `help`, `clean` light |
 | `xcodebuild` (build, test, archive) | heavy | 4 / 6G / 3600 | `-list`, `-version`, `-showsdks` light |
 | `swift build|test` | heavy | 3 / 3G / 1800 | |
 | `emulator -avd X`, Android emulator binaries | service | 2 / 4G / 3600 | |
 | `java -jar X` | heavy | 1 / 1G / 900 | `java -version` light |
 | `docker`, `podman`, `container` | see [containers.md](containers.md) | | |
-| `git push` (not `--no-verify`, not `--dry-run`) | resolved: heavy only when a pre-push hook runs heavy work | hook's verdict | section 5 |
+| `git push` (not `--no-verify`; `--dry-run` and `-n` do run the hook) | resolved: heavy only when a pre-push hook runs heavy work | hook's verdict | section 5 |
 | `git commit` with a pre-commit hook | resolved likewise | | |
+| `git rebase --exec CMD` / `-x`, `git bisect run CMD`, `git submodule foreach CMD`, `trap 'CMD' SIG` | the verdict of CMD | | |
+| `git gc`, `git repack` | heavy | 1 / 1G / 900 | also behind `-C DIR` |
 | `pre-commit run --all-files` | heavy | 2 / 1G / 900 | |
 | `mutmut run`, `stryker run`, `cosmic-ray exec` | heavy | 3 / 2G / 3600 | mutation sweeps |
 | `ffmpeg`, `HandBrakeCLI` | heavy | 2 / 1G / 3600 | |
@@ -227,7 +233,12 @@ These read at most a few small files and only on the matching path.
   `.git/config` text when present, else `.git/hooks`; also `.husky/` and `.githooks/` when
   `hooksPath` points there) and classify the `pre-push` or `pre-commit` script as a local
   script. Heavy contents make the push heavy, with the hook's width. A push with no hook, or a
-  hook that only lints, stays `light`. This replaces the person's memory of which repos have a
+  hook that only lints, stays `light`. A `core.hooksPath` in the system or global git config
+  (`/etc/gitconfig`, `$XDG_CONFIG_HOME/git/config`, `~/.gitconfig`, `GIT_CONFIG_GLOBAL`, a plain
+  `[include]` of them, or `GIT_CONFIG_KEY_n` in the environment) that the repository's own config
+  does not override, `git -c core.hooksPath=...`, and a git config file that cannot be read (not a
+  regular file, over 64 KiB) make the push `unknown`, because the hooks are not where they are
+  looked for (`[includeIf]` is not evaluated). This replaces the person's memory of which repos have a
   test-running pre-push hook.
 
 Cost: one `stat` and a read per file. `JSON::PP` load (about 5 ms) only for package scripts.
@@ -369,7 +380,7 @@ heavy      3      npm-vitest    npm run check
 install    1      -             npm ci
 light      -      -             npm install --dry-run
 quick      1      -             pytest tests/test_one.py::test_a
-service    -      -             vitest
+service    -      -             vitest --watch
 wrapped    -      -             heavy -w 3 600 npx vitest run --maxWorkers=3
 unknown    -      -             "$RUNNER" test
 ```
@@ -394,6 +405,9 @@ Which test catches which regression (mutation-check expectations):
 | trust not invalidated on edit | fixture `repo-trusted-edited` row |
 | package script cycle not stopped | fixture `npm-cycle` row (must end, verdict unknown) |
 | `--no-verify` push still resolved | `git push --no-verify` row |
+| `git push -n` skipped as a no-hook push | `git push -n` row |
+| a global `core.hooksPath` not read | `unit_classify.pl` global-config cases |
+| a path or a `cd` chain not paid for from the work budget | `unit_limits.pl` path cases |
 | `install` merged into `heavy` (width 3 suggested for `npm ci`) | `npm ci` width row |
 | `HEAVY_*` assignments in front of `heavy` dropped instead of checked | `HEAVY_ENFORCE=off heavy ...` row |
 | only `-w N` recognised as the width option | `heavy --width=3 ...` row |

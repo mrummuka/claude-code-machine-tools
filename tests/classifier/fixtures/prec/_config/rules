@@ -1,0 +1,2 @@
+heavy -w 3 foo *
+light bar *

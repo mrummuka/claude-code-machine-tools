@@ -1,0 +1,1 @@
+{"scripts": {"lint": "eslint .", "build": "vite build", "all": "run-s lint build", "par": "run-p lint build", "conc": "concurrently \"npm:lint\" \"vite build\""}}

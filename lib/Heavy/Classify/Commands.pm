@@ -1,0 +1,260 @@
+# Heavy::Classify::Commands: the commands that are more than a program name (cd, export, shell -c, xargs, find -exec, git
+# push, npm run, ...). Each handler is stored in %Heavy::Classify::STRUCT under the command's name and is called by
+# Heavy::Classify::leaf with the words, the state of the simple command, the normalised head and line and the arguments;
+# it returns a result or undef to let the rules decide. It is part of package Heavy::Classify, only kept in its own file
+# to keep the modules small.
+package Heavy::Classify;
+use strict;
+use warnings;
+
+our ($C, %STRUCT);    # declared in Heavy/Classify.pm
+
+# --- the commands that are more than a program name -----------------------------------------------------------------------
+$STRUCT{cd} = $STRUCT{pushd} = sub {
+    my ($w, $st, $nh, $norm) = @_;
+    my @a = grep { $_->{s} !~ /^-[PLe@]+\z/ } @$w[1 .. $#$w];
+    my $d = $a[0];
+    if (!defined $d) { $C->{cwd} = $ENV{HOME} if $nh eq 'cd' && defined $ENV{HOME} }
+    elsif (!$d->{dyn} && $d->{s} ne '-') { $C->{cwd} = Heavy::Resolve::abspath($C->{cwd}, $d->{s}) }
+    return res(mk('light', {}, "x:$nh", $norm, $st));
+};
+
+$STRUCT{export} = $STRUCT{declare} = $STRUCT{typeset} = sub {
+    my ($w, $st, $nh, $norm, $args) = @_;
+    return undef if $nh ne 'export' && !grep { /^-[a-zA-Z]*x/ } @$args;
+    for (@$args) { $C->{exported}{$1} = $2 if /^(HEAVY_\w+)=(.*)\z/s }
+    return res(mk('light', {}, "x:$nh", $norm, $st));
+};
+
+$STRUCT{$_} = \&shell for qw(bash sh zsh dash ksh);
+sub shell {
+    my ($w, $st, $nh, $norm) = @_;
+    my @a = @$w[1 .. $#$w];
+    my ($i, $code) = (0);
+    while ($i <= $#a) {
+        my $s = $a[$i]{s};
+        if ($s eq '--') { $i++; last }
+        last unless $s =~ /^[-+]./;
+        if ($s =~ /^[-+]o\z|^-O\z/) { $i += 2; next }
+        if ($s =~ /^-[a-zA-Z]*c[a-zA-Z]*\z/) { $code = $a[$i + 1]; $i += 2; last }
+        $i++;
+    }
+    my $save = $C->{cwd};
+    my $r;
+    if ($code) {
+        return res(unk('x:shell-c', $norm, $st, 'the command string is not known before it runs')) if $code->{dyn};
+        $r = string($code->{s});
+    } elsif ($i <= $#a) {
+        return res(unk('x:local-script', $norm, $st, 'the script name is not known before it runs')) if $a[$i]{dyn};
+        $r = local_script($a[$i]{s}, $st, $norm);
+    } elsif (defined $st->{heredoc}) {
+        $r = string($st->{heredoc});
+    } else {
+        return res(unk('x:shell-stdin', $norm, $st, 'the script comes from standard input'));
+    }
+    $C->{cwd} = $save;
+    return $r;
+}
+
+$STRUCT{eval} = sub {
+    my ($w, $st, $nh, $norm, $args) = @_;
+    return res(unk('x:eval', $norm, $st, 'the command string is not known before it runs')) if grep { $_->{dyn} } @$w[1 .. $#$w];
+    return string(join ' ', @$args);
+};
+$STRUCT{source} = $STRUCT{'.'} = sub {
+    my ($w, $st, $nh, $norm) = @_;
+    return res(unk('x:local-script', $norm, $st, 'no script named')) unless @$w > 1 && !$w->[1]{dyn};
+    return local_script($w->[1]{s}, $st, $norm);
+};
+
+# A script file read as shell, one level deep: what it runs that is another script is unknown.
+sub local_script {
+    my ($path, $st, $norm, $hook) = @_;
+    return res(unk('x:local-script', $norm, $st, 'a script that starts a script')) if $C->{script};
+    my $abs = Heavy::Resolve::abspath($C->{cwd}, $path);
+    my $text = Heavy::Resolve::script_text($abs, $hook);
+    return res(final(unk('x:local-script', $norm, $st, 'not a shell script, or not readable'), $norm)) unless defined $text;
+    local $C->{script} = 1;
+    my $save = $C->{cwd};
+    my $r = string($text);
+    $C->{cwd} = $save;
+    return res(final(collapse($r, 'x:local-script', $norm, $st), $norm));
+}
+
+$STRUCT{xargs} = sub {
+    my ($w, $st, $nh, $norm) = @_;
+    my @a = @$w[1 .. $#$w];
+    my $p = 1;
+    while (@a && $a[0]{s} =~ /^-/) {
+        my $o = shift(@a)->{s};
+        if ($o =~ /^(?:-P|--max-procs)$/) { $p = @a ? shift(@a)->{s} : 1 }
+        elsif ($o =~ /^-P(\d+)\z/ || $o =~ /^--max-procs=(\d+)\z/) { $p = $1 }
+        elsif ($o =~ /^(?:-n|-I|-L|-d|-a|-E|-s|-J|--max-args|--max-lines|--delimiter|--arg-file|--eof|--replace)$/) { shift @a }
+        last if $o eq '--';
+    }
+    return undef unless @a;
+    $p = $C->{units} unless $p =~ /^[1-9]\d*\z/;
+    return scale(simple(\@a, { %$st, over => [ @{$st->{over}} ] }), $p);
+};
+sub scale {
+    my ($r, $p) = @_;
+    for (@{$r->{f}}) { $_->{width} = $_->{width} * $p > $C->{units} ? $C->{units} : $_->{width} * $p if defined $_->{width} && $_->{verdict} ne 'wrapped' }
+    $r->{w} = $r->{w} * $p > $C->{units} ? $C->{units} : $r->{w} * $p;
+    return $r;
+}
+
+$STRUCT{parallel} = sub {
+    my ($w, $st, $nh, $norm) = @_;
+    my @a = @$w[1 .. $#$w];
+    my $p = $C->{units};
+    while (@a && $a[0]{s} =~ /^-/) {
+        my $o = shift(@a)->{s};
+        if ($o =~ /^(?:-j|--jobs)$/) { $p = @a ? shift(@a)->{s} : $p }
+        elsif ($o =~ /^-j(\d+)\z/ || $o =~ /^--jobs=(\d+)\z/) { $p = $1 }
+        elsif ($o =~ /^(?:-n|-N|-a|--colsep|--results)$/) { shift @a }
+    }
+    my @cmd;
+    while (@a && $a[0]{s} !~ /^::::?$/) { push @cmd, shift @a }
+    return undef unless @cmd;
+    $p = $C->{units} unless $p =~ /^[1-9]\d*\z/;
+    return scale(simple(\@cmd, { %$st, over => [ @{$st->{over}} ] }), $p);
+};
+
+$STRUCT{find} = sub {
+    my ($w, $st, $nh, $norm) = @_;
+    my @a = @$w[1 .. $#$w];
+    my @r = (res(mk('light', {}, 'x:find', $norm, $st)));
+    while (@a) {
+        my $s = shift(@a)->{s};
+        next unless $s =~ /^-(?:exec|execdir|ok|okdir)\z/;
+        my @c;
+        push @c, shift @a while @a && $a[0]{s} !~ /^[;+]\z/;
+        shift @a;
+        push @r, simple(\@c, { %$st, over => [ @{$st->{over}} ] }) if @c;
+    }
+    return @r > 1 ? seq(@r) : undef;
+};
+
+$STRUCT{watch} = sub {
+    my ($w, $st, $nh, $norm) = @_;
+    my @a = @$w[1 .. $#$w];
+    while (@a && $a[0]{s} =~ /^-/) { my $o = shift(@a)->{s}; shift @a if $o =~ /^(?:-n|--interval)$/ && @a }
+    return undef unless @a;
+    my $r = simple(\@a, { %$st, over => [ @{$st->{over}} ] });
+    for (grep { $_->{verdict} ne 'wrapped' } @{$r->{f}}) {
+        my $f = $_;
+        %$f = (%$f, verdict => 'service', reason => 'x:watch', width => $f->{width} || 1, limit => 3600);
+    }
+    $r->{w} ||= 1;
+    return $r;
+};
+
+$STRUCT{ssh} = sub {
+    my ($w, $st, $nh, $norm) = @_;
+    my @a = map { $_->{s} } @$w[1 .. $#$w];
+    my $skip;
+    for my $s (@a) {
+        if ($skip) { $skip = 0; next }
+        if ($s =~ /^-[bcDeFIiJLlmOopQRSWw]\z/) { $skip = 1; next }
+        next if $s =~ /^-/;
+        (my $host = $s) =~ s/^.*@//;
+        return res(unk('x:ssh-localhost', $norm, $st, 'what runs on this machine through ssh')) if $host =~ /^(?:localhost|127\.0\.0\.1|::1|\[::1\])\z/;
+        last;
+    }
+    return undef;
+};
+
+$STRUCT{git} = sub {
+    my ($w, $st, $nh, $norm, $args) = @_;
+    my @a = @$args;
+    my $dir = $C->{cwd};
+    my $i = 0;
+    while ($i <= $#a && $a[$i] =~ /^-/) {
+        if ($a[$i] eq '-C' && $i < $#a) { $dir = Heavy::Resolve::abspath($dir, $a[$i + 1]); $i += 2 }
+        elsif ($a[$i] =~ /^(?:-c|--git-dir|--work-tree|--namespace|--exec-path)$/) { $i += 2 }
+        else { $i++ }
+    }
+    my $sub = $a[$i] // '';
+    return undef unless $sub eq 'push' || $sub eq 'commit';
+    my @rest = @a[$i + 1 .. $#a];
+    return undef if grep { /^(?:--no-verify|--dry-run|-n)\z/ } @rest;    # -n is --dry-run for push, --no-verify for commit
+    my $h = Heavy::Resolve::git_hook($dir, $sub eq 'push' ? 'pre-push' : 'pre-commit') or return undef;
+    return undef unless $h->{exec};
+    my $text = Heavy::Resolve::script_text($h->{path}, 1);
+    return res(final(unk('x:git-hook', $norm, $st, 'the hook is not a shell script'), $norm)) unless defined $text;
+    return res(unk('x:git-hook', $norm, $st, 'a hook that starts a script')) if $C->{script};
+    my $save = $C->{cwd};
+    $C->{cwd} = $h->{root};
+    my $r = do { local $C->{script} = 1; string($text) };
+    $C->{cwd} = $save;
+    my $f = collapse($r, 'x:git-hook', $norm, $st);
+    @$f{qw(verdict)} = ('light') if $f->{verdict} eq 'unknown';    # a hook that runs nothing we know is no reason to hold the push
+    return res(final($f, $norm));
+};
+
+$STRUCT{python} = sub {
+    my ($w, $st, $nh, $norm, $args) = @_;
+    my ($i) = grep { $args->[$_] eq '-c' } 0 .. $#$args;
+    return undef unless defined $i && $i < $#$args && !$w->[$i + 2]{dyn};
+    my @r = map { string($_) } Heavy::Resolve::python_c($args->[$i + 1]);
+    return undef unless @r;
+    $_->{via} = 'python -c' for map { @{$_->{f}} } @r;
+    return seq(@r);
+};
+
+# npm run NAME: the scripts of the package.json in the directory, and, for npm, pre and post scripts.
+$STRUCT{npm} = sub {
+    my ($w, $st, $nh, $norm, $args) = @_;
+    return undef unless @$args >= 2 && $args->[0] eq 'run';
+    my $name = $args->[1];
+    if ($st->{ws}) { return res(final(mk('heavy', { w => 3, t => 900, note => 'workspaces are not enumerated' }, 'x:npm-workspaces', $norm, $st), $norm)) }
+    my $cwd = defined $st->{pm_cwd} ? Heavy::Resolve::abspath($C->{cwd}, $st->{pm_cwd}) : $C->{cwd};
+    my $r = script_result($name, $cwd, $st->{pm} // 'npm');
+    return res(final(unk('x:npm-script', $norm, $st, 'no such script, or no package.json'), $norm)) unless $r;
+    return res(final(collapse($r, 'x:npm-script', $norm, $st), $norm));
+};
+
+# The result of package script NAME in $dir, or undef when there is none or it loops.
+sub script_result {
+    my ($name, $dir, $mgr) = @_;
+    my $scripts = Heavy::Resolve::scripts_of($dir) or return undef;
+    return undef unless defined $scripts->{$name} && !ref $scripts->{$name};
+    my $key = "$dir\0$name";
+    return undef if $C->{seen}{$key} || ($C->{npm_depth} // 0) >= 4;
+    local $C->{seen}{$key} = 1;
+    local $C->{npm_depth} = ($C->{npm_depth} // 0) + 1;
+    local $C->{cwd} = $dir;
+    my @r;
+    for my $n ($mgr eq 'npm' ? ("pre$name", $name, "post$name") : ($name)) {
+        next unless defined $scripts->{$n} && !ref $scripts->{$n};
+        my $r = string($scripts->{$n});
+        push @r, $r;
+    }
+    return @r ? seq(@r) : undef;
+}
+
+# run-s / run-p / npm-run-all / concurrently: script names (with * patterns) and, for concurrently, commands.
+$STRUCT{$_} = \&run_all for qw(run-s run-p npm-run-all concurrently);
+sub run_all {
+    my ($w, $st, $nh, $norm, $args) = @_;
+    my $parallel = $nh eq 'run-p' || $nh eq 'concurrently';
+    my @names;
+    for (@$args) {
+        if (/^(?:-p|--parallel)\z/) { $parallel = 1 } elsif (/^(?:-s|--serial|--sequential)\z/) { $parallel = 0 }
+        elsif (/^-/) { next } else { push @names, $_ }
+    }
+    my $scripts = Heavy::Resolve::scripts_of($C->{cwd}) || {};
+    my @r;
+    for my $n (@names) {
+        if ($nh eq 'concurrently' && $n !~ /^(?:npm|pnpm|yarn|bun):/) { push @r, string($n); next }
+        (my $s = $n) =~ s/^(?:npm|pnpm|yarn|bun)://;
+        my @m = $s =~ /\*/ ? grep { Heavy::Rules::glob_match($s, $_) } sort keys %$scripts : ($s);
+        for my $m (@m) { my $r = script_result($m, $C->{cwd}, 'npm'); push @r, $r if $r }
+    }
+    return res(unk('x:npm-script', $norm, $st, 'no such scripts')) unless @r;
+    my $s = seq(@r);
+    if ($parallel) { my $w = 0; $w += $_->{w} for @r; $s->{w} = $w }
+    return $s;
+}
+
+1;

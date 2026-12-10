@@ -516,7 +516,7 @@ open my $f, '<', $src or die; local $/; my $text = <$f>; close $f;
 my ($sub) = $text =~ /^(sub live_outside \{.*?^\})/ms or die "no live_outside in $src\n";
 my (%outside, %known);
 eval "$sub; 1" or die $@;
-my $ls = `LC_ALL=C /bin/ps -o lstart= -p $victim`; $ls =~ s/^\s+|\s+$//g;
+my $ls = `LC_ALL=C /bin/ps -o lstart= -p $victim`; $ls =~ s/^\s+//; chomp $ls;    # padded as the sampler keeps it
 %outside = ($victim => 1); %known = ($victim => $ls);
 my @r = (join ',', live_outside());
 $known{$victim} = 'Mon Jan  1 00:00:00 1990';

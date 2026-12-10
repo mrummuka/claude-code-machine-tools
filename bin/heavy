@@ -928,8 +928,8 @@ sub live_outside {
     for (`/bin/ps -o pid=,lstart= -p @{[join ',', keys %outside]} 2>/dev/null`) {
         my ($p, $start) = /^\s*(\d+)\s+(.*?)\s*$/ or next;
         next unless defined $known{$p};
-        (my $then = $known{$p}) =~ s/\s+/ /g;
-        $start =~ s/\s+/ /g;
+        my $then = $known{$p};    # as proc_table kept it, padding included
+        s/\s+/ /g, s/^ | $//g for $start, $then;
         push @live, $p if $start eq $then;
     }
     return @live;

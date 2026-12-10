@@ -52,6 +52,7 @@ shared_cases() {
   "$bin" 1 sleep 5; check "$tag: the time limit fires as 142" $? 142
   "$bin" 5 sh -c 'kill -TERM $$'; check "$tag: a signal death is 128 + signal" $? 143
   "$bin" 5 /nonexistent/command 2>/dev/null; check "$tag: a missing command is 127" $? 127
+  "$bin" 5 perl -e 'kill "PIPE", $$; sleep 1'; check "$tag: the job keeps the default SIGPIPE (heavy ignores it for itself only)" $? 141
   "$bin" 5 2>/dev/null; check "$tag: no command is a usage error" $? 2
   "$bin" 0 true 2>/dev/null; check "$tag: a zero limit is a usage error" $? 2
   check "$tag: the job runs at nice 10" "$("$bin" 5 sh -c 'ps -o nice= -p $$' | tr -d ' ')" 10
@@ -546,13 +547,13 @@ kill "$vp"; wait "$vp" 2>/dev/null
 # Without the helper that continues a stopped tree if heavy dies, the job is not throttled: it is only reported.
 fresh nohelper
 : >"$T/nh.cpu"
-HEAVY_NO_HELPER=1 "$BIN" -w 1 30 sh "$T/burn.sh" 3 6 "$T/nh.cpu" 2>"$T/nh.err"; check "a job whose helper cannot be forked keeps its exit status" $? 0
+HEAVY_TEST_NO_HELPER=1 "$BIN" -w 1 30 sh "$T/burn.sh" 3 6 "$T/nh.cpu" 2>"$T/nh.err"; check "a job whose helper cannot be forked keeps its exit status" $? 0
 grep -q "cannot fork the helper" "$T/nh.err"; check "the missing helper is reported" $? 0
 grep -q "this job uses [0-9.]* cores, over its width of 1" "$T/nh.err"; check "the overrun is still reported" $? 0
 grep -q "ran throttled" "$T/nh.err"; check "the job was not throttled without its helper" $? 1
 nh=$(cpu_total "$T/nh.cpu")
 if lt 10 "$nh"; then ok "it ran unthrottled ($nh CPU s in 6 s)"; else bad "it was slowed down or the machine has no room ($nh CPU s in 6 s)"; fi
-check "the test hook is not passed on to the job" "$(HEAVY_NO_HELPER=1 "$BIN" 5 sh -c 'echo ${HEAVY_NO_HELPER:-unset}')" unset
+check "the test hook is not passed on to the job" "$(HEAVY_TEST_NO_HELPER=1 "$BIN" 5 sh -c 'echo ${HEAVY_TEST_NO_HELPER:-unset}')" unset
 
 # heavy killed with -9 while it holds the tree stopped: nothing stays stopped. The workers are outside the job's group,
 # so the kernel's own "orphaned group" continue does not reach them: only the helper can.

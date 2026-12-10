@@ -112,7 +112,9 @@ use Time::HiRes ();
 
 my $sysctl_bin = $ENV{HEAVY_SYSCTL} // '/usr/sbin/sysctl';    # overridable for the tests
 delete $ENV{HEAVY_SYSCTL};                                      # and not passed on to the jobs
-my $no_helper = delete $ENV{HEAVY_NO_HELPER};                  # likewise: the throttle's helper cannot be forked
+# Test only: HEAVY_TEST_NO_HELPER=1 makes the throttle's helper unforkable, so the job is warned about instead of throttled
+# (like HEAVY_ENFORCE=warn). Not for use: it switches the width enforcement off. Not passed on to the jobs.
+my $no_helper = delete $ENV{HEAVY_TEST_NO_HELPER};
 my $usage = "usage: heavy [-w N] <seconds> <command> [args...]\n       heavy --status\n       heavy --urgent [TIME|off]\n";
 my $ncpu     = (sysctl('hw.ncpu') // 4) + 0;
 my $units    = $ENV{HEAVY_UNITS}    // default_units();
@@ -902,6 +904,9 @@ if ($pid == 0) {
 }
 close $lease_ready_r;
 setpgrp($pid, $pid);   # also from here, so a signal that arrives before the child's own call still finds the group
+# A child that is gone must not kill heavy, here or later (a helper that is gone): set after the fork, so the job does
+# not inherit it.
+$SIG{PIPE} = 'IGNORE';
 my $lease_fh = make_lease($job_id, $width, $pid);
 syswrite $lease_ready_w, 'g';
 close $lease_ready_w;
@@ -922,7 +927,6 @@ if ($enforce ne 'off') {
     $poke = sub { syswrite $wake_w, 'x' };    # wakes the loop below from a signal handler
 }
 $SIG{CHLD} = $poke if $enforce ne 'off';
-$SIG{PIPE} = 'IGNORE';    # a helper that is gone must not kill heavy (set after the job started: it must not inherit this)
 $SIG{$_} = do { my $s = $_; sub { $stopping = 1; kill $s, -$pid; kill 'CONT', -$pid; $poke->() } } for qw(INT TERM HUP);
 
 my $grace = $ENV{HEAVY_GRACE} // 5;   # seconds between TERM and KILL when stopping the group

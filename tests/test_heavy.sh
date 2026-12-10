@@ -443,7 +443,7 @@ HEAVY_HELD=1 HEAVY_LEASE=99999.1 "$BIN" 5 true 2>"$T/stale.err"; check "a stale 
 fresh sweep
 export HEAVY_GRACE=1
 rm -f "$T/sw.pid"
-"$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec q(sleep), q(30)" & echo $! >"$1"; sleep 0.3' sh "$T/sw.pid" 2>"$T/sw.err"
+"$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec q(sleep), q(30)" & echo $! >"$1"; sleep 1.2' sh "$T/sw.pid" 2>"$T/sw.err"
 check "a job that detaches a child and ends normally keeps its status" $? 0
 sleep 0.3
 if kill -0 "$(cat "$T/sw.pid")" 2>/dev/null; then bad "a detached child outlived its job"; kill -KILL "$(cat "$T/sw.pid")"; else ok "a child that left the process group is stopped when the job ends"; fi
@@ -451,6 +451,15 @@ grep -q "1 leftover process stopped" "$T/sw.err"; check "the sweep reports what 
 "$BIN" 1 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec q(sleep), q(30)" & echo $! >"$1"; sleep 5' sh "$T/sw2.pid" 2>/dev/null; check "a timeout with a detached child is 142" $? 142
 sleep 0.3
 if kill -0 "$(cat "$T/sw2.pid")" 2>/dev/null; then bad "a detached child outlived the timeout"; kill -KILL "$(cat "$T/sw2.pid")"; else ok "a timeout also stops a child that left the process group"; fi
+# macOS shows no environment for Apple's own binaries, so a process of theirs that leaves the group is found by the
+# sampler's memory of the tree (the cases above, which run longer than a sample). One that leaves the group before the
+# first sample and shows its environment is found by the HEAVY_JOB marker: a re-signed copy of sleep stands in for it.
+cp /bin/sleep "$T/msleep" && codesign -s - -f "$T/msleep" 2>/dev/null
+if [ -x "$T/msleep" ]; then
+  HEAVY_SAMPLE=30 "$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec \$ARGV[0], q(30)" "$1" & echo $! >"$2"; sleep 0.2' sh "$T/msleep" "$T/sw5.pid" 2>"$T/sw5.err"
+  sleep 0.3
+  if kill -0 "$(cat "$T/sw5.pid")" 2>/dev/null; then bad "a detached child showing its environment outlived the job"; kill -KILL "$(cat "$T/sw5.pid")"; else ok "the HEAVY_JOB marker finds a detached child before any sample saw it"; fi
+fi
 "$BIN" 30 sh -c 'sleep 30 & echo $! >"$1"; sleep 0.2' sh "$T/sw3.pid" 2>/dev/null
 sleep 0.3
 if kill -0 "$(cat "$T/sw3.pid")" 2>/dev/null; then bad "a background child outlived a normal exit"; kill -KILL "$(cat "$T/sw3.pid")"; else ok "background work of a job that ends on its own is stopped"; fi

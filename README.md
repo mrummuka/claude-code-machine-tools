@@ -68,8 +68,9 @@ overrun: `node --test --test-concurrency=0`, `pytest -n auto`, `make -j` without
 `--maxWorkers` left out. Give the runner the same number you give `-w`.
 
 A `heavy` called inside a heavy job takes no machine units, but it is charged against the width of the job it runs in: it
-takes `-w` of that job's units (never more than the job holds, and it waits, first come first served among the waiters,
-while sibling nested jobs hold the rest),
+takes `-w` of that job's units (never more than the job holds, and it waits,
+while sibling nested jobs hold the rest; a wide job is not starved by narrow ones, but equal waiters are not served in strict
+arrival order),
 and its own children draw on what it took. A wrapper that starts one `heavy -w 1` per child under an outer `-w 3` job runs
 three of them at a time.
 
@@ -82,7 +83,7 @@ the sampler's memory of the tree, and a `HEAVY_JOB` marker in the job's environm
 environment for Apple's own binaries** (`sleep`, `perl`, `zsh`), so one of those that left the group between two samples
 is missed; `mine` has the same blind spot. `HEAVY_SWEEP=off` leaves leftovers alone, for a job that starts a daemon on purpose.
 An app the job opened (`open` passes the environment on) is left alone when only the marker ties it to the job: `HEAVY_KEEP`
-is the pattern of commands to keep, by default what runs from `/Applications`, `/System`, `/Library` and the system `bin`
+is the pattern (anchor it with `^`) of command lines to keep, by default what runs from `/Applications`, `/System`, `/Library` and the system `bin`
 directories. Daemons the job started on purpose (an ssh ControlPersist master, a Gradle daemon) are stopped like any other
 leftover and start again at the next call.
 

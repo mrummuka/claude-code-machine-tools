@@ -61,8 +61,8 @@
 #   says so when it ends, since a slow or timed-out run may be that.
 # - A heavy inside a heavy job is not free. The job holds a lease (HEAVY_LEASE, in HEAVY_DIR/lease) of
 #   its width W; a nested `heavy -w K` takes K of those W (K above W is capped to W), waiting while its
-#   sibling nested jobs hold the rest (the first of the waiters holds a queue lock, so a wide job is not
-#   starved by narrow ones), and its own children draw on the K it took. Nested jobs take no
+#   sibling nested jobs hold the rest (one waiter at a time holds a queue lock, so a wide job is not
+#   starved by narrow ones; equal waiters are not served in strict arrival order), and its own children draw on the K it took. Nested jobs take no
 #   machine units, since the outer job already holds them. Without a live lease (an outer heavy of an
 #   older version, an environment copied out of a finished job) the command just runs under its limit.
 # - When the job ends, on its own, by its limit or by a signal, heavy stops what it left behind: TERM,
@@ -72,7 +72,8 @@
 #   the job inherits in its environment; macOS shows no environment for Apple's own binaries (sleep,
 #   perl, zsh), so a process of theirs that left the group between two samples is missed.
 #   HEAVY_SWEEP=off leaves the leftovers alone (a job that starts a daemon on purpose). A process that
-#   only the marker ties to the job, and whose command matches HEAVY_KEEP, is left alone: by default
+#   only the marker ties to the job, and whose command line (as `ps -E` prints it, the environment follows;
+#   anchor the pattern with ^) matches HEAVY_KEEP, is left alone: by default
 #   what runs from /Applications, /System, /Library, /usr/bin, /usr/sbin or /usr/libexec, since an app
 #   a job opened with `open` inherits the marker. The sweep also stops daemons a job started
 #   (an ssh ControlPersist master, a Gradle daemon): the next call starts them again.
@@ -114,7 +115,8 @@ my $slice     = $ENV{HEAVY_THROTTLE_PERIOD}  // 0.5;
 my $sweep_on  = $ENV{HEAVY_SWEEP}            // 'on';
 # Commands the sweep never stops when only the marker ties them to the job (mine's list): a GUI app a job opened
 # with `open` inherits the marker, and is not a leftover.
-my $keep      = $ENV{HEAVY_KEEP}             // '^(?:/Applications/|/System/|/Library/|/usr/(?:bin|sbin|libexec)/)';
+my $keep      = $ENV{HEAVY_KEEP};
+$keep = '^(?:/Applications/|/System/|/Library/|/usr/(?:bin|sbin|libexec)/)' unless defined $keep && length $keep;    # empty would match everything
 for ([HEAVY_POLL => $poll], [HEAVY_SWAP_SAMPLE => $swap_dt], [HEAVY_SAMPLE => $sample_dt],
      [HEAVY_OVERRUN_FACTOR => $o_factor], [HEAVY_OVERRUN_WINDOW => $o_window], [HEAVY_THROTTLE_PERIOD => $slice]) {
     die "heavy: $_->[0] must be a number of seconds\n" unless $_->[1] =~ /^\d+(?:\.\d+)?$/;
@@ -949,7 +951,7 @@ if ($sweep_on eq 'on') {
     }
 }
 printf STDERR "heavy: the job ran throttled for %d s of %d s: it used more cores than its width of %d. A slow or timed-out run may be this.\n",
-    $throttled_s + 0.5, Time::HiRes::time() - $t_start + 0.5, $width if $throttled_s > 0;
+    $throttled_s + 0.5, Time::HiRes::time() - $t_start + 0.5, $width if $throttled_s >= 1;
 drop_lease($job_id, $lease_fh);
 for my $h (@held) { truncate($h, 0); close $h }
 exit(76) if $overran;

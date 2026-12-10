@@ -84,6 +84,9 @@
 #   and a ticket nobody holds is removed by the next job that reads the line. Urgent flags are
 #   the files urgent/<session id>, each holding the time it ends. The command line in a unit file or a
 #   ticket is stored on one line: control characters in it (a newline in a `sh -c` script) are written \n, \t, \xNN.
+#   The state is private, since command lines can carry secrets: directories 0700, files 0600 (the umask is
+#   077 while heavy runs; the job gets the caller's back). What an older version made world-readable is
+#   tightened at the first run, if the user owns it.
 use strict;
 use warnings;
 use Fcntl qw(:flock);
@@ -132,7 +135,22 @@ my $line_dir    = "$dir/line";
 my $urgent_dir  = "$dir/urgent";
 my $lease_dir   = "$dir/lease";      # one file per running job: what a nested heavy draws its units from
 my $measure_dir = "$dir/measure";    # one file per running job: what the sampler last measured
+# The state holds command lines, which can carry secrets: it is for its owner only (directories 0700, files 0600).
+# The job gets the caller's umask back (see $orig_umask).
+my $orig_umask = umask 077;
 for my $d ("$ENV{HOME}/.cache", $dir, $line_dir, $urgent_dir, $lease_dir, $measure_dir) { mkdir $d unless -d $d }
+# What an older version created is tightened on first use, what is ours only: a HEAVY_DIR someone else owns stays as it is.
+sub tighten {
+    my ($path, $mode) = @_;
+    my @st = lstat $path or return;
+    chmod $mode, $path if $st[4] == $< && ($st[2] & 07777) != $mode && (-d _ || -f _);
+}
+for my $d ($dir, $line_dir, $urgent_dir, $lease_dir, $measure_dir) {
+    tighten($d, 0700);
+    next unless opendir(my $dh, $d);
+    tighten("$d/$_", 0600) for grep { !/^\.\.?\z/ && !-d "$d/$_" } readdir $dh;
+    closedir $dh;
+}
 my $session = $ENV{CLAUDE_CODE_SESSION_ID} // '';
 $session = '' unless $session =~ /^[\w-]{1,100}\z/;
 
@@ -543,6 +561,7 @@ if (($ENV{HEAVY_HELD} // '') =~ /^[1-9]\d*$/) {
     my $pool = lease_width($lease);
     unless ($pool) {
         print STDERR "heavy: already inside a heavy job (pid $ENV{HEAVY_HELD}); running without taking units again\n";
+        umask $orig_umask;
         alarm $limit;
         { no warnings 'exec'; exec { $cmd[0] } @cmd; }
         print STDERR "heavy: $cmd[0]: $!\n";
@@ -584,6 +603,7 @@ if (($ENV{HEAVY_HELD} // '') =~ /^[1-9]\d*$/) {
     my $cpid = fork // die "heavy: fork: $!\n";
     if ($cpid == 0) {
         $ENV{HEAVY_LEASE} = $nested_lease;
+        umask $orig_umask;
         alarm $limit;
         { no warnings 'exec'; exec { $cmd[0] } @cmd; }
         print STDERR "heavy: $cmd[0]: $!\n";
@@ -746,6 +766,7 @@ if ($pid == 0) {
     $ENV{HEAVY_HELD} = getppid();   # marks the job: a nested heavy is charged against its lease (see above)
     $ENV{HEAVY_LEASE} = $job_id;    # the units a nested heavy draws on
     $ENV{HEAVY_JOB} = $job_id;      # inherited by everything the job starts, so the sweep finds it wherever it went
+    umask $orig_umask;
     alarm $limit;
     { no warnings 'exec'; exec { $cmd[0] } @cmd; }
     print STDERR "heavy: $cmd[0]: $!\n";

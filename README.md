@@ -43,6 +43,10 @@ killed job never leaves a stale unit).
 
 A pre-push hook that runs a test suite is a heavy job too: `heavy -w 3 600 git push`.
 
+The state in `HEAVY_DIR` (default `~/.cache/heavy-slots`) holds each job's command line, which can carry a token, so it
+is private: directories 0700, files 0600, and what an older version left world-readable is tightened at the first
+run. A control character in a command (a newline in a `sh -c` script) is stored and shown escaped, as `\n`.
+
 ### The width is measured, not trusted
 
 While a job runs, `heavy` samples the CPU of its whole process tree (every `HEAVY_SAMPLE` seconds, default 3) and compares

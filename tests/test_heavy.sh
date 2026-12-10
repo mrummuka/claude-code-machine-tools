@@ -341,6 +341,27 @@ check "no status line starts inside a command" "$(printf '%s\n' "$st" | grep -c 
 check "a status line for the job holds the whole command" "$(printf '%s\n' "$st" | grep -c '^  2 units: pid .*\\tend')" 1
 wait
 
+# --- state is private: the queue's directories 0700, its files 0600 -------------------------------------
+# The command lines in unit files and tickets can carry secrets.
+modes() { find "$HEAVY_DIR" \( -type d ! -perm 700 \) -o \( -type f ! -perm 600 \) | sed "s|$HEAVY_DIR|.|" | sort | tr '\n' ' '; }
+fresh private
+( umask 022; HEAVY_SAMPLE=0.3 "$BIN" -w 2 30 sh -c 'sleep 1; ls "$HEAVY_DIR/lease" "$HEAVY_DIR/measure" >"$1.seen"; find "$HEAVY_DIR" \( -type d ! -perm 700 \) -o \( -type f ! -perm 600 \) >"$1.bad"' sh "$T/private" )
+check "while a job runs, every state directory and file is private" "$(tr '\n' ' ' <"$T/private.bad")" ""
+case $(cat "$T/private.seen") in *"lease"*[0-9]*"measure"*[0-9]*) ok "the check saw a lease and a measure file" ;; *) bad "the lease or measure file was not there to check: $(tr '\n' ' ' <"$T/private.seen")" ;; esac
+check "after a job, state is private" "$(modes)" ""
+check "the state directory itself is 0700" "$(stat -f %Lp "$HEAVY_DIR")" 700
+check "a job still gets the caller's umask" "$( (umask 022; "$BIN" 5 sh -c umask) )" 0022
+check "a nested job still gets the caller's umask" "$( (umask 027; "$BIN" -w 1 20 "$BIN" -w 1 10 sh -c umask) )" 0027
+
+fresh tighten
+mkdir -p "$HEAVY_DIR"/{line,urgent,lease,measure}
+chmod 755 "$HEAVY_DIR" "$HEAVY_DIR"/{line,urgent,lease,measure}
+for f in slot1 slot2 urgent/s9 lease/99999.1 measure/99999 line/0-0000-1; do echo "pid 1, width 1" >"$HEAVY_DIR/$f"; chmod 644 "$HEAVY_DIR/$f"; done
+(umask 022; "$BIN" 5 true)
+check "an existing state directory is tightened on the first run" "$(modes)" ""
+check "an existing urgent flag is tightened, not removed" "$(stat -f %Lp "$HEAVY_DIR/urgent/s9" 2>&1)" 600
+check "an existing unit file is tightened" "$(stat -f %Lp "$HEAVY_DIR/slot2")" 600
+
 # --- width: measured, reported and enforced ---------------------------------------------------------
 # A job declares its width with -w; heavy samples the CPU of the job's whole process tree and
 # compares. These cases use busy loops under a declared width of 1, never a real workload.

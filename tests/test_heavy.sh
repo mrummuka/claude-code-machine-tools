@@ -52,6 +52,7 @@ shared_cases() {
   "$bin" 1 sleep 5; check "$tag: the time limit fires as 142" $? 142
   "$bin" 5 sh -c 'kill -TERM $$'; check "$tag: a signal death is 128 + signal" $? 143
   "$bin" 5 /nonexistent/command 2>/dev/null; check "$tag: a missing command is 127" $? 127
+  "$bin" 5 perl -e 'kill "PIPE", $$; sleep 1'; check "$tag: the job keeps the default SIGPIPE (heavy ignores it for itself only)" $? 141
   "$bin" 5 2>/dev/null; check "$tag: no command is a usage error" $? 2
   "$bin" 0 true 2>/dev/null; check "$tag: a zero limit is a usage error" $? 2
   check "$tag: the job runs at nice 10" "$("$bin" 5 sh -c 'ps -o nice= -p $$' | tr -d ' ')" 10
@@ -100,12 +101,19 @@ stub 'exit 1' 1; case $(status_line) in *"of 1 in use (a job without -w takes 1)
 # sysctl follows the locale: with a decimal comma the load and swap figures must still be read right
 cat > "$T/sysctl_loc" <<'LOC'
 #!/bin/sh
+# `sysctl -n KEY` (one value) or `sysctl KEY...` (KEY: value per line), with the load and swap in the caller's locale
 sep=,; [ "$LC_ALL" = C ] && sep=.
-case "$2" in
-  vm.loadavg) echo "{ 4${sep}95 4${sep}90 4${sep}80 }" ;;
-  vm.swapusage) echo "total = 6144${sep}00M  used = 4842${sep}25M  free = 1301${sep}75M  (encrypted)" ;;
-  *) exec /usr/sbin/sysctl "$@" ;;
-esac
+n=; [ "$1" = -n ] && { n=1; shift; }
+rc=0
+for k in "$@"; do
+  case "$k" in
+    vm.loadavg) v="{ 4${sep}95 4${sep}90 4${sep}80 }" ;;
+    vm.swapusage) v="total = 6144${sep}00M  used = 4842${sep}25M  free = 1301${sep}75M  (encrypted)" ;;
+    *) v=$(/usr/sbin/sysctl -n "$k" 2>/dev/null) || { rc=1; continue; } ;;
+  esac
+  if [ -n "$n" ]; then echo "$v"; else echo "$k: $v"; fi
+done
+exit $rc
 LOC
 chmod +x "$T/sysctl_loc"
 fresh locale
@@ -114,6 +122,49 @@ case $st in *"load 4.95 4.90 4.80 on"*) ok "the load is read in the C locale" ;;
 case $st in *"swap 4.73 GB used"*) ok "the swap figure is read in the C locale" ;; *) bad "locale swap: $(echo "$st" | sed -n 3p)" ;; esac
 HEAVY_SYSCTL="$T/sysctl_loc" HEAVY_MAX_LOAD=4.6 HEAVY_MAX_WAIT=1 "$BIN" 5 true 2>/dev/null; check "a load of 4.95 holds a job back under a decimal-comma locale" $? 75
 (unset HEAVY_SYSCTL; HEAVY_SYSCTL="$T/sysctl_loc" "$BIN" 5 sh -c 'echo "${HEAVY_SYSCTL:-unset}"' > "$T/leak" 2>/dev/null); check "HEAVY_SYSCTL is not passed on to the job" "$(cat "$T/leak")" unset
+
+# One sysctl call reads everything a gate poll needs, not one per key.
+cat > "$T/sysctl_count" <<'CNT'
+#!/bin/sh
+echo "$*" >>"$SYSCTL_LOG"
+exec /usr/sbin/sysctl "$@"
+CNT
+chmod +x "$T/sysctl_count"
+fresh batch
+export SYSCTL_LOG="$T/sysctl.log"; : >"$SYSCTL_LOG"
+HEAVY_SYSCTL="$T/sysctl_count" "$BIN" 5 true; check "a job starts with the counting sysctl stub" $? 0
+check "a job start makes 3 sysctl calls: the cpu count, one batch, one swap re-read" "$(wc -l <"$SYSCTL_LOG" | tr -d ' ')" 3
+check "load, pressure, swap and memory size come in one call" "$(awk '/vm.loadavg/ && /kern.memorystatus_vm_pressure_level/ && /vm.swapusage/ && /hw.memsize/' "$SYSCTL_LOG" | wc -l | tr -d ' ')" 1
+: >"$SYSCTL_LOG"
+HEAVY_SYSCTL="$T/sysctl_count" "$BIN" --status >/dev/null 2>&1
+check "--status makes 2 sysctl calls: the cpu count and one batch" "$(wc -l <"$SYSCTL_LOG" | tr -d ' ')" 2
+
+# A probe that fails is reported, once per run on stderr, and its gate is off; with no probe at all the machine is "busy".
+cat > "$T/sysctl_drop" <<'DROP'
+#!/bin/sh
+# the real sysctl, except that the keys in $SYSCTL_DROP do not exist
+keys=; for k in "$@"; do case "$k" in -n) ;; *) case " $SYSCTL_DROP " in *" $k "*) ;; *) keys="$keys $k" ;; esac ;; esac; done
+[ -n "$keys" ] || exit 1
+if [ "$1" = -n ]; then exec /usr/sbin/sysctl -n $keys; else exec /usr/sbin/sysctl $keys; fi
+DROP
+chmod +x "$T/sysctl_drop"
+PRESSURE=kern.memorystatus_vm_pressure_level
+fresh probefail
+HEAVY_SYSCTL="$T/sysctl_drop" SYSCTL_DROP=$PRESSURE "$BIN" 5 true 2>"$T/pf.err"; check "a failed pressure probe: the job still runs" $? 0
+check "a failed pressure probe is reported" "$(cat "$T/pf.err")" "heavy: the pressure probe failed; the pressure gate is off for this run"
+HEAVY_SYSCTL="$T/sysctl_drop" SYSCTL_DROP=$PRESSURE HEAVY_MAX_MEM=0 HEAVY_MAX_WAIT=1 "$BIN" 5 true 2>"$T/pf.err"; check "a gate that waits for a second polls many times" $? 75
+check "a failed probe is reported once per run, not once per poll" "$(grep -c 'pressure probe failed' "$T/pf.err")" 1
+HEAVY_SYSCTL="$T/sysctl_drop" SYSCTL_DROP=hw.memsize "$BIN" 5 true 2>"$T/pf.err"; check "a failed memory probe: the job still runs" $? 0
+check "a failed memory probe is reported" "$(cat "$T/pf.err")" "heavy: the memory probe failed; the memory gate is off for this run"
+HEAVY_SYSCTL="$T/sysctl_drop" SYSCTL_DROP=vm.swapusage "$BIN" 5 true 2>"$T/pf.err"; check "a failed swap probe: the job still runs" $? 0
+check "a failed swap probe is reported" "$(cat "$T/pf.err")" "heavy: the swap probe failed; the swap gate is off for this run"
+HEAVY_SYSCTL="$T/sysctl_drop" SYSCTL_DROP=vm.loadavg HEAVY_MAX_LOAD=0 "$BIN" 5 true 2>"$T/pf.err"; check "with the load probe failed, the load gate is off" $? 0
+check "a failed load probe is reported" "$(cat "$T/pf.err")" "heavy: the load probe failed; the load gate is off for this run"
+HEAVY_SYSCTL="$T/sysctl_drop" SYSCTL_DROP="vm.loadavg $PRESSURE hw.memsize" HEAVY_MAX_WAIT=1 "$BIN" 5 true 2>"$T/pf.err"; check "with no load, pressure and memory probe, the job waits and gives up (75)" $? 75
+case $(cat "$T/pf.err") in *"no machine probe works"*) ok "and says why" ;; *) bad "the give-up note did not say the probes failed: $(head -3 "$T/pf.err")" ;; esac
+st=$(HEAVY_SYSCTL="$T/sysctl_drop" SYSCTL_DROP=$PRESSURE "$BIN" --status 2>/dev/null)
+check "--status names a failed probe in its first line" "$(printf '%s\n' "$st" | head -1)" "heavy: probes failing: pressure; their gates are off"
+check "--status with every probe working has no such line" "$("$BIN" --status 2>/dev/null | grep -c 'probes failing')" 0
 
 fresh six
 for n in 1 2 3 4 5 6; do job "$BIN" "N$n" 2 -w 1 & done
@@ -287,6 +338,8 @@ sleep 2   # let the orphaned 'sleep 2' finish
 fresh group
 export HEAVY_GRACE=1
 # gone PIDFILE: true once the process named in PIDFILE has ended (waits up to 4 s)
+# running PID: true while the process is alive (a zombie is not: kill -0 succeeds on one)
+running() { case $(ps -o stat= -p "$1" 2>/dev/null) in ""|Z*) return 1 ;; *) return 0 ;; esac; }
 gone() { local i; for i in $(seq 40); do kill -0 "$(cat "$1")" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
 "$BIN" 1 sh -c 'sleep 30 & echo $! >"$1"; wait' sh "$T/pid.child"
 check "a timeout with a child still running is 142" $? 142
@@ -324,6 +377,43 @@ case $st in *"heavy units: 2 of 6 in use"*) ok "status counts the units in use" 
 case $st in *"  2 units: pid "*) ok "status groups a job's units into one line" ;; *) bad "status grouping: $st" ;; esac
 case $st in *"next in line: pid "*", 6 units, waiting since "*) ok "status names the queue head" ;; *) bad "status queue: $st" ;; esac
 wait
+
+# --- control characters in a command are stored and shown escaped ------------------------------------
+fresh escape
+nlcmd=$'one\ntwo\x1b[31m\tend'
+"$BIN" -w 2 60 sh -c 'sleep 3' "$nlcmd" &
+sleep 0.4
+"$BIN" -w 6 60 sh -c 'true' $'queued\nline' 2>/dev/null &   # waits in the queue behind it
+sleep 0.6
+st=$("$BIN" --status)
+check "a command with a newline is one line in the unit file" "$(cat "$HEAVY_DIR/slot1" | wc -l | tr -d ' ')" 1
+check "a command with a newline is one line in the ticket" "$(cat "$HEAVY_DIR"/line/[01]-* | wc -l | tr -d ' ')" 1
+case $st in *'one\ntwo\x1b[31m\tend'*) ok "status shows control characters escaped" ;; *) bad "status escape: $(printf %s "$st" | sed -n 4,8p)" ;; esac
+case $st in *'queued\nline'*) ok "status shows the queued command escaped" ;; *) bad "status ticket escape: $(printf %s "$st" | sed -n 4,9p)" ;; esac
+check "no status line starts inside a command" "$(printf '%s\n' "$st" | grep -c -e '^two' -e '^line' -e $'\x1b')" 0
+check "a status line for the job holds the whole command" "$(printf '%s\n' "$st" | grep -c '^  2 units: pid .*\\tend')" 1
+wait
+
+# --- state is private: the queue's directories 0700, its files 0600 -------------------------------------
+# The command lines in unit files and tickets can carry secrets.
+modes() { find "$HEAVY_DIR" \( -type d ! -perm 700 \) -o \( -type f ! -perm 600 \) | sed "s|$HEAVY_DIR|.|" | sort | tr '\n' ' '; }
+fresh private
+( umask 022; HEAVY_SAMPLE=0.3 "$BIN" -w 2 30 sh -c 'sleep 1; ls "$HEAVY_DIR/lease" "$HEAVY_DIR/measure" >"$1.seen"; find "$HEAVY_DIR" \( -type d ! -perm 700 \) -o \( -type f ! -perm 600 \) >"$1.bad"' sh "$T/private" )
+check "while a job runs, every state directory and file is private" "$(tr '\n' ' ' <"$T/private.bad")" ""
+case $(cat "$T/private.seen") in *"lease"*[0-9]*"measure"*[0-9]*) ok "the check saw a lease and a measure file" ;; *) bad "the lease or measure file was not there to check: $(tr '\n' ' ' <"$T/private.seen")" ;; esac
+check "after a job, state is private" "$(modes)" ""
+check "the state directory itself is 0700" "$(stat -f %Lp "$HEAVY_DIR")" 700
+check "a job still gets the caller's umask" "$( (umask 022; "$BIN" 5 sh -c umask) )" 0022
+check "a nested job still gets the caller's umask" "$( (umask 027; "$BIN" -w 1 20 "$BIN" -w 1 10 sh -c umask) )" 0027
+
+fresh tighten
+mkdir -p "$HEAVY_DIR"/{line,urgent,lease,measure}
+chmod 755 "$HEAVY_DIR" "$HEAVY_DIR"/{line,urgent,lease,measure}
+for f in slot1 slot2 urgent/s9 lease/99999.1 measure/99999 line/0-0000-1; do echo "pid 1, width 1" >"$HEAVY_DIR/$f"; chmod 644 "$HEAVY_DIR/$f"; done
+(umask 022; "$BIN" 5 true)
+check "an existing state directory is tightened on the first run" "$(modes)" ""
+check "an existing urgent flag is tightened, not removed" "$(stat -f %Lp "$HEAVY_DIR/urgent/s9" 2>&1)" 600
+check "an existing unit file is tightened" "$(stat -f %Lp "$HEAVY_DIR/slot2")" 600
 
 # --- width: measured, reported and enforced ---------------------------------------------------------
 # A job declares its width with -w; heavy samples the CPU of the job's whole process tree and
@@ -411,6 +501,60 @@ to=$(cpu_total "$T/to.cpu")
 if lt "$to" "$(perl -e 'printf "%.1f", $ARGV[0] * 0.7' "$free")"; then ok "throttling reaches workers outside the process group (free $free CPU s, throttled $to CPU s)"
 else bad "workers outside the group were not throttled (free $free CPU s, throttled $to CPU s)"; fi
 
+# ... and the CPU of such workers counts: three busy /usr/bin processes in sessions of their own under -w 1
+cat > "$T/burn2.sh" <<'BURN2'
+for i in 1 2 3; do /usr/bin/perl -e 'use POSIX; POSIX::setsid(); my $e = time + 6; 1 while time < $e' & done
+wait
+BURN2
+fresh burnsys
+"$BIN" -w 1 30 sh "$T/burn2.sh" 2>"$T/bs.err"; check "a job whose workers run from /usr/bin outside its group: exit status" $? 0
+grep -q "over its width of 1" "$T/bs.err"; check "the CPU of workers run from /usr/bin outside the group is counted" $? 0
+
+# Members outside the job's group that HEAVY_KEEP names (a shared daemon) are not the job's: their CPU is not counted
+# against its width, so they are not throttled, and the job is not reported for them.
+fresh throttlekept
+: >"$T/burnkept.cpu"
+BURN_SETSID=1 HEAVY_KEEP='burnkept\.cpu' "$BIN" -w 1 30 sh "$T/burn.sh" 3 6 "$T/burnkept.cpu" 2>"$T/tk.err"; check "a job whose outside workers are kept: exit status" $? 0
+check "its kept outside workers are not counted against its width: no report" "$(cat "$T/tk.err")" ""
+tk=$(cpu_total "$T/burnkept.cpu")
+if lt 10 "$tk"; then ok "its kept outside workers run unthrottled ($tk CPU s in 6 s)"; else bad "kept workers were slowed down or the machine has no room ($tk CPU s in 6 s)"; fi
+
+# The throttle signals only the processes the sampler saw: a pid given to another process since is left alone. A pid
+# cannot be reused on demand, so this runs the function that picks the members to signal (live_outside, taken out of
+# the script) on a live process with a right and a wrong start time, and on a pid nobody has.
+cat > "$T/live_outside.pl" <<'LIVE'
+my ($src, $victim) = @ARGV;
+open my $f, '<', $src or die; local $/; my $text = <$f>; close $f;
+my ($sub) = $text =~ /^(sub live_outside \{.*?^\})/ms or die "no live_outside in $src\n";
+my (%outside, %known);
+eval "$sub; 1" or die $@;
+my $ls = `LC_ALL=C /bin/ps -o lstart= -p $victim`; $ls =~ s/^\s+//; chomp $ls;    # padded as the sampler keeps it
+%outside = ($victim => 1); %known = ($victim => $ls);
+my @r = (join ',', live_outside());
+$known{$victim} = 'Mon Jan  1 00:00:00 1990';
+push @r, join ',', live_outside();
+%outside = (2147483 => 1); %known = (2147483 => $ls);
+push @r, join ',', live_outside();
+my ($signal) = $text =~ /^(sub signal_tree \{.*?^\})/ms;    # and signal_tree sends everything but CONT only to those
+my $calls = () = $signal =~ /live_outside/g;
+push @r, $signal =~ /eq 'CONT'.*live_outside\(\)/s && $calls == 1 ? 'used' : 'unused';
+print join('|', @r), "\n";
+LIVE
+sleep 30 & vp=$!
+check "the throttle signals a process with the start time the sampler saw, not one with another, nor an absent one" "$(perl "$T/live_outside.pl" "$BIN" "$vp" 2>&1)" "$vp|||used"
+kill "$vp"; wait "$vp" 2>/dev/null
+
+# Without the helper that continues a stopped tree if heavy dies, the job is not throttled: it is only reported.
+fresh nohelper
+: >"$T/nh.cpu"
+HEAVY_TEST_NO_HELPER=1 "$BIN" -w 1 30 sh "$T/burn.sh" 3 6 "$T/nh.cpu" 2>"$T/nh.err"; check "a job whose helper cannot be forked keeps its exit status" $? 0
+grep -q "cannot fork the helper" "$T/nh.err"; check "the missing helper is reported" $? 0
+grep -q "this job uses [0-9.]* cores, over its width of 1" "$T/nh.err"; check "the overrun is still reported" $? 0
+grep -q "ran throttled" "$T/nh.err"; check "the job was not throttled without its helper" $? 1
+nh=$(cpu_total "$T/nh.cpu")
+if lt 10 "$nh"; then ok "it ran unthrottled ($nh CPU s in 6 s)"; else bad "it was slowed down or the machine has no room ($nh CPU s in 6 s)"; fi
+check "the test hook is not passed on to the job" "$(HEAVY_TEST_NO_HELPER=1 "$BIN" 5 sh -c 'echo ${HEAVY_TEST_NO_HELPER:-unset}')" unset
+
 # heavy killed with -9 while it holds the tree stopped: nothing stays stopped. The workers are outside the job's group,
 # so the kernel's own "orphaned group" continue does not reach them: only the helper can.
 fresh deadman
@@ -474,8 +618,38 @@ check "no lease files are left after the job" "$(ls -A "$HEAVY_DIR/lease" | wc -
 mkdir -p "$HEAVY_DIR/lease"; echo "pid 1, width 2" >"$HEAVY_DIR/lease/99999.1"; : >"$HEAVY_DIR/lease/99999.1.s1"
 "$BIN" 5 true; check "a heavy call after the stale lease" $? 0
 check "a stale lease is cleared" "$(ls -A "$HEAVY_DIR/lease" | wc -l | tr -d ' ')" 0
-# an environment copied out of a finished job does not buy a free pass past a live lease check
-HEAVY_HELD=1 HEAVY_LEASE=99999.1 "$BIN" 5 true 2>"$T/stale.err"; check "a stale HEAVY_LEASE falls back to running the command" $? 0
+# an environment copied out of a finished job does not buy a free pass: the call queues like any other job
+HEAVY_HELD=1 HEAVY_LEASE=99999.1 "$BIN" 5 true 2>"$T/stale.err"; check "a stale HEAVY_LEASE queues like any job, and runs when the machine has room" $? 0
+grep -q "queueing like any other job" "$T/stale.err"; check "a stale HEAVY_LEASE is reported" $? 0
+
+# --- a nested call is believed only inside the job whose live lease it names ----------------------------
+# With the machine full, a forged mark that skipped the queue would run at once; queued, it waits and gives up (75).
+fresh forged
+HEAVY_UNITS=1 "$BIN" -w 1 60 sleep 30 & hp=$!
+sleep 0.5
+lease=$(ls "$HEAVY_DIR/lease" | grep -E '^[0-9]+\.[0-9]+$')
+HEAVY_UNITS=1 HEAVY_MAX_WAIT=1 HEAVY_HELD=1 "$BIN" -w 1 10 true 2>"$T/forged.err"; check "HEAVY_HELD alone (no lease) queues like any job" $? 75
+grep -q "HEAVY_LEASE names no live lease; queueing like any other job" "$T/forged.err"; check "the forged mark is reported with its reason" $? 0
+HEAVY_UNITS=1 HEAVY_MAX_WAIT=1 HEAVY_HELD=$hp HEAVY_LEASE=$lease "$BIN" -w 1 10 true 2>"$T/forged.err"; check "another job's live lease, from outside that job, queues like any job" $? 75
+grep -q "not in the job its lease names; queueing like any other job" "$T/forged.err"; check "the borrowed lease is reported with its reason" $? 0
+kill "$hp"; wait "$hp" 2>/dev/null
+# the legacy rule needs an ancestor that IS a heavy, not a shell whose command line mentions one
+fresh forgedlegacy
+HEAVY_UNITS=1 "$BIN" -w 1 60 sleep 30 & hp=$!
+sleep 0.5
+HEAVY_UNITS=1 HEAVY_MAX_WAIT=1 sh -c 'HEAVY_HELD=$$ "$1" -w 1 10 true; exit $?  # heavy -w 1 true' sh "$BIN" 2>"$T/fl.err"; check "a shell naming heavy in its command line, with HEAVY_HELD set to itself, queues (75)" $? 75
+grep -q "queueing like any other job" "$T/fl.err"; check "and is reported" $? 0
+kill "$hp"; wait "$hp" 2>/dev/null
+# a genuine nested call is accepted wherever it stands in the job: in its process group, or below its wrapper
+fresh genuine
+HEAVY_UNITS=1 HEAVY_MAX_WAIT=1 "$BIN" -w 1 20 perl -MPOSIX -e 'if (!fork) { POSIX::setsid(); exec @ARGV } wait; exit $? >> 8' "$BIN" -w 1 10 true 2>/dev/null
+check "a nested call from a session of its own, below the job's process, is accepted" $? 0
+HEAVY_UNITS=1 HEAVY_MAX_WAIT=1 "$BIN" -w 1 20 sh -c '( ( sleep 0.3; "$1" -w 1 10 true; echo $? >"$2" ) & ); sleep 1.5' sh "$BIN" "$T/orphan.rc" 2>/dev/null
+check "a nested call whose parents are gone, still in the job's process group, is accepted" "$(cat "$T/orphan.rc")" 0
+# an outer heavy older than the leases runs a nested call in HEAVY_HELD's terms alone: accepted without units, for one release
+HEAVY_UNITS=1 HEAVY_MAX_WAIT=1 "$BIN" -w 1 20 sh -c 'env -u HEAVY_LEASE "$1" -w 1 10 true' sh "$BIN" 2>"$T/legacy.err"
+check "a nested call under an outer heavy with no lease (an older heavy) runs" $? 0
+grep -q "older heavy" "$T/legacy.err"; check "and says it took the legacy path" $? 0
 
 # --- leftovers: what leaves the job's process group is stopped when the job ends ------------------------
 fresh sweep
@@ -504,6 +678,72 @@ if [ -x "$T/msleep" ]; then
   check "nothing is reported for a process that was kept" "$(cat "$T/sw6.err")" ""
 fi
 HEAVY_KEEP='(' "$BIN" 5 true 2>/dev/null; check "an invalid HEAVY_KEEP is refused" $? 255
+# HEAVY_KEEP covers every member outside the job's process group, not only those the marker alone finds: here a process
+# the sampler remembered (an Apple binary shows no environment, so it has no marker to find).
+rm -f "$T/sw7.pid"
+HEAVY_KEEP='^sleep 31' "$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec q(sleep), q(31)" & echo $! >"$1"; sleep 1.2' sh "$T/sw7.pid" 2>"$T/sw7.err"
+sleep 0.3
+if kill -0 "$(cat "$T/sw7.pid")" 2>/dev/null; then ok "a remembered process matching HEAVY_KEEP survives the sweep"; kill -KILL "$(cat "$T/sw7.pid")"; else bad "HEAVY_KEEP did not protect a remembered process"; fi
+check "nothing is reported for it" "$(cat "$T/sw7.err")" ""
+# The system-path defaults (/usr/bin, /Applications ...) protect an app the job opened, found by the marker alone: not a worker
+# that left the process group, which is the job's own (a system python or chrome driving a test run).
+rm -f "$T/sw10.pid"
+"$BIN" 30 sh -c '/usr/bin/perl -e "use POSIX; POSIX::setsid(); sleep 31" & echo $! >"$1"; sleep 1.2' sh "$T/sw10.pid" 2>"$T/sw10.err"
+sleep 0.3
+if running "$(cat "$T/sw10.pid")"; then bad "a detached /usr/bin worker outlived its job"; kill -KILL "$(cat "$T/sw10.pid")"; else ok "a detached worker run from /usr/bin is swept, system path or not"; fi
+grep -q "1 leftover process stopped" "$T/sw10.err"; check "and reported" $? 0
+# HEAVY_KEEP matches the command line, not the environment (which holds HEAVY_KEEP itself)
+if [ -x "$T/msleep" ]; then
+  for sample in 30 0.4; do   # found by the marker alone, then as a process the sampler remembered
+    rm -f "$T/sw11.pid"
+    HEAVY_KEEP="gradlething" HEAVY_SAMPLE=$sample "$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec \$ARGV[0], q(30)" "$1" & echo $! >"$2"; sleep 1.2' sh "$T/msleep" "$T/sw11.pid" 2>/dev/null
+    sleep 0.3
+    if running "$(cat "$T/sw11.pid")"; then bad "an unanchored HEAVY_KEEP kept a process that its command line does not match (sample $sample)"; kill -KILL "$(cat "$T/sw11.pid")"; else ok "an unanchored HEAVY_KEEP does not match the job's environment (sample $sample)"; fi
+  done
+fi
+# what runs below a kept process is the daemon's too (a Gradle daemon's workers)
+cat > "$T/parentkid.pl" <<'PARENTKID'
+use POSIX; POSIX::setsid();
+my $k = fork; exec 'sleep', '32' unless $k;
+open my $f, '>', $ARGV[1]; print $f $k; close $f;
+sleep 31;
+PARENTKID
+rm -f "$T/sw8.pid" "$T/sw8.kid"
+HEAVY_KEEP='keptparent' "$BIN" 30 sh -c 'perl "$1" keptparent "$2" & echo $! >"$3"; sleep 1.2' sh "$T/parentkid.pl" "$T/sw8.kid" "$T/sw8.pid" 2>"$T/sw8.err"
+sleep 0.3
+if running "$(cat "$T/sw8.kid")"; then ok "what runs below a kept process survives the sweep too"; else bad "a kept process's child was swept"; fi
+kill -KILL "$(cat "$T/sw8.pid")" "$(cat "$T/sw8.kid")" 2>/dev/null
+# ... also one that starts after the last sample, below a process the sweep does stop
+cat > "$T/latekid.pl" <<'LATEKID'
+use POSIX; POSIX::setsid();
+select undef, undef, undef, 1.2;
+my $k = fork; exec { $^X } 'krunkit', '-e', 'sleep 31' unless $k;
+open my $f, '>', $ARGV[0]; print $f $k; close $f;
+sleep 31;
+LATEKID
+rm -f "$T/sw9.kid"
+HEAVY_SAMPLE=1 "$BIN" 30 sh -c 'perl "$1" "$2" & sleep 1.8' sh "$T/latekid.pl" "$T/sw9.kid" 2>"$T/sw9.err"
+sleep 0.3
+if kill -0 "$(cat "$T/sw9.kid")" 2>/dev/null; then ok "a shared daemon that started after the last sample, below a swept process, survives"; else bad "the sweep stopped a daemon below a process it swept"; fi
+kill -KILL "$(cat "$T/sw9.kid")" 2>/dev/null
+# the defaults: daemons that other jobs share (a Gradle daemon, an ssh multiplexing master, a container VM host)
+cat > "$T/daemonize.pl" <<'DAEMONIZE'
+use POSIX; POSIX::setsid();
+my ($argv0, @extra) = @ARGV;
+exec { $^X } $argv0, '-e', 'sleep 31', @extra;
+DAEMONIZE
+i=0
+for d in "perl|org.gradle.launcher.daemon.bootstrap.GradleDaemon" "ssh: /tmp/cm-x [mux]|" "krunkit|" "vfkit|" "limactl|" "qemu-system-aarch64|"; do
+  i=$((i + 1)); name=${d%%|*}; extra=${d#*|}
+  rm -f "$T/dm$i.pid"
+  "$BIN" 30 sh -c 'perl "$1" "$2" $3 & echo $! >"$4"; sleep 1.2' sh "$T/daemonize.pl" "$name" "$extra" "$T/dm$i.pid" 2>"$T/dm$i.err"
+  sleep 0.3
+  if kill -0 "$(cat "$T/dm$i.pid")" 2>/dev/null; then ok "a shared daemon ($name $extra) survives the sweep by default"; kill -KILL "$(cat "$T/dm$i.pid")"; else bad "the sweep stopped a shared daemon: $name $extra"; fi
+done
+rm -f "$T/dm0.pid"
+"$BIN" 30 sh -c 'perl "$1" "$2" & echo $! >"$3"; sleep 1.2' sh "$T/daemonize.pl" "notakeeper" "$T/dm0.pid" 2>/dev/null
+sleep 0.3
+if kill -0 "$(cat "$T/dm0.pid")" 2>/dev/null; then bad "a detached process that is no daemon outlived its job"; kill -KILL "$(cat "$T/dm0.pid")"; else ok "a detached process that is no known daemon is still swept"; fi
 "$BIN" 30 sh -c 'sleep 30 & echo $! >"$1"; sleep 0.2' sh "$T/sw3.pid" 2>/dev/null
 sleep 0.3
 if kill -0 "$(cat "$T/sw3.pid")" 2>/dev/null; then bad "a background child outlived a normal exit"; kill -KILL "$(cat "$T/sw3.pid")"; else ok "background work of a job that ends on its own is stopped"; fi

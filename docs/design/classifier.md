@@ -97,7 +97,8 @@ Steps, applied repeatedly until the head is stable:
    are recognised in every spelling `heavy` accepts: `-w N`, `-wN`, `--width N`, `--width=N`.
    Assignments in front of `heavy` (step 1) are checked, not just dropped: `HEAVY_DIR`,
    `HEAVY_UNITS`, `HEAVY_MAX_LOAD`, `HEAVY_MAX_MEM`, `HEAVY_HELD`, `HEAVY_LEASE`, and
-   `HEAVY_ENFORCE` set to `off` or `warn` make the segment **not wrapped** (they leave the shared
+   `HEAVY_ENFORCE` set to `off` or `warn`, and the test-only `HEAVY_TEST_NO_HELPER` (it turns the
+   throttle into `warn`), make the segment **not wrapped** (they leave the shared
    queue, its gates, or its measurement; an agent's tool call is never inside a heavy job, so a
    nested-call mark there is always forged);
    `HEAVY_SWEEP`, `HEAVY_KEEP`, `HEAVY_GRACE`, `HEAVY_MAX_WAIT` keep it wrapped. Either way the

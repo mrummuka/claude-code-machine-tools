@@ -80,6 +80,7 @@ sub shell {
         $r = string($code->{s});
     } elsif ($i <= $#a) {
         return res(unk('x:local-script', $norm, $st, 'the script name is not known before it runs')) if $a[$i]{dyn};
+        return simple([ @a[$i .. $#a] ], $st) if $a[$i]{s} =~ m{(?:^|/)(?:mvnw|gradlew)\z};    # sh ./mvnw test: the wrapper is the tool
         $r = local_script($a[$i]{s}, $st, $norm);
     } elsif (defined $st->{heredoc}) {
         $r = string($st->{heredoc});
@@ -228,6 +229,24 @@ $STRUCT{git} = sub {
     return res(final($f, $norm));
 };
 
+# docker exec [options] CONTAINER COMMAND... (also podman, and `compose exec [options] SERVICE COMMAND...`): what it costs is
+# what the command costs.
+$STRUCT{docker} = $STRUCT{podman} = sub {
+    my ($w, $st, $nh, $norm, $args) = @_;
+    my @a = @$args;
+    shift @a if @a && $a[0] eq 'compose' && @a > 1 && $a[1] eq 'exec';
+    return undef unless @a && $a[0] eq 'exec';
+    shift @a;
+    while (@a && $a[0] =~ /^-/) {
+        my $o = shift @a;
+        last if $o eq '--';
+        shift @a if $o =~ /^(?:-e|--env|-u|--user|-w|--workdir|--env-file|--detach-keys|-T|--index)\z/ && @a;
+    }
+    shift @a;    # the container or service
+    return undef unless @a;
+    return simple([ map { dummy($_) } @a ], { %$st, over => [ @{$st->{over}} ] });
+};
+
 $STRUCT{python} = sub {
     my ($w, $st, $nh, $norm, $args) = @_;
     my ($i) = grep { $args->[$_] eq '-c' } 0 .. $#$args;
@@ -238,16 +257,22 @@ $STRUCT{python} = sub {
     return seq(@r);
 };
 
-# npm run NAME: the scripts of the package.json in the directory, and, for npm, pre and post scripts.
+# npm run NAME: the scripts of the nearest package.json, and, for npm, pre and post scripts. Where pnpm, yarn or bun were
+# asked for `NAME` and there is no such script, NAME is a program they run from node_modules/.bin.
 $STRUCT{npm} = sub {
     my ($w, $st, $nh, $norm, $args) = @_;
     return undef unless @$args >= 2 && $args->[0] eq 'run';
-    my $name = $args->[1];
+    my ($name, @rest) = @$args[1 .. $#$args];
     if ($st->{ws}) { return res(final(mk('heavy', { w => 3, t => 900, note => 'workspaces are not enumerated' }, 'x:npm-workspaces', $norm, $st), $norm)) }
-    my $cwd = defined $st->{pm_cwd} ? Heavy::Resolve::abspath($C->{cwd} // '/', $st->{pm_cwd}) : $C->{cwd};
-    return res(final(unk('x:npm-script', $norm, $st, 'the directory is not known'), $norm)) unless defined $cwd && (defined $C->{cwd} || $st->{pm_cwd} =~ m{^/});
+    my $start = defined $st->{pm_cwd} ? Heavy::Resolve::abspath($C->{cwd} // '/', $st->{pm_cwd}) : $C->{cwd};
+    return res(final(unk('x:npm-script', $norm, $st, 'the directory is not known'), $norm)) unless defined $start && (defined $C->{cwd} || $st->{pm_cwd} =~ m{^/});
+    my $cwd = Heavy::Resolve::pkg_dir($start);
     if (Heavy::Resolve::pkg_too_big($cwd)) { return res(final(mk('heavy', { w => 3, t => 900, note => 'package.json is too large (over 64 KiB) to read' }, 'x:npm-script', $norm, $st), $norm)) }
     my $r = script_result($name, $cwd, $st->{pm} // 'npm');
+    if (!$r && $st->{implicit}) {
+        my %again = (%$st, implicit => 0, pm => undef, ws => 0, pm_cwd => undef, over => [ @{$st->{over}} ]);
+        return simple([ map { dummy($_) } $name, @rest ], \%again);
+    }
     return res(final(unk('x:npm-script', $norm, $st, 'no such script, or no package.json'), $norm)) unless $r;
     return res(final(collapse($r, 'x:npm-script', $norm, $st), $norm));
 };

@@ -161,9 +161,15 @@ heavy	3	-	vitest --run
 heavy	2	-	vitest run --maxWorkers=2
 heavy	2	-	vitest run --max-workers 2
 heavy	3	-	vitest run --coverage
-service	-	-	vitest
+heavy	3	-	vitest
+heavy	3	-	vitest --coverage
+heavy	2	-	vitest --maxWorkers=2
 service	-	-	vitest watch
 service	-	-	vitest --watch
+service	-	-	vitest -w
+service	-	-	vitest dev
+service	-	-	vitest --ui
+quick	1	-	vitest tests/a.test.ts
 quick	1	-	vitest run tests/a.test.ts
 quick	1	-	vitest run src/foo.spec.js
 heavy	3	-	vitest run src/foo.test.ts src/bar.test.ts
@@ -470,7 +476,7 @@ heavy	3	-	test -f x && mvn test
 heavy	3	-	if mvn test; then echo ok; fi
 heavy	2	-	if [ -f x ]; then pytest -n 2; fi
 heavy	3	-	for f in a b; do mvn test; done
-service	-	-	while true; do vitest; done
+service	-	-	while true; do vitest --watch; done
 heavy	3	-	case $x in a) mvn test;; esac
 heavy	3	-	(mvn test)
 heavy	3	-	{ mvn test; }
@@ -604,6 +610,103 @@ wrapped	-	-	!perl:"$ENV{HOME}/.local/bin/heavy 600 mvn test"
 wrapped	-	-	command heavy 600 mvn test
 wrapped	-	-	env FOO=1 heavy 600 mvn test
 unknown	-	-	~/other/heavy 600 mvn test
+# ---- the shapes that were unknown: package managers running a binary, packages found upward, versions, env wrappers
+heavy	3	-	pnpm vitest run
+heavy	3	-	yarn jest
+heavy	1	-	yarn tsc
+heavy	1	-	yarn eslint .
+heavy	3	-	yarn playwright test
+heavy	3	-	bun vitest run
+heavy	1	-	pnpm tsc --noEmit
+unknown	-	-	pnpm nosuchtool
+heavy	1	npm-vitest	yarn lint
+heavy	3	pkg-up	cd src && npm test
+heavy	3	pkg-up	cd src/deep && npm test
+heavy	1	pkg-up	cd src && yarn lint
+heavy	3	pkg-up	cd src && pnpm vitest run
+unknown	-	pkg-up-nogit	cd src && npm test
+heavy	3	pkg-up-nogit	npm test
+heavy	3	-	npx vitest@latest run
+heavy	3	-	npx -y vitest@2.1.0 run
+heavy	3	-	npx playwright@1.48.0 test
+heavy	3	-	bunx vitest@latest run
+heavy	3	-	pnpm dlx vitest@latest run
+heavy	3	-	npx cross-env NODE_ENV=test jest
+heavy	3	-	cross-env NODE_ENV=test jest
+heavy	3	-	dotenv -- vitest run
+heavy	3	-	dotenv -e .env.test -- vitest run
+heavy	3	-	env-cmd -f .env jest
+heavy	3	-	npx turbo test
+heavy	3	-	turbo run build
+heavy	3	-	npx nx test app
+heavy	3	-	nx run-many -t test
+heavy	3	-	yarn workspace web test
+heavy	3	-	yarn workspaces foreach run test
+heavy	3	-	lerna run test
+light	-	-	turbo --version
+heavy	4	-	node --test-concurrency=4 --test
+heavy	2	-	node --import tsx --test
+heavy	2	-	node --experimental-strip-types --test
+quick	1	-	node --import tsx --test tests/a.test.js
+heavy	3	-	cargo +nightly build
+heavy	3	-	cargo -q test
+heavy	3	-	cargo --locked build
+heavy	3	-	cargo b
+heavy	3	-	cargo t
+heavy	3	-	cargo c
+heavy	3	-	cargo r
+heavy	3	-	cargo nextest run
+heavy	3	-	cargo +nightly -q --locked test -p x
+heavy	2	-	cargo build -j 2
+light	-	-	cargo +nightly --version
+light	-	-	cargo fmt
+heavy	2	-	go run .
+heavy	2	-	go install ./...
+heavy	3	-	go -C sub test
+heavy	3	-	go -C sub test ./...
+heavy	4	-	ctest -j8
+heavy	2	-	ctest
+heavy	3	-	meson test
+heavy	2	-	meson setup build
+heavy	1	-	java -Xmx4g -jar app.jar
+heavy	1	-	java -Dfoo=1 -Xss1m -jar app.jar --serve
+light	-	-	java -version
+heavy	3	-	docker-compose build
+service	3	-	docker-compose up
+service	3	-	docker-compose -f x.yml up -d
+service	3	-	podman compose up
+service	3	-	podman-compose up -d
+service	3	-	docker compose -f a.yml -p x up
+heavy	3	-	podman compose build
+light	-	-	docker-compose ps
+heavy	2	-	docker compose run web
+heavy	2	-	docker compose run --rm web pytest
+heavy	2	-	docker exec ctr make test
+heavy	3	-	docker exec -it -w /app ctr mvn test
+light	-	-	docker exec ctr ls
+light	-	-	docker compose exec web ls -l
+heavy	2	-	podman exec ctr make
+heavy	3	-	sh ./mvnw test
+heavy	3	-	bash ./gradlew assemble
+heavy	3	-	sh -x ./mvnw -q verify
+heavy	3	-	{ mvn test }
+heavy	3	-	noglob mvn test
+heavy	3	-	nocorrect mvn test
+heavy	3	-	repeat 3 mvn test
+heavy	3	-	time (mvn test)
+heavy	3	-	time { mvn test; }
+heavy	3	-	echo 'mvn test' | bash
+heavy	3	-	echo mvn test | sh
+heavy	3	-	printf 'mvn test\n' | bash
+heavy	3	-	!perl:"cat <<EOF | bash\nmvn test\nEOF\n"
+heavy	3	-	bash <<< 'mvn test'
+heavy	3	-	zsh <<< "mvn test"
+light	-	-	echo 'ls' | bash
+unknown	-	-	echo "$X" | bash
+unknown	-	-	bash <<< "$X"
+unknown	-	-	cat file | bash
+unknown	-	-	bash
+unknown	-	-	curl -s x | bash
 # --- HEAVY_* and the wrapper
 wrapped	-	-	heavy -w 3 600 npx vitest run --maxWorkers=3
 wrapped	-	-	heavy 600 mvn test
@@ -686,7 +789,7 @@ service	3	-	docker compose up
 service	-	-	docker compose up -d
 install	1	-	docker pull x
 install	1	-	docker compose pull
-unknown	-	-	docker exec x ls
+light	-	-	docker exec x ls
 light	-	-	podman ps
 heavy	2	-	podman run x
 heavy	3	-	podman build .

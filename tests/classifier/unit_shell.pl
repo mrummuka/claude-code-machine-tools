@@ -149,4 +149,19 @@ for my $evil (['parens', '(' x 20000], ['dollars', '$(' x 20000], ['quotes', "'"
     ok($ms < 50, sprintf("adversarial input '%s' parses in under 50 ms (%.1f)", $evil->[0], $ms));
 }
 sub isnt_err { ok($_[0] !~ /^ERR/, $_[1]) }
+# --- zsh forms: a brace group closed on the same line, time before a compound command, here-strings ---------------------------
+is(p('{ mvn test }'), '(mvn test)', 'zsh: a brace group may end without a ; before the }');
+is(p('{ mvn test; }'), '(mvn test)', '... and the bash form still works');
+is(p('{ echo a; echo b }'), '(echo a ; echo b)', '... after several commands');
+is(p('echo }'), 'echo }', 'a } outside a brace group is a word');
+is(p('{ echo } ; ls'), '(echo) ; ls', '... a } before a ; closes the group (zsh)');
+is(p('time (mvn test)'), '(mvn test)', 'time before a subshell is not a command');
+is(p('time -p { mvn test; }'), '(mvn test)', 'time -p before a brace group');
+is(p('time mvn test'), 'time mvn test', 'time before a command is the command time');
+is(p('time(x)'), 'ERR:syntax error', 'time( without a blank is not the keyword');
+$r = Heavy::Shell::parse("bash <<< 'mvn test'");
+is($r->{list}{seq}[0][0]{heredoc}, "mvn test\n", 'a here-string is kept like a heredoc body');
+$r = Heavy::Shell::parse('bash <<< "$X"');
+ok(!defined $r->{list}{seq}[0][0]{heredoc} && $r->{list}{seq}[0][0]{herestring_dyn}, 'a here-string with an expansion says so');
+
 done();

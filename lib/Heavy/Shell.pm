@@ -26,7 +26,7 @@ package Heavy::Shell;
 use strict;
 use warnings;
 
-our ($s, @pending, %funcs, $depth, $steps);
+our ($s, @pending, %funcs, $depth, $steps, $inbrace);
 my $MAX_LEN   = 65536;
 my $MAX_DEPTH = 6;
 my $MAX_STEPS = 600_000;    # a bound on work, so no input can make the parser run long
@@ -83,6 +83,7 @@ sub heredocs {
 sub parse_list {
     my ($mode) = @_;
     local $depth = $depth + ($mode eq 'top' ? 0 : 1);
+    local $inbrace = $mode eq 'brace';
     fail('too deep') if $depth > $MAX_DEPTH;
     my @seq;
     while (1) {
@@ -132,6 +133,7 @@ sub parse_command {
     while (1) {
         ws(0);
         next if $s =~ /\G!(?=\s)/gc;
+        next if $s =~ /\Gtime(?:\s+-p)?(?=\s+[({])/gc;    # time before a compound command: not a command of its own
         next if $s =~ /\G(?:then|do|else|elif|if|while|until|fi|done|esac)$END/gc;
         if ($s =~ /\G(?:for|select)(?=[\s(])/gc) {
             ws(0);
@@ -192,6 +194,7 @@ sub simple {
         if ($dbl && $s =~ /\G(&&|\|\||[()<>])/gc) { push @$words, dummy($1); next }
         next if redirect($cmd);
         last if $s =~ /\G[|&;)]/;
+        last if $inbrace && @$words && $s =~ /\G\}(?=[\s;&|()<>]|\z)/;    # zsh: `{ cmd }` needs no ; before the }
         if ($s =~ /\G\(/) {
             if (@$words == 1 && !@{$cmd->{assigns}} && $s =~ /\G\(\s*\)/gc) { return funcdef($words->[0]{s}) }
             fail('syntax error') unless !@$words && @{$cmd->{assigns}} && $s =~ /\G\([^)]*\)/gc;    # NAME=(array)
@@ -227,6 +230,10 @@ sub redirect {
     if ($op =~ /^<<-?$/) {
         my $w = read_word() // fail('syntax error');
         push @pending, { cmd => $cmd, delim => $w->{s}, strip => $op eq '<<-' };
+    } elsif ($op eq '<<<') {    # a here-string is a one-line heredoc
+        my $w = read_word() // fail('syntax error');
+        push @{$cmd->{rsubs}}, @{$w->{subs}};
+        if ($w->{dyn}) { $cmd->{herestring_dyn} = 1; delete $cmd->{heredoc} } else { $cmd->{heredoc} = "$w->{s}\n"; delete $cmd->{herestring_dyn} }
     } elsif ($op =~ /&$/ && $s =~ /\G(?:\d+|-)/gc) {
     } else {
         my $w = read_word() // fail('syntax error');

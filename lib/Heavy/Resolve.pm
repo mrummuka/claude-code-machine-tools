@@ -35,7 +35,7 @@ my %WS  = (npm => qr/^(?:--workspaces|-ws|--workspace|-w)$/, pnpm => qr/^(?:-r|-
 my %BUILTIN = (
     npm  => qr/^(?:ci|install|i|add|install-test|it|install-ci-test|cit|update|up|upgrade|rebuild|rb|dedupe|ddp|prune|uninstall|un|remove|rm|r|link|ln|unlink|audit|fund|init|create|publish|pack|version|view|v|info|show|ls|list|la|ll|outdated|config|c|set|get|help|search|find|doctor|explain|why|root|prefix|bin|cache|ping|whoami|login|logout|adduser|token|team|access|dist-tag|deprecate|owner|profile|star|stars|unpublish|repo|bugs|docs|home|edit|explore|org|sbom|set-script|shrinkwrap|completion|diff|query|hook|--version|-v|-V|--help|-h)$/,
     pnpm => qr/^(?:add|install|i|update|up|upgrade|remove|rm|uninstall|link|ln|unlink|import|rebuild|rb|prune|fetch|install-test|it|patch|patch-commit|patch-remove|audit|list|ls|ll|outdated|why|licenses|create|init|publish|pack|deploy|env|setup|store|config|c|get|set|root|bin|help|cache|completion|doctor|self-update|--version|-v|-V|--help|-h)$/,
-    yarn => qr/^(?:add|install|remove|upgrade|up|upgrade-interactive|link|unlink|import|info|list|ls|outdated|why|audit|init|create|config|cache|global|bin|dedupe|set|version|versions|plugin|help|pack|publish|login|logout|owner|tag|team|policies|licenses|check|--version|-v|-V|--help|-h)$/,
+    yarn => qr/^(?:add|install|remove|upgrade|up|upgrade-interactive|link|unlink|import|info|list|ls|outdated|why|audit|init|create|config|cache|global|bin|dedupe|set|version|versions|plugin|help|pack|publish|login|logout|owner|tag|team|policies|licenses|check|workspaces|--version|-v|-V|--help|-h)$/,
     bun  => qr/^(?:install|i|add|a|remove|rm|update|upgrade|link|unlink|pm|create|init|build|test|repl|--version|-v|--help|-h)$/,
 );
 
@@ -57,7 +57,7 @@ sub pm_split {
     my $sub = @w ? shift(@w)->{s} : undef;
     return { kind => 'builtin', sub => $mgr eq 'yarn' ? 'install' : undef, rest => [], cwd => $cwd, ws => $ws } unless defined $sub;
     $ws = 1 if grep { $_->{s} =~ $WS{$mgr} } @w;    # `npm test --workspaces`
-    my $name;
+    my ($name, $implicit);
     if ($sub =~ /^(?:exec|dlx)$/ || ($mgr eq 'bun' && $sub eq 'x') || ($mgr eq 'npm' && $sub eq 'x')) {
         while (@w && $w[0]{s} =~ /^-/) {
             my $s = shift(@w)->{s};
@@ -76,14 +76,34 @@ sub pm_split {
         $name = 'test';
     } elsif ($mgr eq 'npm' && $sub =~ /^(?:start|stop|restart)$/) {
         $name = $sub;
+    } elsif ($mgr eq 'yarn' && $sub eq 'workspace' && @w >= 2) {    # yarn workspace NAME SCRIPT: a script of some workspace
+        shift @w;
+        $name = shift(@w)->{s};
+        $ws = 1;
     } elsif ($sub =~ $BUILTIN{$mgr}) {
         return { kind => 'builtin', sub => $sub, rest => \@w, cwd => $cwd, ws => $ws };
     } elsif ($mgr eq 'npm') {
         return { kind => 'builtin', sub => $sub, rest => \@w, cwd => $cwd, ws => $ws };    # an npm command nobody listed
     } else {
-        $name = $sub;    # pnpm and yarn and bun run a script by its name
+        $name = $sub;    # pnpm and yarn and bun run a script by its name, or a binary of that name when there is no such script
+        $implicit = 1;
     }
-    return { kind => 'script', name => $name, rest => \@w, cwd => $cwd, ws => $ws };
+    return { kind => 'script', name => $name, rest => \@w, cwd => $cwd, ws => $ws, implicit => $implicit };
+}
+
+# The directory whose package.json a package manager run in $dir uses: the nearest one going up, as far as the repository's
+# top (and no further than the home directory); outside a repository, only $dir itself.
+sub pkg_dir {
+    my ($dir) = @_;
+    my $top = Heavy::Rules::repo_root($dir);
+    my $d = $dir;
+    for (1 .. 24) {
+        return $d if -f "$d/package.json";
+        last if !defined $top || $d eq $top || $d eq '/' || (defined $ENV{HOME} && $d eq $ENV{HOME});
+        $d =~ s{/[^/]*\z}{};
+        $d = '/' unless length $d;
+    }
+    return $dir;
 }
 
 # True when $dir has a package.json that is a regular file too large to read (over 64 KiB).

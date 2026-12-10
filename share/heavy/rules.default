@@ -54,8 +54,20 @@ heavy  -n nuxt-build     -w 2 -m 2G -t 900   nuxt build
 heavy  -n nuxt-build     -w 2 -m 2G -t 900   nuxt build *
 service -n nuxt-dev      -w 1 -m 1G -t 3600  nuxt dev
 service -n nuxt-dev      -w 1 -m 1G -t 3600  nuxt dev *
-heavy  -n turbo          -w 3 -m 2G -t 900   turbo run *
-heavy  -n nx             -w 3 -m 2G -t 900   nx run-many *
+light  -n turbo-info     turbo
+light  -n turbo-info     turbo --version
+light  -n turbo-info     turbo -v
+light  -n turbo-info     turbo --help
+heavy  -n turbo          -w 3 -m 2G -t 900   turbo *
+light  -n nx-info        nx
+light  -n nx-info        nx --version
+light  -n nx-info        nx --help
+heavy  -n nx             -w 3 -m 2G -t 900   nx *
+heavy  -n lerna          -w 3 -m 2G -t 900   lerna run *
+heavy  -n lerna          -w 3 -m 2G -t 900   lerna exec *
+install -n lerna-bootstrap -w 1 -t 600       lerna bootstrap
+install -n lerna-bootstrap -w 1 -t 600       lerna bootstrap *
+heavy  -n yarn-workspaces -w 3 -m 2G -t 900  yarn workspaces foreach *
 service -n nodemon       -w 1 -m 1G -t 3600  nodemon *
 install -n playwright-install -w 1 -t 1800   playwright install
 install -n playwright-install -w 1 -t 1800   playwright install *
@@ -223,6 +235,11 @@ heavy  -n cargo          -w 3 -m 3G -t 1800  cargo clippy
 heavy  -n cargo          -w 3 -m 3G -t 1800  cargo clippy *
 heavy  -n cargo          -w 3 -m 3G -t 1800  cargo bench
 heavy  -n cargo          -w 3 -m 3G -t 1800  cargo bench *
+heavy  -n cargo          -w 3 -m 3G -t 1800  cargo doc
+heavy  -n cargo          -w 3 -m 3G -t 1800  cargo doc *
+heavy  -n cargo          -w 3 -m 3G -t 1800  cargo nextest run
+heavy  -n cargo          -w 3 -m 3G -t 1800  cargo nextest run *
+light  -n cargo-info     cargo nextest list *
 heavy  -n cargo          -w 3 -m 3G -t 1800  cargo run
 heavy  -n cargo          -w 3 -m 3G -t 1800  cargo run *
 heavy  -n cargo          -w 3 -m 3G -t 1800  cargo install *
@@ -237,6 +254,8 @@ heavy  -n go-test        -w 3 -m 2G -t 900   go test
 heavy  -n go-test        -w 3 -m 2G -t 900   go test *
 heavy  -n go-build       -w 2 -m 2G -t 900   go build
 heavy  -n go-build       -w 2 -m 2G -t 900   go build *
+heavy  -n go-build       -w 2 -m 2G -t 900   go run *
+heavy  -n go-build       -w 2 -m 2G -t 900   go install *
 heavy  -n go-build       -w 2 -m 2G -t 900   go vet
 heavy  -n go-build       -w 2 -m 2G -t 900   go vet *
 heavy  -n go-build       -w 2 -m 2G -t 900   go generate
@@ -260,6 +279,12 @@ heavy  -n bazel          -w 4 -m 4G -t 1800  bazel test *
 light  -n bazel-info     bazel
 light  -n bazel-info     bazel *
 heavy  -n meson          -w 2 -m 2G -t 1800  meson compile *
+heavy  -n meson          -w 3 -m 2G -t 1800  meson test
+heavy  -n meson          -w 3 -m 2G -t 1800  meson test *
+heavy  -n meson          -w 2 -m 2G -t 1800  meson setup *
+heavy  -n meson          -w 2 -m 2G -t 1800  meson install
+heavy  -n ctest          -w 2 -m 2G -t 1800  ctest
+heavy  -n ctest          -w 2 -m 2G -t 1800  ctest *
 heavy  -n xcodebuild     -w 4 -m 6G -t 3600  xcodebuild
 heavy  -n xcodebuild     -w 4 -m 6G -t 3600  xcodebuild *
 heavy  -n swift          -w 3 -m 3G -t 1800  swift build
@@ -319,6 +344,8 @@ service -n container-run -w 2 -t 3600 docker run --detach *
 heavy  -n container-run  -w 2 -t 1800 docker run *
 heavy  -n container-build -w 3 -t 1800 docker build *
 heavy  -n container-build -w 3 -t 1800 docker buildx build *
+heavy  -n container-run  -w 2 -t 1800 docker compose run
+heavy  -n container-run  -w 2 -t 1800 docker compose run *
 heavy  -n container-build -w 3 -t 1800 docker compose build
 heavy  -n container-build -w 3 -t 1800 docker compose build *
 light  -n container-info podman ps
@@ -343,6 +370,27 @@ service -n container-run -w 2 -t 3600 podman run -d *
 service -n container-run -w 2 -t 3600 podman run --detach *
 heavy  -n container-run  -w 2 -t 1800 podman run *
 heavy  -n container-build -w 3 -t 1800 podman build *
+# podman compose is docker compose with another name
+light  -n container-info podman compose ps
+light  -n container-info podman compose ps *
+light  -n container-info podman compose logs
+light  -n container-info podman compose logs *
+light  -n container-info podman compose down
+light  -n container-info podman compose down *
+light  -n container-info podman compose stop
+light  -n container-info podman compose stop *
+light  -n container-info podman compose config
+light  -n container-info podman compose config *
+install -n container-pull -w 1 -t 600 podman compose pull
+install -n container-pull -w 1 -t 600 podman compose pull *
+service -n container-up  -w 3 -m 3G -t 3600 podman compose up -d
+service -n container-up  -w 3 -m 3G -t 3600 podman compose up -d *
+service -n container-up  -w 3 -m 3G -t 3600 podman compose up
+service -n container-up  -w 3 -m 3G -t 3600 podman compose up *
+heavy  -n container-build -w 3 -t 1800 podman compose build
+heavy  -n container-build -w 3 -t 1800 podman compose build *
+heavy  -n container-run  -w 2 -t 1800 podman compose run
+heavy  -n container-run  -w 2 -t 1800 podman compose run *
 
 # --- everyday commands that are never heavy. Listed so that `heavy classify` can say `light` and not `unknown`.
 light  -n basics  git

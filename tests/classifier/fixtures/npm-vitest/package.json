@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "watch": "vitest",
+    "watch": "vitest --watch",
     "e2e": "playwright test",
     "start": "node server.js"
   }

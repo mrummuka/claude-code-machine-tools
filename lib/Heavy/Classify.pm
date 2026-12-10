@@ -38,7 +38,9 @@ my %WRAP = (
     caffeinate => { arg => qr/^-[tw]$/ }, taskpolicy => { arg => qr/^-[cdgl]$/ },
     sudo => { arg => qr/^-[ughprtCDTU]$/, assign => 1 }, doas => { arg => qr/^-[uC]$/ }, arch => { arg => qr/^-e$/ },
     xcrun => { arg => qr/^(?:-sdk|--sdk|-toolchain|--toolchain)$/ }, stdbuf => { arg => qr/^-[ioe]$/ }, ionice => { arg => qr/^-[cnp]$/ },
-    script => { pos => 1 },
+    script => { pos => 1 }, noglob => {}, nocorrect => {}, repeat => { pos => 1 },
+    'cross-env' => { assign => 1 }, 'dotenv' => { arg => qr/^(?:-e|-p|-c|-v|--path|--variable|--cwd)$/ }, 'dotenv-cli' => { arg => qr/^(?:-e|-p|-c|-v|--path|--variable|--cwd)$/ },
+    'env-cmd' => { arg => qr/^(?:-f|-e|--file|--environments|--rc-file|--use-shell)$/ },
     timeout => { arg => qr/^(?:-k|-s|--kill-after|--signal)$/, pos => 1, limit => 1 },
     gtimeout => { arg => qr/^(?:-k|-s|--kill-after|--signal)$/, pos => 1, limit => 1 },
 );
@@ -46,6 +48,7 @@ my %WRAP = (
 my %RUN = (
     uv => [qr/^run$/, qr/^(?:--with|--with-requirements|--project|--directory|-p|--python|--extra|--group|--env-file|--package|--index|-w|--with-editable)$/],
     poetry => [qr/^run$/], pipenv => [qr/^run$/], pdm => [qr/^run$/], rye => [qr/^run$/], hatch => [qr/^run$/],
+    dotenvx => [qr/^run$/, qr/^(?:-f|--env-file|--env|-e|--convention)$/],
     bundle => [qr/^exec$/], mise => [qr/^(?:exec|x)$/], asdf => [qr/^exec$/], direnv => [qr/^exec$/],
 );
 my %ALIAS = (pip3 => 'pip', 'py.test' => 'pytest', gmake => 'make');
@@ -211,13 +214,37 @@ sub node {
     my @pre = map { list($_) } @{$n->{rsubs} || []};
     my $r;
     if ($n->{t} eq 'cmd') { $r = cmd($n) }
-    elsif ($n->{t} eq 'pipe') { my @p = map { node($_) } @{$n->{cmds}}; $r = seq(@p); my $w = 0; $w += $_->{w} for @p; $r->{w} = $w }
+    elsif ($n->{t} eq 'pipe') {
+        my @p = map { node($_) } @{$n->{cmds}};
+        my $text = piped_script($n->{cmds});
+        $p[-1] = string($text) if defined $text;    # echo 'cmd' | bash: the script is the text that is piped in
+        $r = seq(@p);
+        my $w = 0;
+        $w += $_->{w} for @p;
+        $r->{w} = $w;
+    }
     else {
         my $save = $C->{cwd};
         $r = list($n->{body});
         $C->{cwd} = $save if $n->{sub};
     }
     return @pre ? seq(@pre, $r) : $r;
+}
+
+# The script that a pipeline hands to a shell on its standard input, when the command before it only prints text that is
+# written out in the line (echo, printf without conversions, cat of a heredoc); undef otherwise.
+sub piped_script {
+    my ($cmds) = @_;
+    return undef unless @$cmds >= 2;
+    my ($src, $sh) = @$cmds[-2, -1];
+    return undef unless $sh->{t} eq 'cmd' && @{$sh->{words}} && !grep { $_->{s} =~ /^(?:-c|--)\z/ || $_->{s} !~ /^-/ } @{$sh->{words}}[1 .. $#{$sh->{words}}];
+    return undef unless $sh->{words}[0]{s} =~ /^(?:ba|z|da|k)?sh\z/ && !$sh->{words}[0]{dyn} && !defined $sh->{heredoc};
+    return undef unless $src->{t} eq 'cmd' && @{$src->{words}} && !grep { $_->{dyn} } @{$src->{words}};
+    my ($head, @a) = map { $_->{s} } @{$src->{words}};
+    return join(' ', grep { !/^-[neE]+\z/ } @a) . "\n" if $head eq 'echo';
+    return $a[0] =~ /%/ ? undef : do { (my $f = $a[0]) =~ s/\\n/\n/g; $f } if $head eq 'printf' && @a == 1;
+    return $src->{heredoc} if $head eq 'cat' && !@a && defined $src->{heredoc};
+    return undef;
 }
 
 sub cmd {
@@ -288,7 +315,8 @@ sub simple {
             my $p = Heavy::Resolve::pm_split($base, [ @$w[1 .. $#$w] ]);
             $st->{pm} = $base;
             @$st{qw(pm_cwd ws)} = ($p->{cwd}, $p->{ws});
-            if ($p->{kind} eq 'exec') { $w = $p->{rest}; next }
+            $st->{implicit} = $p->{implicit};
+            if ($p->{kind} eq 'exec') { $w = bin_names($p->{rest}); next }
             $w = $p->{kind} eq 'script' ? [ dummy('npm'), dummy('run'), dummy($p->{name}), @{$p->{rest}} ]
                                         : [ dummy($base), (defined $p->{sub} ? dummy($p->{sub}) : ()), @{$p->{rest}} ];
             last;
@@ -336,6 +364,7 @@ sub leaf {
     else { $nh = $ALIAS{$name} // $name }
     $nh = 'python' if $nh =~ /^python[\d.]*$/;
     my @args = map { $_->{s} } @$w[1 .. $#$w];
+    ($nh, @args) = Heavy::Tools::normalise($nh, @args);
     my $norm = join ' ', $nh, @args;
     my $L = layers();
     my $own = Heavy::Rules::find($L->{repo_trusted}, $norm) // Heavy::Rules::find($L->{user}, $norm);
@@ -381,8 +410,8 @@ sub runner {
         my ($takes) = @_;
         while (@a && $a[0]{s} =~ /^-/) { my $s = shift(@a)->{s}; last if $s eq '--'; shift @a if $takes && $s =~ $takes && @a }
     };
-    if ($base eq 'npx' || $base eq 'bunx') { $skip->(qr/^(?:-p|--package|-c|--call|--node-arg|--shell)$/); return \@a }
-    if ($base eq 'uvx') { $skip->(qr/^(?:--from|--with|-p|--python)$/); return \@a }
+    if ($base eq 'npx' || $base eq 'bunx') { $skip->(qr/^(?:-p|--package|-c|--call|--node-arg|--shell)$/); return bin_names(\@a) }
+    if ($base eq 'uvx') { $skip->(qr/^(?:--from|--with|-p|--python)$/); return bin_names(\@a) }
     if ($base eq 'uv' && @a > 1 && $a[0]{s} eq 'tool' && $a[1]{s} eq 'run') { splice @a, 0, 2; $skip->(); return \@a }
     if ($base eq 'nix' && @a && $a[0]{s} eq 'develop') {
         for my $i (1 .. $#a) { return [ @a[$i + 1 .. $#a] ] if $a[$i]{s} =~ /^(?:-c|--command)$/ && $i < $#a }
@@ -395,6 +424,17 @@ sub runner {
     shift @a if $base eq 'direnv' && @a;
     shift @a if $base eq 'hatch' && @a > 1 && $a[0]{s} =~ /^[\w-]+:$/;
     return \@a;
+}
+
+# The first word of what a runner runs is a package, perhaps with a version (vitest@latest, @playwright/test@1.2): the
+# program is its name.
+my %PKGBIN = ('@playwright/test' => 'playwright');
+sub bin_names {
+    my ($a) = @_;
+    return $a unless @$a && !$a->[0]{dyn};
+    (my $n = $a->[0]{s}) =~ s/^((?:\@[^\/\@]+\/)?[^\/\@]+)\@[^\/]*\z/$1/;
+    $n = $PKGBIN{$n} // $n;
+    return $n eq $a->[0]{s} ? $a : [ dummy($n), @$a[1 .. $#$a] ];
 }
 
 # `$(which mvn) test`: the substitution names the tool.

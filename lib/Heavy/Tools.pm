@@ -51,6 +51,57 @@ sub targets {
     return @t;
 }
 
+# normalise($head, @args) -> ($head, @args): the command in the form the rules are written in. cargo without its +toolchain
+# and global flags, with its one-letter aliases; go without -C DIR; java without the JVM options before -jar; node with
+# --test first; docker-compose as `docker compose`; docker and compose without their global options.
+my %CARGO_ALIAS = (b => 'build', t => 'test', c => 'check', r => 'run', d => 'doc');
+sub normalise {
+    my ($head, @a) = @_;
+    if ($head eq 'cargo') {
+        while (@a) {
+            if ($a[0] =~ /^(?:\+.+|-q|--quiet|-v|-vv|--verbose|--locked|--frozen|--offline|--color=.*|--config=.*|-Z.+)\z/) { shift @a }
+            elsif ($a[0] =~ /^(?:--color|--config|-Z|-C)\z/ && @a > 1) { splice @a, 0, 2 }
+            else { last }
+        }
+        $a[0] = $CARGO_ALIAS{$a[0]} if @a && $CARGO_ALIAS{$a[0]};
+    } elsif ($head eq 'go') {
+        splice @a, 0, ($a[0] eq '-C' ? 2 : 1) if @a && $a[0] =~ /^-C(?:=.*)?\z/ && ($a[0] ne '-C' || @a > 1);
+    } elsif ($head eq 'java') {    # JVM options before -jar are not part of the command
+        my $i = 0;
+        while ($i < @a && $a[$i] ne '-jar') {
+            if ($a[$i] =~ /^(?:-cp|-classpath|--class-path|--add-opens|--add-modules|--add-exports|--module-path|-p)\z/) { $i += 2 }
+            elsif ($a[$i] =~ /^(?:-X.*|-D.*|-ea|-da|-esa|-server|-client|-verbose(?::.*)?|-agentlib:.*|-javaagent:.*|--enable-preview|--illegal-access=.*)\z/) { $i++ }
+            else { $i = -1; last }
+        }
+        splice @a, 0, $i if $i > 0 && $i < @a && $a[$i] eq '-jar';
+    } elsif ($head eq 'node') {    # `node --import tsx --test` is `node --test --import tsx`
+        my $j = 0;
+        my $at;
+        while ($j < @a && $a[$j] =~ /^-/) {
+            if ($a[$j] eq '--test') { $at = $j; last }
+            $j += $a[$j] =~ /^(?:--import|--require|-r|--loader|--experimental-loader|--conditions|-C|--env-file|--eval|-e|-p|--print)\z/ ? 2 : 1;
+        }
+        unshift @a, splice(@a, $at, 1) if defined $at && $at > 0;
+    } elsif ($head eq 'docker-compose' || $head eq 'podman-compose') {
+        ($head = substr($head, 0, -8)) =~ s/-\z//;
+        unshift @a, 'compose';
+    }
+    if (($head eq 'docker' || $head eq 'podman') && @a) {
+        while (@a && $a[0] =~ /^(?:-H|--host|--context|-c|--config|-l|--log-level)\z/ && @a > 1) { splice @a, 0, 2 }
+        shift @a while @a && $a[0] =~ /^(?:--debug|-D|--tls|--tlsverify|--remote)\z/;
+        if (@a && $a[0] eq 'compose') {
+            my $c = shift @a;
+            while (@a && $a[0] =~ /^-/) {
+                if ($a[0] =~ /^(?:-f|--file|-p|--project-name|--profile|--project-directory|--env-file|--ansi|--parallel)\z/ && @a > 1) { splice @a, 0, 2 }
+                elsif ($a[0] =~ /^(?:--file|--project-name|--profile|--project-directory|--env-file|--ansi|--parallel)=/ || $a[0] =~ /^(?:--compatibility|--verbose)\z/) { shift @a }
+                else { last }
+            }
+            unshift @a, $c;
+        }
+    }
+    return ($head, @a);
+}
+
 my %LIGHT_FLAGS = (
     pytest => qr/^(?:--collect-only|--co|--version|-h|--help|--fixtures|--markers)$/,
     eslint => qr/^(?:--version|-v|-h|--help|--print-config)$/,
@@ -126,7 +177,7 @@ $REFINE{node} = sub {
 
 $REFINE{vitest} = sub {
     my ($f, $a) = @_;
-    return set($f, 'service', 1, $GIB, 3600) if !has($a, qr/^(?:run|--run)$/) || has($a, qr/^(?:watch|--watch)$/);
+    return set($f, 'service', 1, $GIB, 3600) if has($a, qr/^(?:watch|dev|--watch|-w|--ui)$/);    # a bare `vitest` without a TTY runs once and exits
     my $w = opt($a, '--maxWorkers', '--max-workers');
     width($f, workers($w));
     $f->{advice} = '--maxWorkers=3' unless defined $w;
@@ -168,6 +219,7 @@ $REFINE{unittest} = sub {
     set($f, 'quick', 1, $GIB, 120) if @t == 1 && $t[0] ne 'discover';
 };
 
+$REFINE{ctest} = sub { my ($f, $a) = @_; width($f, workers(opt($a, '-j', '--parallel'))) };
 $REFINE{make} = sub { my ($f, $a) = @_; width($f, workers(opt($a, '-j', '--jobs', '--parallel'))) };
 $REFINE{ninja} = $REFINE{cmake} = $REFINE{make};
 $REFINE{cargo} = sub { my ($f, $a) = @_; my $j = opt($a, '-j', '--jobs'); width($f, workers($j)); $f->{advice} = '-j 3' unless defined $j };

@@ -134,8 +134,8 @@ Reservations come from measured peaks, through `heavy suggest-memory` and a rule
 | `node --test` | heavy | `--test-concurrency=N` or 2 / 1G / 900 | |
 | `node --test FILE` (one file) | quick | 1 | |
 | `node script.js` | unknown | | |
-| `vitest run`, `vitest --run` | heavy | `--maxWorkers=N` or 3 / 2G / 900 | advice: `--maxWorkers=3` |
-| `vitest` (watch is the default), `vitest watch`, `jest --watch`, `--watchAll` | service | | denied with the `run` form |
+| `vitest run`, `vitest --run`, bare `vitest` | heavy | `--maxWorkers=N` or 3 / 2G / 900 | advice: `--maxWorkers=3`. A bare `vitest` without a terminal or CI runs once and exits, which is how a tool call starts it |
+| `vitest watch`, `vitest dev`, `vitest --watch` / `-w`, `vitest --ui`, `jest --watch`, `--watchAll` | service | | denied with the `run` form |
 | `jest` | heavy | `-w N`/`--maxWorkers` or 3 / 2G / 900 | `--runInBand` gives width 1 |
 | `jest FILE`, `vitest run FILE` (one file) | quick | 1 / 1G / 120 | |
 | `pytest`, `python -m pytest`, `py.test` | heavy | `-n N` or 1 / 1G / 900 | `-n auto` counts as all units |
@@ -369,7 +369,7 @@ heavy      3      npm-vitest    npm run check
 install    1      -             npm ci
 light      -      -             npm install --dry-run
 quick      1      -             pytest tests/test_one.py::test_a
-service    -      -             vitest
+service    -      -             vitest --watch
 wrapped    -      -             heavy -w 3 600 npx vitest run --maxWorkers=3
 unknown    -      -             "$RUNNER" test
 ```

@@ -138,6 +138,22 @@ unknown_fast('find -exec four thousand times', 'find . ' . ('-exec ls {} \\; ' x
     is($r->{verdict}, 'light', '... and the answer is right');
 }
 {
+    # what one call looks up in the file system is looked up once: the memo of repo_root and pkg_dir is on while it runs, off after
+    my $d = repo('memo');
+    put("$d/package.json", '{"scripts": {"test": "true"}}');
+    my (%roots, %pkgs);
+    {
+        no warnings 'redefine';
+        my ($rr, $pd) = (\&Heavy::Rules::repo_root, \&Heavy::Resolve::pkg_dir_);
+        local *Heavy::Rules::repo_root = sub { $roots{ref $Heavy::Rules::ROOTS}++; goto &$rr };
+        local *Heavy::Resolve::pkg_dir_ = sub { $pkgs{ref $Heavy::Resolve::PKGDIRS}++; goto &$pd };
+        c('npm test; npm test; npm test', cwd => $d);
+    }
+    ok($roots{HASH} && !$roots{''}, 'repo_root runs with a memo during a call');
+    is($pkgs{HASH}, 1, '... and pkg_dir looks a directory up once for three npm tests');
+    is(ref $Heavy::Rules::ROOTS, '', '... the memo is gone after the call');
+}
+{
     my ($ms, $r) = ms('sh -c ' . ("'" x 1) . join('; ', ('ls') x 100) . "'");
     ok($ms < 150, "an ordinary 100-command script is not cut short ($ms ms)");
     is($r->{verdict}, 'light', '... and is light');

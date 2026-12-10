@@ -98,7 +98,6 @@ sub apath {
 }
 sub path_check {
     my ($p) = @_;
-    charge(1 + length($p) / 64);
     over() if length $p > $MAX_PATH || ($p =~ tr{/}{}) > $MAX_COMP;
 }
 sub charge_rules { my $n = $Heavy::Rules::WORK; $Heavy::Rules::WORK = 0; charge($n / 3) if $n }

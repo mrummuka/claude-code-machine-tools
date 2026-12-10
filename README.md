@@ -114,7 +114,7 @@ It reads the line the way a shell would, but runs nothing and expands nothing: w
 functions and `cd` are followed; `npm run NAME` is looked up in the `package.json` of the directory, a local script
 and a `pre-push` or `pre-commit` hook are read (64 KiB, one level), and `python -c` is read for `subprocess` calls. What
 it cannot read (an unbalanced quote, a command name that comes from a variable, a script that starts a script) is
-`unknown`, never a guess. The work is bounded: files read are regular files of at most 64 KiB (a larger rules file is an error and is ignored; a larger `package.json` makes `npm run` heavy), and a line that expands into too many steps (functions or scripts calling each other, thousands of commands) ends as `unknown`. A `HEAVY_*` assignment that would take a call out of the queue is not wrapped.
+`unknown`, never a guess. The work is bounded: files read are regular files of at most 64 KiB (a larger rules file is an error and is ignored; a larger `package.json` makes `npm run` heavy), and a line that expands into too many steps (functions or scripts calling each other, thousands of commands, a long chain of `cd`) or names a path over 1000 bytes or 100 components ends as `unknown`. A `HEAVY_*` assignment that would take a call out of the queue is not wrapped.
 
 Rules are lines of `verdict [-w N] [-m SIZE] [-t SECONDS] [-n NAME] pattern`; the pattern is a glob (`*` and `?`,
 anchored, over the normalised command) and the first match wins. The layers, in order: the repository's

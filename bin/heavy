@@ -137,7 +137,7 @@ if (@ARGV && $ARGV[0] =~ /^(?:classify|check-rules|trust)\z/) {
     unshift @INC, $lib;
     require Heavy::Cli;
     my $cmd = shift @ARGV;
-    exit Heavy::Cli::main($cmd, \@ARGV, units => $units);
+    exit Heavy::Cli::main($cmd, \@ARGV, units => $units, self => Cwd::abs_path($0));
 }
 my $default_width = $ENV{HEAVY_DEFAULT_WIDTH} // ($units >= 2 ? int($units / 2) : 1);
 die "heavy: HEAVY_DEFAULT_WIDTH must be a whole number from 1 to $units\n"

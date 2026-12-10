@@ -39,6 +39,8 @@ case "$(first -- 'heavy -w 3 600 mvn test')" in "wrapped  "*) ok "classify: a co
 case "$(first mvn test)" in "heavy  "*) ok "classify: words without -- are the command" ;; *) bad "classify: words without --" ;; esac
 "$BIN" classify --json -- 'mvn test' | perl -MJSON::PP -e 'my $j = decode_json(join "", <STDIN>); exit($j->{verdict} eq "heavy" && $j->{width} == 3 && @{$j->{findings}} == 1 ? 0 : 1)'
 check "classify --json: a JSON object with the verdict, width and findings" $? 0
+case "$("$BIN" classify -- "$BIN 600 mvn test" | head -1)" in "wrapped  "*) ok "classify: the heavy that is running is the wrapper, by its own path" ;; *) bad "classify: the running heavy by path (got '$("$BIN" classify -- "$BIN 600 mvn test" | head -1)')" ;; esac
+case "$("$BIN" classify -- "$T/other/heavy 600 mvn test" | head -1)" in "unknown  "*) ok "classify: a heavy at another path is not the wrapper" ;; *) bad "classify: heavy at another path" ;; esac
 "$BIN" classify >/dev/null 2>&1; check "classify: no command is a usage error" $? 2
 "$BIN" classify --bogus -- x >/dev/null 2>&1; check "classify: an unknown option is a usage error" $? 2
 [ -e "$HEAVY_DIR" ]; check "classify leaves the queue's state directory alone" $? 1
@@ -51,6 +53,7 @@ printf 'light mvn *\n' >"$R/.heavy/rules"
 check "an untrusted repo rule that loosens is ignored" "$("$BIN" classify --cwd "$R" -- 'mvn test' | head -1 | cut -d' ' -f1)" heavy
 "$BIN" classify --cwd "$R" -- 'mvn test' | grep -q 'ignored repo rules'; check "the ignored rule is reported" $? 0
 "$BIN" trust "$R" >"$T/trust.out"; check "trust: exit 0" $? 0
+grep -q '^    1: light mvn \*$' "$T/trust.out"; check "trust: prints the rules it trusts, with their lines" $? 0
 grep -q "^trusted $R/.heavy/rules" "$T/trust.out"; check "trust: names the file" $? 0
 grep -qE "^$R/.heavy/rules [0-9a-f]{64}\$" "$HEAVY_CONFIG_DIR/trusted"; check "trust: the path and the content hash are recorded" $? 0
 check "a trusted repo rule applies" "$("$BIN" classify --cwd "$R/sub" -- 'mvn test' | head -1 | cut -d' ' -f1)" light
@@ -62,6 +65,9 @@ check "an edited repo rules file is untrusted again" "$("$BIN" classify --cwd "$
 mkdir -p "$T/repo3/.git" "$T/repo3/.heavy"; echo 'light mvn *' >"$T/repo3/.heavy/rules"; ln -s "$T/repo3" "$T/link3"
 "$BIN" trust "$T/link3" >/dev/null
 check "trust through a symlink records the real path" "$("$BIN" classify --cwd "$T/repo3" -- 'mvn test' | head -1 | cut -d' ' -f1)" light
+mkdir -p "$T/repo4/.git" "$T/repo4/.heavy"; printf '# all\nlight *\n' >"$T/repo4/.heavy/rules"
+"$BIN" trust "$T/repo4" >"$T/trust.out"; check "trust: a rules file with a bad pattern still trusts (exit 0)" $? 0
+grep -q 'warning: line 2: the pattern matches every command' "$T/trust.out"; check "trust: warns that a pattern matches every command" $? 0
 "$BIN" trust a b >/dev/null 2>&1; check "trust: two arguments are a usage error" $? 2
 
 # --- heavy check-rules --------------------------------------------------------------------------------------------------
@@ -97,6 +103,8 @@ PM
 export HEAVY_MAX_LOAD=1000 HEAVY_MAX_MEM=101 HEAVY_POLL=0.1 HEAVY_SWAP_SAMPLE=0
 PROBE_OUT="$T/probe.queue" PERL5OPT="-I$T/probe -MProbe" "$BIN" 5 true; check "a job still runs" $? 0
 PROBE_OUT="$T/probe.classify" PERL5OPT="-I$T/probe -MProbe" "$BIN" classify -- 'mvn test' >/dev/null
+[ -f "$T/probe.queue" ]; check "the probe ran on the queue path (its file exists)" $? 0
+[ -f "$T/probe.classify" ]; check "the probe ran on the classify path (its file exists)" $? 0
 check "the queue path loads no Heavy module" "$(cat "$T/probe.queue" 2>/dev/null | tr -d '\n')" ""
 case "$(cat "$T/probe.classify" 2>/dev/null)" in *Heavy/Classify.pm*) ok "classify loads the classifier" ;; *) bad "classify loads the classifier" ;; esac
 

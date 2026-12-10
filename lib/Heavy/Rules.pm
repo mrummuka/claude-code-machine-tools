@@ -38,6 +38,7 @@ sub parse_text {
   LINE:
     for my $raw (split /\n/, $text) {
         $n++;
+        $raw =~ s/\r\z//;    # a file with Windows line endings
         next if $raw =~ /^\s*(?:#|$)/;
         my $bad = sub { push @errors, "line $n: $_[0]" };
         if ($raw =~ /[^\x09\x20-\x7e]/) { $bad->('a control character or non-ASCII text'); next }
@@ -243,7 +244,7 @@ sub layers {
 }
 
 # Record that the person trusts this exact content of a rules file: $cfg/trusted gets "<path> <sha256>", replacing
-# an older entry for the same path. Returns { hash, errors }.
+# an older entry for the same path. Returns { hash, errors, warnings, rules, text } (what was trusted, as parsed).
 sub trust {
     my ($path, $cfg) = @_;
     my $text = slurp($path);
@@ -259,7 +260,8 @@ sub trust {
     close $h or do { umask $old; die "cannot write $tmp: $!\n" };
     umask $old;
     rename $tmp, "$cfg/trusted" or die "cannot write $cfg/trusted: $!\n";
-    return { hash => $hash, errors => parse_text($text, 'r')->{errors} };
+    my $p = parse_text($text, 'r');
+    return { hash => $hash, errors => $p->{errors}, warnings => $p->{warnings}, rules => $p->{rules}, text => $text };
 }
 
 1;

@@ -154,18 +154,20 @@ sub layers {
 }
 
 # The untrusted repository layer may only tighten: a loosening line is listed on the finding as ignored; a heavy, install
-# or service line replaces a less severe result and widens an equal one.
+# or service line replaces a less severe result (never with a smaller width, memory or limit than it had) and widens an
+# equal one. A finding that is wrapped (already queued) counts as the least severe.
 sub final {
     my ($f, $norm) = @_;
     my $L = layers();
     my @hits = Heavy::Rules::find_all($L->{repo_untrusted}, $norm);
     charge_rules();
     for my $r (@hits) {
-        my ($rv, $fv) = ($SEV{$r->{verdict}}, $SEV{$f->{verdict}});
+        my ($rv, $fv) = ($SEV{$r->{verdict}}, $SEV{$f->{verdict}} // -1);
         if ($r->{loosening} || $rv < $fv) { push @{$f->{ignored}}, $r->{id}; next }
         if ($rv > $fv) {
             my $n = from_rule($r, $norm, { limit => $f->{has_limit}, over => $f->{overrides} || [] });
             $n->{ignored} = $f->{ignored} if $f->{ignored};
+            for my $k (qw(width mem limit)) { $n->{$k} = $f->{$k} if defined $f->{$k} && (!defined $n->{$k} || $f->{$k} > $n->{$k}) }
             %$f = %$n;
         } else {
             $f->{width} = $r->{w} > $C->{units} ? $C->{units} : $r->{w} if defined $r->{w} && defined $f->{width} && $r->{w} > $f->{width};

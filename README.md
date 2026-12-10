@@ -114,14 +114,14 @@ It reads the line the way a shell would, but runs nothing and expands nothing: w
 functions and `cd` are followed; `npm run NAME` is looked up in the `package.json` of the directory, a local script
 and a `pre-push` or `pre-commit` hook are read (64 KiB, one level), and `python -c` is read for `subprocess` calls. What
 it cannot read (an unbalanced quote, a command name that comes from a variable, a script that starts a script) is
-`unknown`, never a guess. A `HEAVY_*` assignment that would take a call out of the queue is not wrapped.
+`unknown`, never a guess. The work is bounded: files read are regular files of at most 64 KiB (a larger rules file is an error and is ignored; a larger `package.json` makes `npm run` heavy), and a line that expands into too many steps (functions or scripts calling each other, thousands of commands) ends as `unknown`. A `HEAVY_*` assignment that would take a call out of the queue is not wrapped.
 
 Rules are lines of `verdict [-w N] [-m SIZE] [-t SECONDS] [-n NAME] pattern`; the pattern is a glob (`*` and `?`,
 anchored, over the normalised command) and the first match wins. The layers, in order: the repository's
-`.heavy/rules` once trusted, the user's `$HEAVY_CONFIG_DIR/rules` (default `~/.config/heavy/rules`), the built-in
+`.heavy/rules` once trusted, the user's `rules` file in the config directory (`$HEAVY_CONFIG_DIR`, else `$XDG_CONFIG_HOME/heavy`, else `~/.config/heavy`), the built-in
 table ([`share/heavy/rules.default`](share/heavy/rules.default)), and the repository's file while it is not trusted,
 where a line can only tighten (`heavy`, `install`, `service`), never loosen. `heavy trust [FILE|DIR]` records the
-SHA-256 of the repository's rules file in `$HEAVY_CONFIG_DIR/trusted`; any edit makes it untrusted again.
+SHA-256 of the repository's rules file (by its real path) in the `trusted` file of the config directory and prints the rules it now trusts; any edit makes it untrusted again.
 `heavy check-rules [FILE...]` reports every bad line with its number and exits 1.
 
 ### Leftovers

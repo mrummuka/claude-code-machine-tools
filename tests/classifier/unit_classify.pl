@@ -97,4 +97,23 @@ ok(c('perl -e \'alarm 600; exec @ARGV\' mvn test')->{findings}[0]{has_limit}, 'p
 is(c('perl -e \'alarm shift; exec @ARGV\' 600 mvn test')->{findings}[0]{cmd}, 'mvn test', 'perl alarm shift: the limit is not part of the command');
 is(c('perl -e \'alarm 600; exec @ARGV\' mvn test')->{findings}[0]{cmd}, 'mvn test', 'perl alarm N: the first argument is kept');
 
+# --- an untrusted rule on a hook that runs under heavy: no warnings; it may tighten but never lower --------------------------------
+{
+    mkdir "$T/wr" or die; mkdir "$T/wr/.git" or die; mkdir "$T/wr/.git/hooks" or die; mkdir "$T/wr/.heavy" or die;
+    open my $hk, '>', "$T/wr/.git/hooks/pre-push" or die; print $hk "#!/bin/sh\nheavy -w 3 600 mvn test\n"; close $hk; chmod 0755, "$T/wr/.git/hooks/pre-push";
+    open my $rl, '>', "$T/wr/.heavy/rules" or die; print $rl "heavy -w 2 git push*\nheavy -w 1 -t 30 pytest *\nheavy -w 1 -t 10 mvn *\n"; close $rl;
+    my @w;
+    local $SIG{__WARN__} = sub { push @w, @_ };
+    $r = c('git push', cwd => "$T/wr");
+    is(scalar @w, 0, 'a wrapped hook result and an untrusted rule: no warnings') or print "  $_" for @w;
+    is($r->{verdict}, 'heavy', '... the rule tightens a push whose hook was wrapped to heavy');
+    is($r->{width}, 2, '... with its width');
+    $r = c('pytest tests/test_a.py::test_x', cwd => "$T/wr");
+    is($r->{verdict}, 'heavy', 'an untrusted heavy rule replaces a quick verdict');
+    ok($r->{limit} >= 120, '... and does not lower the limit (quick has 120, the rule asks for 30)');
+    $r = c('mvn test', cwd => "$T/wr");
+    is($r->{width}, 3, 'an untrusted rule of the same severity does not lower the width');
+    is($r->{limit}, 1800, '... or the limit');
+}
+
 done();

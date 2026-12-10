@@ -148,4 +148,11 @@ is(scalar @{Heavy::Rules::layers("$T/repo", "$T/cfg")->{errors}}, 2, 'a malforme
 is(Heavy::Rules::config_dir({ HEAVY_CONFIG_DIR => '/x/y', HOME => '/h' }), '/x/y', 'HEAVY_CONFIG_DIR');
 is(Heavy::Rules::config_dir({ XDG_CONFIG_HOME => '/x', HOME => '/h' }), '/x/heavy', 'XDG_CONFIG_HOME');
 is(Heavy::Rules::config_dir({ HOME => '/h' }), '/h/.config/heavy', 'the default');
+# --- Windows line endings ---------------------------------------------------------------------------------------------------------
+$r = Heavy::Rules::parse_text("# c\r\nheavy -w 2 mvn *\r\nlight git status\r\n\r\n", 'u');
+is(scalar @{$r->{errors}}, 0, 'CRLF line endings: no errors');
+is(scalar @{$r->{rules}}, 2, '... both rules are read');
+is($r->{rules}[0]{pattern}, 'mvn *', '... without the CR in the pattern');
+ok(Heavy::Rules::glob_match($r->{rules}[1]{pattern}, 'git status'), '... so the pattern matches');
+
 done();

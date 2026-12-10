@@ -44,7 +44,7 @@ sub classify {
     }
     return usage('no command to classify') unless @a;
     require Heavy::Classify;
-    my $r = Heavy::Classify::classify(join(' ', @a), cwd => $cwd, config_dir => cfgdir(), units => $o{units});
+    my $r = Heavy::Classify::classify(join(' ', @a), cwd => $cwd, config_dir => cfgdir(), units => $o{units}, heavy_path => $o{self});
     if ($json) {
         require JSON::PP;
         print JSON::PP->new->canonical->pretty->encode($r);
@@ -118,8 +118,12 @@ sub trust {
     my $path = -d $abs ? (Heavy::Rules::repo_root($abs) // $abs) . '/.heavy/rules' : $abs;
     my $r = eval { Heavy::Rules::trust($path, cfgdir()) };
     unless ($r) { print STDERR "heavy trust: $@"; return 1 }
-    print "$_\n" for map { "$path: $_" } @{$r->{errors}};
     print "trusted $path\n  sha256 $r->{hash}\n";
+    my @lines = split /\n/, $r->{text};
+    print "  the rules it now trusts (" . scalar(@{$r->{rules}}) . "):\n";
+    print "    $_->{line}: " . join(' ', split ' ', $lines[$_->{line} - 1]) . "\n" for @{$r->{rules}};
+    print "  $path: $_\n" for @{$r->{errors}};
+    print "  $path: warning: $_\n" for @{$r->{warnings}};
     return @{$r->{errors}} ? 1 : 0;
 }
 sub usage_trust { print STDERR "usage: heavy trust [FILE|DIR]\n"; return 2 }

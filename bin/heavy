@@ -35,6 +35,9 @@
 #   HEAVY_MAX_LOAD (default 46% of the cores), memory in use above HEAVY_MAX_MEM percent (default 85, counted as
 #   Activity Monitor does), memory pressure at "warn" or worse, or swap that is growing right now. A poll
 #   reads the machine with one batched sysctl call (and a second, for the swap reading after HEAVY_SWAP_SAMPLE).
+#   A probe that fails (a sysctl key missing, vm_stat in a form nobody expected) is reported once per run on
+#   stderr and `heavy --status` names it; its gate is off for the run. With the load, memory pressure and memory
+#   probes all failed heavy cannot say the machine has room, so the job waits (and gives up with 75, saying why).
 # - While it waits it prints why, who holds the units and the top processes by session, once
 #   a minute. Waiting longer than HEAVY_MAX_WAIT seconds (default 900) gives up with exit 75:
 #   the machine is busy. Retry later or report it; never bypass the wait by running bare.
@@ -505,7 +508,9 @@ sub status {
         ? sprintf("memory %s used of %s (%.0f%%; heavy waits above %d%%), %s cached files",
             gb($m->{used}), gb($m->{total}), $m->{pct}, $max_mem, gb($m->{cached}))
         : 'memory ?';
-    return "load $l on $ncpu cores (heavy waits above " . sprintf('%.1f', $max_load) . ")\n"
+    my @down = grep { $_->[1] } (['load', !defined $load], ['pressure', !defined $pressure], ['memory', !defined $m], ['swap', !defined $swap]);
+    return (@down ? 'heavy: probes failing: ' . join(', ', map { $_->[0] } @down) . "; their gates are off\n" : '')
+        . "load $l on $ncpu cores (heavy waits above " . sprintf('%.1f', $max_load) . ")\n"
         . "$memline\n"
         . sprintf("swap %s used; memory pressure %s\n", defined $swap ? sprintf('%.2f GB', $swap / 1024) : '?', $pressure // '?')
         . holders($load)
@@ -646,20 +651,31 @@ if (($ENV{HEAVY_HELD} // '') =~ /^[1-9]\d*$/) {
 }
 my $units_word = $width == 1 ? 'unit' : 'units';
 
+# A probe that failed: say so once per run on stderr (the gate it feeds is then off; see busy), never silently.
+my %probe_warned;
+sub probe_failed {
+    print STDERR "heavy: the $_[0] probe failed; the $_[0] gate is off for this run\n" unless $probe_warned{ $_[0] }++;
+}
 # Why the machine has no room for one more heavy job, or '' when it has.
 sub busy {
     my $v = sysctl_many(@gate_keys);
     my ($l, $p) = (load1($v), pressure($v));
+    probe_failed('load') unless defined $l;
+    probe_failed('pressure') unless defined $p;
     return sprintf('load %.2f is above %.1f', $l, $max_load) if defined $l && $l > $max_load;
     return "memory pressure is $p" if defined $p && $p ne 'normal';
     my $m = mem($v);
+    probe_failed('memory') unless defined $m;
+    # With nothing to go on heavy cannot say the machine has room: it waits, and says why.
+    return 'no machine probe works (load, memory pressure and memory all failed); treating the machine as busy'
+        unless defined $l || defined $p || defined $m;
     return sprintf('memory in use is %.0f%%, above %d%%', $m->{pct}, $max_mem) if $m && $m->{pct} > $max_mem;
     # No swapping is tolerated: a machine that is paging out right now has no room.
     my $s0 = swap_mb($v);
-    return '' unless defined $s0;
+    if (!defined $s0) { probe_failed('swap'); return '' }
     Time::HiRes::sleep($swap_dt);
     my $s1 = swap_mb(sysctl_many('vm.swapusage'));
-    return '' unless defined $s1;
+    if (!defined $s1) { probe_failed('swap'); return '' }
     my $grew = $s1 - $s0;
     return sprintf('swap grew by %.0f MB in %g s', $grew, $swap_dt) if $grew > 16;
     return '';

@@ -138,6 +138,33 @@ check "load, pressure, swap and memory size come in one call" "$(awk '/vm.loadav
 HEAVY_SYSCTL="$T/sysctl_count" "$BIN" --status >/dev/null 2>&1
 check "--status makes 2 sysctl calls: the cpu count and one batch" "$(wc -l <"$SYSCTL_LOG" | tr -d ' ')" 2
 
+# A probe that fails is reported, once per run on stderr, and its gate is off; with no probe at all the machine is "busy".
+cat > "$T/sysctl_drop" <<'DROP'
+#!/bin/sh
+# the real sysctl, except that the keys in $SYSCTL_DROP do not exist
+keys=; for k in "$@"; do case "$k" in -n) ;; *) case " $SYSCTL_DROP " in *" $k "*) ;; *) keys="$keys $k" ;; esac ;; esac; done
+[ -n "$keys" ] || exit 1
+if [ "$1" = -n ]; then exec /usr/sbin/sysctl -n $keys; else exec /usr/sbin/sysctl $keys; fi
+DROP
+chmod +x "$T/sysctl_drop"
+PRESSURE=kern.memorystatus_vm_pressure_level
+fresh probefail
+HEAVY_SYSCTL="$T/sysctl_drop" SYSCTL_DROP=$PRESSURE "$BIN" 5 true 2>"$T/pf.err"; check "a failed pressure probe: the job still runs" $? 0
+check "a failed pressure probe is reported" "$(cat "$T/pf.err")" "heavy: the pressure probe failed; the pressure gate is off for this run"
+HEAVY_SYSCTL="$T/sysctl_drop" SYSCTL_DROP=$PRESSURE HEAVY_MAX_MEM=0 HEAVY_MAX_WAIT=1 "$BIN" 5 true 2>"$T/pf.err"; check "a gate that waits for a second polls many times" $? 75
+check "a failed probe is reported once per run, not once per poll" "$(grep -c 'pressure probe failed' "$T/pf.err")" 1
+HEAVY_SYSCTL="$T/sysctl_drop" SYSCTL_DROP=hw.memsize "$BIN" 5 true 2>"$T/pf.err"; check "a failed memory probe: the job still runs" $? 0
+check "a failed memory probe is reported" "$(cat "$T/pf.err")" "heavy: the memory probe failed; the memory gate is off for this run"
+HEAVY_SYSCTL="$T/sysctl_drop" SYSCTL_DROP=vm.swapusage "$BIN" 5 true 2>"$T/pf.err"; check "a failed swap probe: the job still runs" $? 0
+check "a failed swap probe is reported" "$(cat "$T/pf.err")" "heavy: the swap probe failed; the swap gate is off for this run"
+HEAVY_SYSCTL="$T/sysctl_drop" SYSCTL_DROP=vm.loadavg HEAVY_MAX_LOAD=0 "$BIN" 5 true 2>"$T/pf.err"; check "with the load probe failed, the load gate is off" $? 0
+check "a failed load probe is reported" "$(cat "$T/pf.err")" "heavy: the load probe failed; the load gate is off for this run"
+HEAVY_SYSCTL="$T/sysctl_drop" SYSCTL_DROP="vm.loadavg $PRESSURE hw.memsize" HEAVY_MAX_WAIT=1 "$BIN" 5 true 2>"$T/pf.err"; check "with no load, pressure and memory probe, the job waits and gives up (75)" $? 75
+case $(cat "$T/pf.err") in *"no machine probe works"*) ok "and says why" ;; *) bad "the give-up note did not say the probes failed: $(head -3 "$T/pf.err")" ;; esac
+st=$(HEAVY_SYSCTL="$T/sysctl_drop" SYSCTL_DROP=$PRESSURE "$BIN" --status 2>/dev/null)
+check "--status names a failed probe in its first line" "$(printf '%s\n' "$st" | head -1)" "heavy: probes failing: pressure; their gates are off"
+check "--status with every probe working has no such line" "$("$BIN" --status 2>/dev/null | grep -c 'probes failing')" 0
+
 fresh six
 for n in 1 2 3 4 5 6; do job "$BIN" "N$n" 2 -w 1 & done
 wait

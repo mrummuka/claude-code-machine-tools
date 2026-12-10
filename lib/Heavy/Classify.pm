@@ -56,8 +56,9 @@ my $heads;
 sub classify {
     my ($text, %o) = @_;
     require POSIX;
+    my $here = POSIX::getcwd() // '/';
     local $C = { units => $o{units} || $ENV{HEAVY_UNITS} || 4, cfg => $o{config_dir} // Heavy::Rules::config_dir(),
-                 cwd => $o{cwd} // POSIX::getcwd() // '/', depth => 0, funcs => {}, exported => {}, seen => {}, calling => {}, lay => {} };
+                 cwd => Heavy::Resolve::abspath($here, $o{cwd} // $here), depth => 0, funcs => {}, exported => {}, seen => {}, calling => {}, lay => {} };
     return summary(string($text));
 }
 

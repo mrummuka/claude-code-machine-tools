@@ -90,6 +90,40 @@ other job; it is never run bare. The one exception, for an upgrade window: a cal
 older `heavy` that made no leases (a `perl` running a script called `heavy`) still runs without units; a shell that merely
 mentions `heavy` in its command line does not qualify.
 
+### Classifying a command
+
+`heavy classify` says what a shell command line would be to `heavy`, without running it. The classifier is the base of
+the guard and the log that come later; for now it is a command you can run and a table you can edit.
+
+```
+$ heavy classify -- 'git status | grep M; ./mvnw -T 2 verify'
+heavy  width 2  mem 4G  limit 1800s  (b:mvn)
+  light  (b:basics)  git status
+  light  (b:basics)  grep M
+  heavy 2  (b:mvn)  mvn -T 2 verify
+```
+
+The verdicts are `light` (no queue needed), `quick` (a short single check), `heavy`, `install` (package installs:
+width 1, limit 600 s), `service` (a long-lived server or watcher), `unknown` and `wrapped` (everything in the line is
+already under `heavy`). A line takes the most severe verdict of its parts; its width is the largest of a list's
+parts and the sum of a pipeline's, capped at the units. `--json` prints the whole result, `--cwd DIR` classifies as
+if run there.
+
+It reads the line the way a shell would, but runs nothing and expands nothing: wrappers (`env`, `time`, `nice`,
+`sudo`, `timeout` ...), runners (`npx`, `uv run`, `bundle exec` ...), `sh -c '...'`, `xargs`, `find -exec`, heredocs,
+functions and `cd` are followed; `npm run NAME` is looked up in the `package.json` of the directory, a local script
+and a `pre-push` or `pre-commit` hook are read (64 KiB, one level), and `python -c` is read for `subprocess` calls. What
+it cannot read (an unbalanced quote, a command name that comes from a variable, a script that starts a script) is
+`unknown`, never a guess. A `HEAVY_*` assignment that would take a call out of the queue is not wrapped.
+
+Rules are lines of `verdict [-w N] [-m SIZE] [-t SECONDS] [-n NAME] pattern`; the pattern is a glob (`*` and `?`,
+anchored, over the normalised command) and the first match wins. The layers, in order: the repository's
+`.heavy/rules` once trusted, the user's `$HEAVY_CONFIG_DIR/rules` (default `~/.config/heavy/rules`), the built-in
+table ([`share/heavy/rules.default`](share/heavy/rules.default)), and the repository's file while it is not trusted,
+where a line can only tighten (`heavy`, `install`, `service`), never loosen. `heavy trust [FILE|DIR]` records the
+SHA-256 of the repository's rules file in `$HEAVY_CONFIG_DIR/trusted`; any edit makes it untrusted again.
+`heavy check-rules [FILE...]` reports every bad line with its number and exits 1.
+
 ### Leftovers
 
 When a job ends (on its own, by its limit, or on a signal), `heavy` stops what it left behind (TERM, then KILL after
@@ -138,7 +172,9 @@ To wire the hook, add this to `~/.claude/settings.json` (it needs `jq`):
 for t in tests/test_*.sh hooks/test_junk_identity_guard.sh; do bash "$t"; done
 ```
 
-`tests/test_heavy.sh` takes about two minutes and uses its own `HEAVY_DIR`, so it neither waits on nor
+`tests/test_classifier.sh` (about 1 s) runs the classifier's unit tests, its corpus (`tests/classifier/corpus.tsv`, one
+command and its expected verdict per row, with fixtures beside it) and the `classify`, `check-rules` and `trust`
+subcommands. `tests/test_heavy.sh` takes about two minutes and uses its own `HEAVY_DIR`, so it neither waits on nor
 blocks the real queue; run it directly, never under `heavy` (a nested `heavy` would only run the command, not test
 it). `tests/test_mine.sh` needs `node`.
 

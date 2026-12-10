@@ -85,7 +85,10 @@ heavy	2	nested	cd sub && npm test
 heavy	2	nested	pushd sub && npm test
 heavy	2	nested	(cd sub; npm test)
 unknown	-	nested	npm test
+unknown	-	nested	(cd sub); npm test
+heavy	2	nested	cd sub; (cd ..); npm test
 unknown	-	npm-cycle	npm run a
+unknown	-	npm-fanout	npm run a
 unknown	-	npm-cycle	npm run b
 heavy	2	npm-pre	npm test
 heavy	2	npm-runall	npm run all

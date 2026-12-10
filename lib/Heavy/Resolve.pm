@@ -130,8 +130,8 @@ sub script_text {
 }
 
 # The pre-push or pre-commit hook for the repository around $dir: { path, exec } or undef. The hooks directory is
-# core.hooksPath from the repository's config when it has one, else <git dir>/hooks; a path ending in /_ (husky) holds
-# stubs, so the directory above it is looked at first. A worktree's .git is a file naming its own directory, which names
+# core.hooksPath from the repository's config when it has one, else <git dir>/hooks; a path ending in /_ (husky 9) holds
+# stubs that run the files one directory up. `exec` says whether git would run it (the file, or the stub, is executable). A worktree's .git is a file naming its own directory, which names
 # the common one.
 sub git_hook {
     my ($dir, $hook) = @_;
@@ -149,9 +149,12 @@ sub git_hook {
         if ($sect eq 'core' && /^\s*hooksPath\s*=\s*(.*?)\s*$/i) { ($hp = $1) =~ s/^"(.*)"$/$1/ }
     }
     my $hdir = defined $hp && length $hp ? abspath($root, $hp) : "$common/hooks";
-    for my $d ($hdir =~ m{/_$} ? (abspath($hdir, '..'), $hdir) : ($hdir)) {
-        return { path => "$d/$hook", exec => -x "$d/$hook" ? 1 : 0, root => $root } if -f "$d/$hook";
+    if ($hdir =~ m{/_$}) {    # husky 9: git runs the stub in _/, which runs the person's file one directory up (no exec bit needed)
+        my $user = abspath($hdir, '..') . "/$hook";
+        return undef unless -f $user;
+        return { path => $user, exec => -x "$hdir/$hook" ? 1 : 0, root => $root };
     }
+    return { path => "$hdir/$hook", exec => -x "$hdir/$hook" ? 1 : 0, root => $root } if -f "$hdir/$hook";
     return undef;
 }
 

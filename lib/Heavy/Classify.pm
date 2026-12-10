@@ -218,7 +218,7 @@ sub cmd {
     if (@{$n->{words}}) {
         my $st = { over => [], limit => 0, forge => 0, heredoc => $n->{heredoc} };
         note_assign($st, $_->[0], $_->[1]) for @{$n->{assigns}};
-        push @r, simple($n->{words}, $st);
+        push @r, simple(subst_params($n->{words}), $st);
     }
     return @r ? seq(@r) : res();
 }
@@ -250,7 +250,7 @@ sub simple {
         my $name = $h->{s};
         my $slash = $name =~ m{/};
         my $base = $slash ? (split m{/}, $name)[-1] // '' : $name;
-        return call_function($name, $st) if !$slash && $C->{funcs}{$name};
+        return call_function($name, $st, $w) if !$slash && $C->{funcs}{$name};
         if ((my $wr = $WRAP{$base}) && (!$slash || $name =~ m{^/})) {
             if ($base eq 'command' && @$w > 1 && $w->[1]{s} =~ /^-[vV]$/) { return res(mk('light', {}, 'x:command-v', join(' ', map { $_->{s} } @$w), $st)) }
             $st->{limit} = 1 if $wr->{limit};
@@ -363,12 +363,29 @@ sub which_head {
     return undef;
 }
 
+# The words of a command inside a function with the call's arguments put in: "$@", $@, $*, $1 ... $9. "$*" is one word.
+sub subst_params {
+    my ($words) = @_;
+    my $p = $C->{params} or return $words;
+    my @o;
+    for my $w (@$words) {
+        if ($w->{dyn} && $w->{s} =~ /^\$(?:\{[@*]\}|[@*])\z/) {
+            if ($w->{raw} =~ /^"/ && $w->{s} =~ /\*/) { push @o, { s => join(' ', map { $_->{s} } @$p), raw => '', dyn => (grep { $_->{dyn} } @$p) ? 1 : 0, subs => [] } }
+            else { push @o, @$p }
+        } elsif ($w->{dyn} && $w->{raw} !~ /^'/ && $w->{s} =~ /^\$\{?([1-9])\}?\z/) {
+            if (defined $p->[$1 - 1]) { push @o, $p->[$1 - 1] } elsif ($w->{raw} =~ /^"/) { push @o, dummy('') }
+        } else { push @o, $w }
+    }
+    return \@o;
+}
+
 sub call_function {
-    my ($name, $st) = @_;
+    my ($name, $st, $w) = @_;
     charge(10);
     return res(unk('x:function', $name, $st, 'recursive or too deep')) if $C->{calling}{$name} || $C->{depth} > $MAX_DEPTH;
     local $C->{calling}{$name} = 1;
     local $C->{depth} = $C->{depth} + 1;
+    local $C->{params} = [ @$w[1 .. $#$w] ];
     return node($C->{funcs}{$name});
 }
 

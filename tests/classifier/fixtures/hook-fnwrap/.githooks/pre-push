@@ -1,0 +1,3 @@
+#!/bin/sh
+run() { perl -e 'alarm shift; exec @ARGV' 600 "$@"; }
+run mvn test

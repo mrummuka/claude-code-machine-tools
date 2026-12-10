@@ -375,6 +375,34 @@ heavy	3	hook-husky	git push
 heavy	3	hook-default	git push
 heavy	3	hook-worktree	git push
 unknown	-	hook-unknown	git push
+heavy	3	hook-husky9	git push
+light	-	hook-husky9	git push --no-verify
+light	-	hook-husky9-nouser	git push
+light	-	hook-husky9-nostub	git push
+light	-	hook-husky9-nostubfile	git push
+unknown	-	hook-dynpath	git push
+unknown	-	hook-pyvar	git push
+heavy	3	hook-fnwrap	git push
+unknown	-	hook-partial	git push
+# functions get the arguments of their call
+heavy	3	-	run() { "$@"; }; run mvn test
+heavy	3	-	run() { $@; }; run mvn test
+heavy	3	-	run() { $*; }; run mvn test
+unknown	-	-	run() { "$*"; }; run mvn test
+heavy	3	-	run() { perl -e 'alarm shift; exec @ARGV' 600 "$@"; }; run mvn test
+heavy	3	-	heavy() { shift; "$@"; }; heavy 600 mvn test
+heavy	3	-	f() { shift; shift; "$@"; }; f 1 2 mvn test
+heavy	3	-	run() { mvn "$@"; }; run test
+heavy	3	-	run() { "$1" test; }; run mvn
+heavy	3	-	run() { echo "$1"; mvn "$2"; }; run a test
+light	-	-	run() { echo hi; }; run mvn test
+light	-	-	run() { "$@"; }; run
+light	-	-	run() { "$@"; }; run ls
+unknown	-	-	run() { "$@"; }; run "$X" test
+unknown	-	-	run() { "$1"; }; run
+unknown	-	-	run() { x$1; }; run mvn
+unknown	-	-	"$@"
+wrapped	-	-	run() { heavy -w 3 600 "$@"; }; run mvn test
 light	-	hook-nonexec	git push
 heavy	3	hook-heavy	bash -c "git push"
 heavy	3	hook-heavy	cd . && git push

@@ -74,4 +74,12 @@ $r = c('frobnicate x', cwd => "$T/repo");
 is($r->{verdict}, 'heavy', 'an untrusted repo rule may tighten');
 is($r->{width}, 4, 'the tightening rule sets the width');
 
+# --- a hook that cannot be resolved stays unknown, and says so --------------------------------------------------------------
+mkdir "$T/hk" or die; mkdir "$T/hk/.git" or die; mkdir "$T/hk/.git/hooks" or die;
+open $h, '>', "$T/hk/.git/hooks/pre-push" or die; print $h "#!/bin/sh\n\"\$PY\" -m pytest\n"; close $h; chmod 0755, "$T/hk/.git/hooks/pre-push";
+$r = c('git push', cwd => "$T/hk");
+is($r->{verdict}, 'unknown', 'a hook that runs a command held in a variable is unknown, not light');
+like($r->{findings}[0]{note} // '', qr/could not be resolved/, '... and the finding says the hook could not be resolved');
+is($r->{findings}[0]{reason}, 'x:git-hook', '... naming the hook as the reason');
+
 done();

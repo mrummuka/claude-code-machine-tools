@@ -19,6 +19,14 @@ $STRUCT{cd} = $STRUCT{pushd} = sub {
     return res(mk('light', {}, "x:$nh", $norm, $st));
 };
 
+# `shift [N]` inside a function drops the first arguments of its call.
+$STRUCT{shift} = sub {
+    my ($w, $st, $nh, $norm, $args) = @_;
+    my $n = @$args && $args->[0] =~ /^[0-9]+\z/ ? $args->[0] : 1;
+    splice @{$C->{params}}, 0, $n if $C->{params};
+    return res(mk('light', {}, 'x:shift', $norm, $st));
+};
+
 $STRUCT{export} = $STRUCT{declare} = $STRUCT{typeset} = sub {
     my ($w, $st, $nh, $norm, $args) = @_;
     return undef if $nh ne 'export' && !grep { /^-[a-zA-Z]*x/ } @$args;
@@ -188,7 +196,7 @@ $STRUCT{git} = sub {
     my $r = do { local $C->{script} = 1; string($text) };
     $C->{cwd} = $save;
     my $f = collapse($r, 'x:git-hook', $norm, $st);
-    @$f{qw(verdict)} = ('light') if $f->{verdict} eq 'unknown';    # a hook that runs nothing we know is no reason to hold the push
+    $f->{note} = 'the hook could not be resolved: ' . ($f->{via} // 'unknown') if $f->{verdict} eq 'unknown';
     return res(final($f, $norm));
 };
 

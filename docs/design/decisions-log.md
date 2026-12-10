@@ -35,7 +35,7 @@ Common fields in every record:
 | `v` | `2` | schema version (2 = shape records) |
 | `sess` | `claude:3f2a...` | session key (heavy-v2.md 4.4); `none` if unknown |
 | `pid` | `81386` | the writing process |
-| `job` | `1765130000-81386` | job id: start epoch and the wrapper's pid; present on job events and on guard records that led to a job (`heavy explain` joins on it) |
+| `job` | `81386.1765130000` | job id as `heavy` already makes it: the wrapper's pid and the start epoch, the same string as `HEAVY_JOB` and the lease's name; present on job events and on guard records that led to a job (`heavy explain` joins on it) |
 | `cwd` | `~/src/app` | working directory with the home directory shown as `~` |
 
 Command fields (section 5), on every record that concerns a command:
@@ -54,9 +54,15 @@ Command fields (section 5), on every record that concerns a command:
 | `cmd` | | only in `redacted` mode (section 5) |
 
 Other event-specific fields are flat (no nesting deeper than one array) and named consistently:
-`width`, `mem`, `limit`, `why` (gate reason text), `rc`, `wall`, `cpu_user`, `cpu_sys`, `peak_rss`,
-`waited`, `units`, `agent`, `tool_use_id`, `mode`, `dur_ms` (the guard's own run time), and the
-power fields `power` (`ac`, `battery`, `charging`), `battery_pct`, `low_power`.
+`width`, `mem`, `limit`, `why` (gate reason text), `rc`, `wall`, `cpu` (the job tree's CPU
+seconds, from the sampler), `peak_rss`, `cores_avg` (`cpu / wall`), `cores_p90` (p90 of the
+samples, each throttled sample counted as its unthrottled estimate `cores / duty`, as the
+throttle itself computes it), `throttled_s`, `leftovers` (processes the end sweep stopped),
+`measured` (false under `HEAVY_ENFORCE=off` or when the job ended before its first sample),
+`enforce` (the `HEAVY_ENFORCE` value), `duty`, `waited`, `units`, `agent`, `tool_use_id`, `mode`,
+`dur_ms` (the guard's own run time), `overrides` (names of `HEAVY_*` variables the caller set,
+never their values), and the power fields `power` (`ac`, `battery`, `charging`), `battery_pct`,
+`low_power`.
 
 A record is at most 4 KiB; `flags` is cut first, then other text fields, so the limit always holds
 (section 4).
@@ -75,15 +81,19 @@ A record is at most 4 KiB; `flags` is cut first, then other text fields, so the 
 | `gate.launch` | phase 5 only, if the gate is built | `decision` (allow, hold-allow, deny), `held_s`, `why`, `agent_type` |
 | `gate.busy`, `gate.calm` | machine state transitions (once per transition, machine-wide) | `why` |
 | `probe.error`, `probe.mismatch` | a probe failed or disagreed (deduplicated hourly) | `source`, `error` |
-| `job.queued` | a job took a ticket | command fields, `width`, `mem`, `limit`, `rank` |
+| `job.queued` | a job took a ticket | command fields, `width`, `mem`, `limit`, `rank`, `overrides` |
 | `job.wait` | first wait, then every 60 s of waiting, and on a change of reason | `why`, `waited`, power fields |
-| `job.start` | units taken | `waited`, `units`, `mem`, power fields |
-| `job.end` | the job ended | `rc`, `wall`, `cpu_user`, `cpu_sys`, `peak_rss`, `class`, `rule`, `signal` |
-| `job.timeout` | the limit fired | `limit` |
+| `job.start` | units taken | `waited`, `units`, `mem`, `enforce`, power fields |
+| `job.overrun` | the sampler's overrun report (today one stderr line per episode) | `cores`, `width`, `action` (`throttle`, `warn`, `kill`, `warn-nohelper`) |
+| `job.throttle` | throttling starts or ends (today: "no longer throttled" on stderr) | `state` (`on`, `off`), `duty`, `cores` (unthrottled estimate) |
+| `job.end` | the job ended | `rc`, `wall`, `cpu`, `cores_avg`, `cores_p90`, `throttled_s`, `leftovers`, `measured`, `peak_rss`, `class`, `rule`, `signal`; `rc` 76 with `why` `width` or `memory` |
+| `job.timeout` | the limit fired | `limit`, `throttled_s` (stopped time counts against the limit, heavy-v2.md F4) |
 | `job.giveup` | exit 75 | `waited`, `why` |
-| `job.quick`, `quick.misuse` | `--quick` run, and one that was not quick | `wall`, `cpu` |
-| `held.nested`, `held.forged`, `held.degraded`, `held.legacy` | nested call outcomes | `outer` (pid), `reason` |
-| `res.exceeded`, `res.killed` | memory over reservation | `mem`, `peak_rss` |
+| `job.quick`, `quick.misuse` | `--quick` run, and one that was not quick | `wall`, `cpu`, `cores_avg` |
+| `held.nested` | a nested call charged its lease | `lease`, `pool` (the lease's width), `width`, `waited` |
+| `held.forged`, `held.legacy` | a nested call refused (queued normally) or run under the legacy rule (heavy-v2.md 5.3) | `outer` (pid), `reason` |
+| `held.giveup` | a nested call gave up waiting for its lease's units (exit 75) | `lease`, `pool`, `waited` |
+| `res.exceeded`, `res.killed` | memory over reservation (`res.killed` ends with exit 76) | `mem`, `peak_rss` |
 | `urgent.set`, `urgent.off` | `--urgent` | `until` |
 | `container.detached`, `container.stopped` | see containers.md | `ids`, `project` |
 | `trust.add`, `trust.invalid` | repo rules trusted, or a trusted file changed | `path` (with `~`), `sha` (of the rules file, not a command) |
@@ -237,21 +247,28 @@ decoding).
 | Command | Output |
 |---|---|
 | `heavy log [-n N] [--since 2h] [--ev would_deny,quick.misuse] [--mine \| --session KEY] [--cmd TEXT] [--json]` | recent records, one line each, human-readable unless `--json` |
-| `heavy explain JOB \| --cmd TEXT` | the story of one job: queued, each wait reason with durations, power state, start, end, peak memory, CPU, and the guard decision that led to it |
+| `heavy explain JOB \| --cmd TEXT` | the story of one job: queued, each wait reason with durations, power state, start, overruns and throttled time (and whether that is why it timed out), leftovers stopped, end, peak memory, CPU, measured against declared cores, and the guard decision that led to it |
 | `heavy guard report [--since 7d] [--by rule\|session\|class\|shape] [--fp]` | would-denies or denies, false-positive review, readiness for enforce (guard-hook.md section 2) |
-| `heavy report bypass` | `--quick` runs and misuse per session; forged or legacy `HEAVY_HELD`; guard errors |
+| `heavy report bypass` | `--quick` runs and misuse per session; forged and legacy nested calls; jobs with `HEAVY_*` overrides; guard errors |
 | `heavy report unknown` | the most frequent unknown shapes, with call counts and total duration |
 | `heavy report fn [--corpus]` | false-negative candidates and the false-negative share (classifier.md section 9); with `--corpus`, template corpus rows |
 | `heavy report gates` | how long the machine was busy and why, per day; gate trips by reason; time on battery |
 | `heavy report launches` | launches made while busy and while calm, what followed in 10 minutes, and the gate-building criterion (guard-hook.md section 6) |
 | `heavy report mem` | peak memory per class and rule (median, p90, max) against reservations |
 | `heavy suggest-memory` | proposed per-class reservations with the "enough data" rule (machine-probes.md section 6) |
+| `heavy report width` | per class and rule: declared `-w` (median), `cores_avg` and `cores_p90` (median over jobs), share of jobs that overran, throttled time; the classifier's width hint beside them |
+| `heavy suggest-width [--since 30d] [--class CLASS] [--json]` | the sibling of `suggest-memory`, with the same "enough data" rule: proposed width = the p90 over jobs of `cores_p90`, rounded up, capped at the unit count; the runner flag that matches it (`--maxWorkers=N`, `-n N`, `-T N`, `-j N`); a rule line to paste (`heavy -w 3 npm run test`); "classifier hint off" when the built-in hint differs by a unit or more (a corpus and rule candidate, classifier.md section 9). Never writes a rules file |
 | `heavy report guard` | guard run-time distribution per path, guard errors |
 
-`--status` gains lines at the top when there is something to say: probe failures and guard errors
-in the last 24 hours, the power state when not on AC, and "guard silent for session ..." (a session
-ran `heavy` jobs in the last hour but has no `call.start` record: its hooks are off or the plugin
-is not enabled there). `heavy doctor` runs the fuller check (packaging.md section 6).
+`--status` already shows, under each job, `measured X cores of N declared` (with
+`; over its width, throttled to D%` when throttled) and, when the load is above the limit, the jobs
+over their width (8a19dbb). v2 adds memory to that line (`measured 1.9 cores of 3 declared, 2.3 GB,
+peak 3.1 GB`, and `of 4.0 GB reserved` with `-m`), one line per job for nested jobs on its lease
+(`nested: 2 of 3 lease units in use`), and command text escaped by the function below. It gains
+lines at the top when there is something to say: probe failures and guard errors in the last 24
+hours, the power state when not on AC, and "guard silent for session ..." (a session ran `heavy`
+jobs in the last hour but has no `call.start` record: its hooks are off or the plugin is not
+enabled there). `heavy doctor` runs the fuller check (packaging.md section 6).
 
 ## 7. Testing
 

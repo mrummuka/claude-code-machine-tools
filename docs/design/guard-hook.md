@@ -78,7 +78,9 @@ heavy guard report [--since 7d] [--by rule|session|class|head] [--fp] [--json]
    whole period.
 5. The suggested commands were valid: in at least 90% of would-denies that the agent later ran
    wrapped, the wrapped form was the guard's suggestion or equivalent (the classifier's width and
-   limit hints were accepted, not edited away).
+   limit hints were accepted, not edited away), and at most 10% of those jobs overran their width
+   (`job.overrun`, which `heavy` measures already). A suggestion whose width the job then exceeds
+   would slow every job it teaches through throttling.
 
 The checklist advises; the person decides. Switching back is one command and takes effect at the
 next shell call.
@@ -132,7 +134,8 @@ apply in every mode.
 | light, unknown | n/a | pass (unknown is logged) |
 | quick | has a time limit or `heavy --quick` | pass |
 | quick | no limit | deny: "add a time limit: `heavy --quick 120 <cmd>`" |
-| heavy | `heavy` (not `--quick`) | pass; width advice in `additionalContext` when the given `-w` is below the hint |
+| heavy | `heavy` (not `--quick`) | pass; advice in `additionalContext` when the given `-w` is below the hint, or when the runner's worker flag is missing so the runner defaults to all cores (`heavy` would throttle it to `-w`: slower, not lighter). From phase 3 the hint is the measured one (`suggest-width`) when the class has enough data |
+| any of the above | `heavy` with `HEAVY_DIR`, `HEAVY_UNITS`, `HEAVY_MAX_LOAD`, `HEAVY_MAX_MEM`, `HEAVY_HELD`, `HEAVY_LEASE` or `HEAVY_ENFORCE=off\|warn` set on the line | as not wrapped (the call leaves the shared queue or its checks); `overrides` logged. `HEAVY_SWEEP=off`, `HEAVY_KEEP`, `HEAVY_GRACE`, `HEAVY_MAX_WAIT` pass and are logged |
 | heavy | `heavy --quick`, hint width 1 | pass (audited by `--quick` itself) |
 | heavy | `heavy --quick`, hint width above 1 | deny: "this is not quick: `heavy -w 3 ...`" |
 | heavy | no | deny with the wrapped form |
@@ -155,6 +158,7 @@ machine's queue:
   heavy -w 3 1800 mvn -T 3 test
 
 Run it with run_in_background: the queue can wait up to 15 min before the job starts.
+heavy measures it: above 3 cores it is slowed down to fit.
 Exit 75 = the machine stayed busy (retry later), 142 = the 1800 s limit fired (a hang).
 A single test class is quick: heavy --quick 300 mvn -Dtest=MyTest test
 ```
@@ -170,6 +174,10 @@ Rules for the message:
   default of 2 minutes when absent).
 - Concurrency flags (`-T 3`, `--maxWorkers=3`, `-n 3`, `--workers=2`, `-j 3`) are suggested
   only when the original has none, so the job does not keep more cores busy than it reserved.
+  Since `heavy` throttles a job above 1.5 times its width, a missing flag now costs the agent
+  time, which the message says in one line.
+- For Gradle, `--no-daemon` is always suggested: `heavy`'s end sweep stops a daemon the job
+  started (heavy-v2.md, finding F2), so a daemon's warm-up is paid and then thrown away.
 - `-m SIZE` appears only when the command's class has a reservation that the person set in a rules
   file (from `heavy suggest-memory`, machine-probes.md section 6). Until then, suggestions carry
   width and limit only.
@@ -191,6 +199,9 @@ Design choices that keep the common path cheap:
   `readline`.
 - No state is read on the common path (no probe, no lock directory, no log reading).
 - One write: the calls log's start record (below).
+- Nothing of `heavy`'s job machinery runs here: the sampler (about 1.2 to 1.5% of a core per
+  running job) and the end sweep (about 55 ms per job) belong to `heavy` processes, so they cost
+  the guard nothing.
 
 The calls log needs a start time for every shell call to compute durations, including the calls
 the prefilter passes (that is where false negatives hide). Options:
@@ -306,8 +317,10 @@ machine state; phase 2 adds the probe fields and the report.
 The plugin's `Agent|Task` hook runs the guard, which never holds or denies a launch. It appends one
 `launch` record: session key, `agent_type`, whether the launcher is itself a subagent (`agent_id`
 present), and the machine state from the probe snapshot (load, memory in use, pressure, swap-out
-rate, thermal level, power, units in use, jobs waiting, and whether the gates below would call the
-machine busy). Cost: a probe cache hit and one append (budget in heavy-v2.md 5.5).
+rate, thermal level, power, units in use, jobs waiting, jobs over their width and throttled (read
+from the measure files `heavy` already writes, one small file per running job), and whether the
+gates below would call the machine busy). Cost: a probe cache hit, a directory read, and one
+append (budget in heavy-v2.md 5.5).
 
 `heavy report launches [--since 14d]` joins each launch with what followed in the next 10 minutes,
 machine-wide: `gate.busy` transitions, jobs that gave up with exit 75, and the longest queue wait
@@ -404,7 +417,9 @@ names.
   `HEAVY_CONFIG_DIR`, `HEAVY_STATE_DIR`, `HEAVY_DIR` in a temp dir and compares. Cases, each in
   observe and enforce mode: pass, deny (observe: silent pass plus a `guard.would_deny` record with
   the suggestion), deny with compound edit, install, quick with and without limit, service with and
-  without background, wrapped with low width (advice), `observe_hint`, rewrite-simple accept and
+  without background, wrapped with low width (advice), wrapped without the runner's worker flag
+(advice), wrapped with each `HEAVY_*` override (not wrapped) and with `HEAVY_SWEEP=off` (pass),
+`heavy -w3`, `--width 3` and `--width=3` spellings, `observe_hint`, rewrite-simple accept and
   refuse, `heavy trust` and `heavy guard enforce` refusals (in both modes), malformed JSON, empty
   stdin, missing fields, huge command. Copilot cases (`toolArgs` as string and as object) are added
   with the deferred adapter.

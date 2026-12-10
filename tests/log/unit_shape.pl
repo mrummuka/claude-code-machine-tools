@@ -57,6 +57,7 @@ my @shapes = (
     ['curl -H "Authorization: Bearer s3cr3t-fake" https://u:p4ss@host/x', 'curl', undef, '-H',        4],
     ['PGPASSWORD=hunter2x psql -p hunter2x -h db',        'psql',    undef,       '-p,-h',           2],
     ['mysql -phunter2x -u root',                          'mysql',   undef,       '-u',              2],
+    ['mysql -pab -u root',                                'mysql',   undef,       '-u',              2],
     ['tar -xzvf backup.tgz',                              'tar',     undef,       '-xzvf',           1],
     ['ls -la --color=auto',                               'ls',      undef,       '-la,--color',     0],
     ['x --a --b --a --c',                                 'x',       undef,       '--a,--b,--c',     0],
@@ -85,6 +86,10 @@ for my $r (@shapes) {
     ok(!defined $f->{sub}, 'a path is not a verb');
     ($f) = rec('docker abcdef0123456789abcdef');
     ok(!defined $f->{sub}, 'a run of 16 hex characters is not a verb');
+    ($f) = rec('docker 1234567890123456');
+    ok(!defined $f->{sub}, '... also when it is all digits (no letter to make it look like a token)');
+    ($f) = rec('docker deadbeefdeadbeefdead');
+    ok(!defined $f->{sub}, '... or all hex letters');
     ($f) = rec('docker Ab3dEf7hIj1kLm9nOp2q');
     ok(!defined $f->{sub}, 'nor a run of 16 or more letters and digits that looks like a token');
     ($f) = rec('docker composeverylongwordnumberone');

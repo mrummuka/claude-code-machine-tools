@@ -272,6 +272,19 @@ sub fresh { system('rm', '-rf', $S); Heavy::Log::reset(); @warn = () }
     is(join(',', sort grep { /^\.key/ } readdir $dh), '', '... no temporary key files are left behind');
 }
 
+# --- quick_misuse: the limits of design 5.4 ---------------------------------------------------------------------------------
+{
+    is(Heavy::Log::quick_misuse(30, 1), '', 'quick_misuse: exactly 30 s of wall time is still quick');
+    is(Heavy::Log::quick_misuse(30.2, 0.1), 'wall', '... a little over is not');
+    is(Heavy::Log::quick_misuse(10, 1.5), '', 'exactly 1.5 cores on average is still quick');
+    is(Heavy::Log::quick_misuse(10, 1.6), 'cores', '... a little over is not');
+    is(Heavy::Log::quick_misuse(10, 1.9), 'cores', '... 1.9 cores neither');
+    is(Heavy::Log::quick_misuse(31, 3), 'wall,cores', 'both reasons, joined by a comma');
+    is(Heavy::Log::quick_misuse(0.5, 8), '', 'a burst under a second is no load, whatever its cores');
+    is(Heavy::Log::quick_misuse(1, 8), 'cores', '... from a second of wall time on it counts');
+    is(Heavy::Log::quick_misuse(5, 0.9, wall => 4, cores => 0.5), 'wall,cores', 'the limits can be lowered for a test');
+}
+
 # --- rotation ------------------------------------------------------------------------------------------------------------
 {
     fresh();
@@ -290,6 +303,12 @@ sub fresh { system('rm', '-rf', $S); Heavy::Log::reset(); @warn = () }
     is(-s "$S/decisions.jsonl.1", $size, '... whole');
     is(scalar(lines("$S/decisions.jsonl")), 1, '... and the new file has the new record');
     ok(-e "$S/rotate.lock" && mode("$S/rotate.lock") eq '0600', 'rotate.lock is 0600');
+    # one byte over is already over
+    system('rm', '-rf', $S); mkdir $S, 0700;
+    open $f, '>', "$S/decisions.jsonl" or die; print $f $line x 10, "\n"; close $f;
+    is(-s "$S/decisions.jsonl", 1001, 'fixture: one byte above the maximum');
+    Heavy::Log::event('job.quick', wall => 3);
+    ok(-e "$S/decisions.jsonl.1", 'one byte above the maximum is rotated');
     # four generations at most
     for my $i (1 .. 6) {
         open $f, '>>', "$S/decisions.jsonl" or die; print $f $line x 12; close $f;

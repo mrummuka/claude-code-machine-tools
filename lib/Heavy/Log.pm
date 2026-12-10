@@ -359,6 +359,18 @@ sub command_fields {
     return Heavy::Shape::fields(@_);
 }
 
+# Why a `--quick` run was not quick: 'wall' (more than 30 s of wall time), 'cores' (more than 1.5 cores on average), both
+# joined by a comma, or '' (heavy-v2.md 5.4). Under a second the cores figure is noise (a burst of a few hundred milliseconds
+# on many cores costs the machine nothing), so it counts only from a second of wall time on. %o: wall, cores: lower limits, for tests.
+sub quick_misuse {
+    my ($wall, $cores, %o) = @_;
+    my ($max_wall, $max_cores) = ($o{wall} // 30, $o{cores} // 1.5);
+    my @why;
+    push @why, 'wall' if $wall > $max_wall;
+    push @why, 'cores' if $wall >= 1 && $cores > $max_cores;
+    return join ',', @why;
+}
+
 # --- the --quick rate limit (heavy-v2.md 5.4) --------------------------------------------------------------------------------
 # More than HEAVY_QUICK_PER_HOUR (20) quick runs, or more than 3 quick.misuse, from one session within an hour: no more
 # `heavy --quick` for it. Counted from the last 256 KiB of decisions.jsonl, which is all the guard reads for it. Returns

@@ -343,7 +343,17 @@ sub keyed_hash {
     return substr(Digest::SHA::hmac_sha256_hex($norm, $k), 0, 16);
 }
 
-# --- the command's fields ----------------------------------------------------------------------------------------------------
+# --- what is stored of a command -------------------------------------------------------------------------------------------
+# Whether the opt-in `redacted` text is on: HEAVY_LOG=redacted, or `log_commands = redacted` in guard.conf (HEAVY_LOG wins,
+# whatever it says). Anything else is the shape only: there is no mode that keeps the text whole.
+sub redacted_mode {
+    return $ENV{HEAVY_LOG} eq 'redacted' ? 1 : 0 if defined $ENV{HEAVY_LOG} && length $ENV{HEAVY_LOG};
+    require Heavy::Rules;
+    my $conf = Heavy::Rules::slurp(Heavy::Rules::config_dir() . '/guard.conf') // return 0;
+    return $conf =~ /^[ \t]*log_commands[ \t]*=[ \t]*redacted[ \t]*$/m ? 1 : 0;
+}
+
+# The shape, class, rule and hash fields of a command (a string or a list of words), for event(): Heavy::Shape.
 sub command_fields {
     require Heavy::Shape;
     return Heavy::Shape::fields(@_);

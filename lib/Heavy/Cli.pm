@@ -81,8 +81,8 @@ sub check_rules {
     my $bad = 0;
     if (@$a) {
         for my $f (@$a) {
-            my $t = Heavy::Rules::slurp($f);
-            unless (defined $t) { print "$f: cannot read the file\n"; $bad++; next }
+            my ($t, $why) = Heavy::Rules::slurp($f);
+            unless (defined $t) { print Heavy::Rules::unusable($f, $why eq 'missing' ? 'cannot read' : $why), "\n"; $bad++; next }
             $bad += check_text($f, $t, 'r');
         }
         return $bad ? 1 : 0;
@@ -91,12 +91,15 @@ sub check_rules {
     if (@{$b->{errors}}) { print "$_\n" for @{$b->{errors}}; $bad += @{$b->{errors}} }
     else { print 'ok   ' . $b->{file} . ' (' . scalar(@{$b->{rules}}) . " rules)\n" }
     my $cfg = cfgdir();
-    my $ut = Heavy::Rules::slurp("$cfg/rules");
-    if (defined $ut) { $bad += check_text("$cfg/rules", $ut, 'u') } else { print "none $cfg/rules (no user rules)\n" }
+    my ($ut, $uwhy) = Heavy::Rules::slurp("$cfg/rules");
+    if (defined $ut) { $bad += check_text("$cfg/rules", $ut, 'u') }
+    elsif (my $e = Heavy::Rules::unusable("$cfg/rules", $uwhy)) { print "$e\n"; $bad++ }
+    else { print "none $cfg/rules (no user rules)\n" }
     require POSIX;
     my $root = Heavy::Rules::repo_root(POSIX::getcwd());
-    my $rt = defined $root ? Heavy::Rules::slurp("$root/.heavy/rules") : undef;
-    if (defined $rt) {
+    my ($rt, $rwhy) = defined $root ? Heavy::Rules::slurp("$root/.heavy/rules") : ();
+    if (my $e = defined $root ? Heavy::Rules::unusable("$root/.heavy/rules", $rwhy) : undef) { print "$e\n"; $bad++ }
+    elsif (defined $rt) {
         $bad += check_text("$root/.heavy/rules", $rt, 'r');
         my $L = Heavy::Rules::layers($root, $cfg);
         print "     $root/.heavy/rules is $L->{repo}{state}" . ($L->{repo}{state} eq 'trusted' ? '' : '; its rules that loosen are ignored (heavy trust)') . "\n";

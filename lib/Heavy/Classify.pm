@@ -26,6 +26,8 @@ our $C;    # the state of one classify() call
 my %SEV = (light => 0, unknown => 1, quick => 2, install => 3, heavy => 4, service => 5);
 my %DEF = (heavy => [2, undef, 900], install => [1, undef, 600], quick => [1, undef, 120], service => [1, undef, 3600]);
 my $MAX_DEPTH = 6;
+my $MAX_NEST = 30;      # simple commands inside simple commands (xargs xargs ..., find -exec ...)
+my $MAX_WORK = 30000;   # the work one classify() call may do: about 100 ms. Spent by parsing, expanding and rule matching.
 
 # Wrappers: they run what follows. arg = options that take a value, pos = positional words to skip, limit = sets a time limit.
 my %WRAP = (
@@ -58,9 +60,23 @@ sub classify {
     require POSIX;
     my $here = POSIX::getcwd() // '/';
     local $C = { units => $o{units} || $ENV{HEAVY_UNITS} || 4, cfg => $o{config_dir} // Heavy::Rules::config_dir(),
-                 cwd => Heavy::Resolve::abspath($here, $o{cwd} // $here), depth => 0, funcs => {}, exported => {}, seen => {}, calling => {}, lay => {} };
-    return summary(string($text));
+                 cwd => Heavy::Resolve::abspath($here, $o{cwd} // $here), depth => 0, funcs => {}, exported => {}, seen => {}, calling => {}, lay => {}, work => 0, pkgres => {} };
+    my $r = eval { string($text) };
+    if (my $e = $@) {
+        die $e unless ref $e && ref $e eq 'Heavy::Classify::Over';
+        $r = res(unk('x:budget', length $text > 80 ? substr($text, 0, 80) . '...' : $text, undef, 'too long: the line expands into more steps than are followed'));
+    }
+    return summary($r);
 }
+
+# The work of one call is bounded: every step is paid for here, and past the budget the whole call ends as unknown. The
+# rules matched are paid for by Heavy::Rules (it counts them in $Heavy::Rules::WORK).
+sub charge {
+    my ($n) = @_;
+    $C->{work} += $n;
+    die bless({}, 'Heavy::Classify::Over') if $C->{work} > $MAX_WORK;
+}
+sub charge_rules { my $n = $Heavy::Rules::WORK; $Heavy::Rules::WORK = 0; charge($n / 3) if $n }
 
 # --- results: { f => [findings], w => the width the part needs (what it contributes to a list or a pipeline) } ----------
 sub contrib { $_[0]{verdict} eq 'wrapped' ? 0 : ($_[0]{width} // 0) }
@@ -130,7 +146,9 @@ sub layers { return $C->{lay}{$C->{cwd}} //= Heavy::Rules::layers($C->{cwd}, $C-
 sub final {
     my ($f, $norm) = @_;
     my $L = layers();
-    for my $r (Heavy::Rules::find_all($L->{repo_untrusted}, $norm)) {
+    my @hits = Heavy::Rules::find_all($L->{repo_untrusted}, $norm);
+    charge_rules();
+    for my $r (@hits) {
         my ($rv, $fv) = ($SEV{$r->{verdict}}, $SEV{$f->{verdict}});
         if ($r->{loosening} || $rv < $fv) { push @{$f->{ignored}}, $r->{id}; next }
         if ($rv > $fv) {
@@ -154,6 +172,7 @@ sub known_head {
 # --- the tree ------------------------------------------------------------------------------------------------------------
 sub string {
     my ($text) = @_;
+    charge(10 + length($text) / 16);
     return res(unk('x:shell', $text, undef, 'too deep')) if $C->{depth} > $MAX_DEPTH;
     my $p = Heavy::Shell::parse($text);
     return res(unk('x:shell', length $text > 80 ? substr($text, 0, 80) . '...' : $text, undef, $p->{error})) if $p->{error};
@@ -215,7 +234,11 @@ sub forges { my ($n, $v) = @_; return $FORGE{$n} || ($n eq 'HEAVY_ENFORCE' && $v
 # --- one simple command -------------------------------------------------------------------------------------------------
 sub simple {
     my ($w, $st) = @_;
-    for (my $guard = 0; $guard < 40; $guard++) {
+    charge(10);
+    local $C->{nest} = ($C->{nest} // 0) + 1;
+    charge(1e9) if $C->{nest} > $MAX_NEST;
+    my $guard;
+    for ($guard = 0; $guard < 40; $guard++) {
         return res(mk('light', {}, 'x:empty', '', $st)) unless @$w;
         my $h = $w->[0];
         if ($h->{dyn}) {
@@ -257,6 +280,7 @@ sub simple {
         }
         last;
     }
+    return res(unk('x:wrappers', join(' ', map { $_->{s} } @$w[0 .. 3]) . ' ...', $st, 'too many wrappers in a row')) if $guard >= 40;
     return leaf($w, $st);
 }
 
@@ -276,12 +300,13 @@ sub leaf {
     my @args = map { $_->{s} } @$w[1 .. $#$w];
     my $norm = join ' ', $nh, @args;
     my $L = layers();
-    if (my $r = Heavy::Rules::find($L->{repo_trusted}, $norm) // Heavy::Rules::find($L->{user}, $norm)) {
-        return res(from_rule($r, $norm, $st));
-    }
+    my $own = Heavy::Rules::find($L->{repo_trusted}, $norm) // Heavy::Rules::find($L->{user}, $norm);
+    charge_rules();
+    return res(from_rule($own, $norm, $st)) if $own;
     if (my $s = $STRUCT{$nh}) { my $r = $s->($w, $st, $nh, $norm, \@args); return $r if $r }
     if ($slash && !known_head($base) && !$PATH_ALIAS{$base}) { return local_script($name, $st, $norm) }
     my $rule = Heavy::Rules::find($L->{builtin}, $norm);
+    charge_rules();
     my $f;
     if ($rule) { $f = from_rule($rule, $norm, $st); Heavy::Tools::refine($f, $nh, \@args, $C->{units}) }
     else { $f = unk('x:none', $norm, $st) }
@@ -340,6 +365,7 @@ sub which_head {
 
 sub call_function {
     my ($name, $st) = @_;
+    charge(10);
     return res(unk('x:function', $name, $st, 'recursive or too deep')) if $C->{calling}{$name} || $C->{depth} > $MAX_DEPTH;
     local $C->{calling}{$name} = 1;
     local $C->{depth} = $C->{depth} + 1;

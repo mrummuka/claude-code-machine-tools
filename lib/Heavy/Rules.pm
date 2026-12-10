@@ -10,7 +10,10 @@
 package Heavy::Rules;
 use strict;
 use warnings;
+use Fcntl ();
 
+my $CAP = 65536;
+our $WORK = 0;    # rules examined by find() and find_all(), for the caller to pay for
 my %VERDICT = map { $_ => 1 } qw(heavy install quick service light);
 my %SIZE = (K => 1024, M => 1024**2, G => 1024**3, T => 1024**4);
 my (%parsed, $builtin);    # parse results by file text; the built-in set
@@ -139,6 +142,7 @@ sub find {
         next unless $list;
         for my $r (@$list) {
             last if $best && $r->{order} > $best->{order};
+            $WORK++;
             if (match_segs($r->{segs}, $cmd)) { $best = $r; last }
         }
     }
@@ -149,17 +153,31 @@ sub find {
 sub find_all {
     my ($idx, $cmd) = @_;
     my ($head) = $cmd =~ /^(\S+)/;
-    return sort { $a->{order} <=> $b->{order} } grep { match_segs($_->{segs}, $cmd) } @{$idx->{by}{$head // ''} || []}, @{$idx->{wild}};
+    my @cand = (@{$idx->{by}{$head // ''} || []}, @{$idx->{wild}});
+    $WORK += @cand;
+    return sort { $a->{order} <=> $b->{order} } grep { match_segs($_->{segs}, $cmd) } @cand;
 }
 
+# The text of a file of at most $cap bytes (default 64 KiB), or undef. Only a regular file is read, and it is opened without
+# waiting (a FIFO, a device, a symlink to /dev/zero is refused, never read). In list context the second value says why:
+# missing, cannot read, not a regular file, too large.
 sub slurp {
-    my ($path) = @_;
-    open my $h, '<', $path or return undef;
-    local $/;
-    my $t = <$h>;
-    close $h;
-    return $t;
+    my ($path, $cap) = @_;
+    $cap //= $CAP;
+    my $fail = sub { return wantarray ? (undef, $_[0]) : undef };
+    sysopen(my $h, $path, Fcntl::O_RDONLY() | Fcntl::O_NONBLOCK()) or return $fail->($!{ENOENT} || $!{ENOTDIR} ? 'missing' : 'cannot read');
+    my @st = stat $h;
+    return $fail->('not a regular file') unless @st && -f _;
+    return $fail->('too large') if $st[7] > $cap;
+    binmode $h;
+    my $n = read($h, my $t, $cap + 1);
+    return $fail->('cannot read') unless defined $n;
+    return $fail->('too large') if $n > $cap;
+    return wantarray ? ($t, '') : $t;
 }
+
+# A file the person wrote (a rules file) that cannot be used: the error line for it, or undef when it is just not there.
+sub unusable { my ($path, $why) = @_; return undef if !defined $why || $why eq '' || $why eq 'missing'; return "$path: " . ($why eq 'too large' ? 'the file is too large (over 64 KiB) and is ignored' : $why eq 'not a regular file' ? 'not a regular file; ignored' : 'cannot read the file') }
 
 # The built-in rules, parsed once per process.
 sub builtin {
@@ -167,7 +185,7 @@ sub builtin {
     my ($dir) = __FILE__ =~ m{^(.*?)/?lib/Heavy/Rules\.pm\z};    # a relative @INC entry gives a relative __FILE__
     $dir = '.' unless length $dir;
     my $path = "$dir/share/heavy/rules.default";
-    my $text = slurp($path);
+    my $text = slurp($path, 1 << 20);
     my $p = parse_text(defined $text ? $text : '', 'b');
     $_->{file} = $path for @{$p->{rules}};
     return $builtin = { %{index_rules($p->{rules})}, file => $path, errors => [ map { "$path: $_" } @{$p->{errors}}, defined $text ? () : ('cannot read the file') ] };
@@ -202,14 +220,16 @@ sub layers {
     my ($dir, $cfg) = @_;
     my %L = (builtin => builtin(), errors => []);
     my $upath = "$cfg/rules";
-    my $utext = slurp($upath);
+    my ($utext, $uwhy) = slurp($upath);
     my $up = parse_text($utext // '', 'u');
     $L{user} = index_rules($up->{rules});
     push @{$L{errors}}, map { "$upath: $_" } @{$up->{errors}};
+    push @{$L{errors}}, grep { defined } unusable($upath, $uwhy);
     $L{repo_trusted} = $L{repo_untrusted} = index_rules([]);
     my $root = repo_root($dir);
     my $rpath = defined $root ? "$root/.heavy/rules" : undef;
-    my $rtext = defined $rpath ? slurp($rpath) : undef;
+    my ($rtext, $rwhy) = defined $rpath ? slurp($rpath) : ();
+    push @{$L{errors}}, grep { defined } unusable($rpath, $rwhy);
     return \%L unless defined $rtext;
     my $rp = parse_text($rtext, 'r');
     push @{$L{errors}}, map { "$rpath: $_" } @{$rp->{errors}};

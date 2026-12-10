@@ -5,18 +5,11 @@
 package Heavy::Resolve;
 use strict;
 use warnings;
+use Heavy::Rules ();
 
 my $CAP = 65536;
-my %JSON;
 
-sub slurp {
-    my ($path, $cap) = @_;
-    open my $h, '<', $path or return undef;
-    binmode $h;
-    read $h, my $t, $cap // $CAP;
-    close $h;
-    return $t;
-}
+my %JSON;
 
 # An absolute, normalised path from $dir and a path written in a command (. and .. are folded, symlinks are not read).
 sub abspath {
@@ -93,6 +86,13 @@ sub pm_split {
     return { kind => 'script', name => $name, rest => \@w, cwd => $cwd, ws => $ws };
 }
 
+# True when $dir has a package.json that is a regular file too large to read (over 64 KiB).
+sub pkg_too_big {
+    my ($dir) = @_;
+    my @st = stat "$dir/package.json" or return 0;
+    return -f _ && $st[7] > $CAP ? 1 : 0;
+}
+
 # The "scripts" of the package.json in $dir, or undef.
 sub scripts_of {
     my ($dir) = @_;
@@ -102,7 +102,7 @@ sub scripts_of {
     my $j = $JSON{$path};
     unless ($j && $j->[0] == $st[9] && $j->[1] == $st[7]) {
         require JSON::PP;
-        my $text = slurp($path);
+        my $text = Heavy::Rules::slurp($path);
         my $d = eval { JSON::PP::decode_json($text) };
         $j = $JSON{$path} = [ $st[9], $st[7], ref $d eq 'HASH' && ref $d->{scripts} eq 'HASH' ? $d->{scripts} : undef ];
     }
@@ -117,7 +117,7 @@ sub script_text {
     my ($path, $hook) = @_;
     my @st = stat $path or return undef;
     return undef unless -f _ && $st[7] <= $CAP;
-    my $t = slurp($path);
+    my $t = Heavy::Rules::slurp($path);
     return undef unless defined $t && substr($t, 0, 512) !~ /\0/;
     if ($t =~ /^#![ \t]*(\S+)(?:[ \t]+(.*))?/) {
         my ($prog, $arg) = ($1, $2 // '');
@@ -135,17 +135,16 @@ sub script_text {
 # the common one.
 sub git_hook {
     my ($dir, $hook) = @_;
-    require Heavy::Rules;
     my $root = Heavy::Rules::repo_root($dir) // return undef;
     my $common = "$root/.git";
     if (-f $common) {
-        my ($g) = (slurp($common, 4096) // '') =~ /^gitdir:\s*(.+?)\s*$/m or return undef;
+        my ($g) = (Heavy::Rules::slurp($common, 4096) // '') =~ /^gitdir:\s*(.+?)\s*$/m or return undef;
         my $gd = abspath($root, $g);
-        my ($c) = (slurp("$gd/commondir", 4096) // '') =~ /^(\S.*?)\s*$/m;
+        my ($c) = (Heavy::Rules::slurp("$gd/commondir", 4096) // '') =~ /^(\S.*?)\s*$/m;
         $common = defined $c ? abspath($gd, $c) : $gd;
     }
     my ($hp, $sect) = (undef, '');
-    for (split /\n/, slurp("$common/config", $CAP) // '') {
+    for (split /\n/, Heavy::Rules::slurp("$common/config") // '') {
         if (/^\s*\[\s*([\w.-]+)/) { $sect = lc $1; next }
         if ($sect eq 'core' && /^\s*hooksPath\s*=\s*(.*?)\s*$/i) { ($hp = $1) =~ s/^"(.*)"$/$1/ }
     }

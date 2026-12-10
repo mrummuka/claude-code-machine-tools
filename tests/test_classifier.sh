@@ -21,7 +21,7 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')";
 now() { perl -MTime::HiRes=time -e 'printf "%.0f\n", time * 1000'; }
 
 # The Perl test files print "ok   name" / "FAIL name" lines and "N passed, M failed" last.
-for t in unit_shell unit_rules unit_classify; do
+for t in unit_shell unit_rules unit_classify unit_limits; do
   out=$(perl -e 'alarm shift; exec @ARGV' 120 perl "$ROOT/tests/classifier/$t.pl" 2>&1); rc=$?
   echo "$out" | grep '^FAIL' 
   check "$t.pl: $(echo "$out" | tail -1)" "$rc" 0
@@ -66,6 +66,12 @@ printf 'heavy -w 2 mvn *\nfrobnicate mvn *\nheavy -w x mvn *\n' >"$T/bad.rules"
 "$BIN" check-rules "$T/bad.rules" >"$T/cr.out"; check "check-rules: a malformed file fails" $? 1
 grep -q "bad.rules: line 2:" "$T/cr.out" && grep -q "bad.rules: line 3:" "$T/cr.out"; check "check-rules: names each bad line" $? 0
 "$BIN" check-rules "$T/missing" >/dev/null; check "check-rules: a missing file fails" $? 1
+perl -e 'print "heavy mvn *\n", "# padding\n" x 8000' >"$T/big.rules"
+"$BIN" check-rules "$T/big.rules" >"$T/cr.out"; check "check-rules: a rules file over 64 KiB fails" $? 1
+grep -q 'too large' "$T/cr.out"; check "check-rules: ... and says it is too large" $? 0
+mkfifo "$T/fifo.rules"; t0=$(now)
+perl -e 'alarm shift; exec @ARGV' 10 "$BIN" check-rules "$T/fifo.rules" >"$T/cr.out"; check "check-rules: a FIFO fails without blocking" $? 1
+grep -q 'not a regular file' "$T/cr.out"; check "check-rules: ... and says what it is" $? 0
 mkdir -p "$HEAVY_CONFIG_DIR"; printf 'nonsense\n' >"$HEAVY_CONFIG_DIR/rules"
 (cd "$T" && "$BIN" check-rules >"$T/cr.out"); check "check-rules: with no arguments it checks the user's file" $? 1
 grep -q "cfg/rules: line 1:" "$T/cr.out"; check "check-rules: ... and names it" $? 0

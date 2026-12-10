@@ -209,28 +209,38 @@ $STRUCT{npm} = sub {
     my $name = $args->[1];
     if ($st->{ws}) { return res(final(mk('heavy', { w => 3, t => 900, note => 'workspaces are not enumerated' }, 'x:npm-workspaces', $norm, $st), $norm)) }
     my $cwd = defined $st->{pm_cwd} ? Heavy::Resolve::abspath($C->{cwd}, $st->{pm_cwd}) : $C->{cwd};
+    if (Heavy::Resolve::pkg_too_big($cwd)) { return res(final(mk('heavy', { w => 3, t => 900, note => 'package.json is too large (over 64 KiB) to read' }, 'x:npm-script', $norm, $st), $norm)) }
     my $r = script_result($name, $cwd, $st->{pm} // 'npm');
     return res(final(unk('x:npm-script', $norm, $st, 'no such script, or no package.json'), $norm)) unless $r;
     return res(final(collapse($r, 'x:npm-script', $norm, $st), $norm));
 };
 
-# The result of package script NAME in $dir, or undef when there is none or it loops.
+# The result of package script NAME in $dir, or undef when there is none or it loops. A script is expanded once per call:
+# the next time it is asked for, the earlier result is copied (so a package.json whose scripts call each other many times
+# costs one expansion each).
 sub script_result {
     my ($name, $dir, $mgr) = @_;
+    charge(10);
     my $scripts = Heavy::Resolve::scripts_of($dir) or return undef;
     return undef unless defined $scripts->{$name} && !ref $scripts->{$name};
-    my $key = "$dir\0$name";
-    return undef if $C->{seen}{$key} || ($C->{npm_depth} // 0) >= 4;
-    local $C->{seen}{$key} = 1;
+    my $key = "$dir\0$name\0$mgr";
+    if (exists $C->{pkgres}{$key}) {
+        my $c = $C->{pkgres}{$key} or return undef;    # in progress: a cycle
+        return { w => $c->{w}, f => [ map { { %$_ } } @{$c->{f}} ] };
+    }
+    return undef if ($C->{npm_depth} // 0) >= 12;
+    $C->{pkgres}{$key} = undef;    # in progress
     local $C->{npm_depth} = ($C->{npm_depth} // 0) + 1;
     local $C->{cwd} = $dir;
+    local $C->{depth} = 0;    # script after script is bounded by npm_depth, not by the depth of nested -c strings
     my @r;
     for my $n ($mgr eq 'npm' ? ("pre$name", $name, "post$name") : ($name)) {
         next unless defined $scripts->{$n} && !ref $scripts->{$n};
-        my $r = string($scripts->{$n});
-        push @r, $r;
+        push @r, string($scripts->{$n});
     }
-    return @r ? seq(@r) : undef;
+    my $r = @r ? seq(@r) : undef;
+    $C->{pkgres}{$key} = $r;
+    return $r && { w => $r->{w}, f => [ map { { %$_ } } @{$r->{f}} ] };
 }
 
 # run-s / run-p / npm-run-all / concurrently: script names (with * patterns) and, for concurrently, commands.

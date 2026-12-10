@@ -1,12 +1,6 @@
 # heavy v2: design
 
-Status: proposal, not implemented. Date: 2026-12-07.
-
-> **Baseline note (2026-12-10).** Sections 2 to 5 describe `bin/heavy` as it was on 2026-12-07. Since then
-> `heavy` gained a measured width (a process-tree CPU sampler with `HEAVY_ENFORCE=throttle|warn|kill|off`,
-> exit 76), nested jobs charged against their parent's width, and a sweep of leftover descendants. The
-> sampler overlaps the design's memory sampler and the nested-call rules in 5.3. Reconcile this document
-> with that code (and re-check each "weak point" below against it) before phase 0 starts.
+Status: proposal, not implemented. Date: 2026-12-07. Reconciled against `bin/heavy` @ 8a19dbb on 2026-12-10.
 
 This is the design for the next version of `heavy` and the tools around it. It covers nine feature
 areas. Six of them have their own file because the detail would make this one unreadable:
@@ -42,9 +36,10 @@ that wrapped command as the message. Around that:
   than guessed;
 - a **probe layer** that replaces today's per-poll process spawns and the 2-second swap sample
   with one batched, cached snapshot, and adds swap-out rate, thermal pressure and battery state;
-- **memory monitoring first**: every job's peak memory is recorded per command class, and
-  `heavy suggest-memory` proposes per-class reservations from that data; `-m` reservations are
-  accounted next to the existing core units;
+- **memory monitoring first**: the CPU sampler `heavy` already runs for every job also records
+  its memory, every job's peak is logged per command class, and `heavy suggest-memory` proposes
+  per-class reservations from that data; `-m` reservations are accounted next to the existing core
+  units. Its sibling `heavy suggest-width` compares declared `-w` with measured cores;
 - **subagent-launch logging** (the machine's state at each launch and what followed), with a
   measurable criterion for building a launch gate later;
 - **container rules** that count container work as heavy and make leftovers findable;
@@ -60,35 +55,122 @@ work, and produces the data every later step is tuned with.
 
 ## 2. What exists, and what is weak
 
-`bin/heavy` (Perl, about 480 lines, macOS only): units are `flock(2)` locks on `slot<i>` files;
-one FIFO line of ticket files named `<rank>-<monotonic µs>-<pid>`; urgent rank per
-`CLAUDE_CODE_SESSION_ID`; gates on 1-minute load, Activity-Monitor-style memory in use, kernel
-memory pressure, and swap growth over a 2-second sample; `nice 10`; `SIGALRM` time limit; own
-process group with TERM then KILL; `--status`; nested calls marked by `HEAVY_HELD=<pid>` take no
-units. `bin/mine` sweeps a session's orphans by the inherited session id. The existing hook
-(`junk-identity-guard.sh`) shows the house style for hooks: bash plus `jq`, exit 2 to block.
+`bin/heavy` @ 8a19dbb (Perl, 958 lines, macOS only). Line numbers below refer to that commit.
 
-Weak points found while reading the code and probing the machine. Each is a defect to fix in
-v2 (some are worth fixing before v2 starts; see phase 0):
+- **Queue** (unchanged since this design was first written): units are `flock(2)` locks on
+  `slot<i>` files; one FIFO line of ticket files named `<rank>-<monotonic µs>-<pid>`; urgent rank
+  per `CLAUDE_CODE_SESSION_ID`; gates on 1-minute load, Activity-Monitor-style memory in use,
+  kernel memory pressure, and swap growth over a 2-second sample; `nice 10`; `SIGALRM` time limit;
+  own process group with TERM then KILL; `--status`.
+- **Measured width** (header lines 46-61, code 749-917). Every `HEAVY_SAMPLE` seconds (default 3)
+  the wrapper runs one `ps -Ao pid=,ppid=,pgid=,time=,lstart=` and builds the job's tree: its
+  process group, everything below its first process, and everything below any pid the sampler saw
+  in the tree before (remembered with its start time, so a reused pid is not mistaken for it).
+  Every fifth sample adds a `ps -E` scan for the `HEAVY_JOB` marker. CPU used since the last
+  sample over the interval gives cores. Above `HEAVY_OVERRUN_FACTOR` (1.5) times the width,
+  averaged over `HEAVY_OVERRUN_WINDOW` (10 s), it prints one report and `HEAVY_ENFORCE` acts:
+  `throttle` (default; `SIGSTOP`/`SIGCONT` in cycles of `HEAVY_THROTTLE_PERIOD`, 0.5 s, the run
+  share recomputed each sample, released at 1.1 times the width or less), `warn`, `kill` (TERM,
+  KILL after `HEAVY_GRACE`, exit 76) or `off` (no sampling at all). While throttled, a helper in
+  its own session continues the tree if the wrapper dies. Each sample rewrites
+  `measure/<wrapper pid>` (`epoch cores width duty% state`); `--status` prints
+  `measured X cores of N declared` under each job and, when the load is above the limit, names
+  the jobs over their width.
+- **Leases and nested calls** (header 62-67, code 271-326 and 526-604). Each job holds
+  `lease/<job id>` locked for its life; the job id is `<wrapper pid>.<epoch>` and the file says
+  `pid N, width W`. Its sub-units are `lease/<id>.s1` to `.s<W>`, and `<id>.q` is the waiters' lock.
+  The job's environment carries `HEAVY_HELD=<wrapper pid>`, `HEAVY_LEASE=<id>` and
+  `HEAVY_JOB=<id>`. A nested `heavy` (any positive number in `HEAVY_HELD`) takes K of the W
+  sub-units, waiting up to `HEAVY_MAX_WAIT` (then exit 75), makes its own lease `<id>.n<pid>` for
+  its children, takes no machine units, and runs no sampler and no sweep of its own (the outer
+  job measures the whole tree). When `HEAVY_LEASE` names no live lease, it runs the command bare
+  under its limit.
+- **Sweep at the end of every job** (header 68-79, code 934-952): what is still in the group, in
+  the remembered tree, or carries `HEAVY_JOB=<id>` gets CONT, TERM, then KILL after
+  `HEAVY_GRACE`, with the note `N leftover processes stopped`. Marker-only members whose command
+  line matches `HEAVY_KEEP` (default: programs under `/Applications`, `/System`, `/Library`, the
+  system `bin` directories) are left alone. `HEAVY_SWEEP=off` disables it.
+- **Exit codes**: 75 busy, 76 overran its width under `HEAVY_ENFORCE=kill`, 142 the limit fired,
+  otherwise the job's own.
+- **Costs**, measured 2026-12-10 in a scratch `HEAVY_DIR` at a machine load of about 4: a job of
+  `sleep 10` cost the wrapper 0.17 s of CPU with the defaults and 0.05 s with
+  `HEAVY_ENFORCE=off HEAVY_SWEEP=off`, so sampling plus the end sweep is about 1.2% of one core
+  (the header states about 1.5%, and 55 ms of wall time for the sweep). Both runs took 12.1 s of
+  wall time for a 10 s job: the 2 s swap sample is still there. At 900 processes the sampler's
+  `ps` took 16 ms and the `ps -E` scan 32 ms (medians; the code's comments say 13 and 54 ms).
 
-1. **Every gate poll spawns 6 to 8 processes and sleeps 2 s.** `busy()` calls `sysctl` once per
-   key (load, pressure, memsize, swap twice), runs `vm_stat`, and sleeps `HEAVY_SWAP_SAMPLE`
-   (2 s) to measure swap growth. A job on an idle machine therefore starts at least 2 s late, and
-   every waiter pays this on every poll. One `sysctl` call with all keys takes 1.6 ms (measured).
-2. **Probe failures pass silently.** `pressure()` maps a failed `sysctl` to `normal`; `mem()`
-   returning undef skips the memory gate. Nobody is told that gating is off.
-3. **`HEAVY_HELD` is a bare number and is trusted.** `HEAVY_HELD=1 heavy 600 mvn test` takes no
-   units. Any process can set it, by accident (copying an environment) or by an agent that read
-   the source.
-4. **Multi-line commands break `--status`.** Unit files and tickets store `join(' ', @cmd)`
-   verbatim; a `bash -c` script with newlines prints across many lines and looks like several
-   holders (seen live while writing this).
-5. **State is world-readable.** `~/.cache/heavy-slots` is created 0755 and its files 0644; they
-   hold full command lines, which can carry tokens.
-6. **Ownership in `--status` only knows Claude Code** (`top_processes` looks for a `claude`
-   ancestor).
-7. **No record of anything.** Once a job ends, nothing says it waited, why, how long it ran, or
-   whether it timed out.
+`bin/mine` sweeps a session's orphans by the inherited session id; it reads no `HEAVY_*`
+variable. The existing hook (`junk-identity-guard.sh`) shows the house style for hooks: bash plus
+`jq`, exit 2 to block.
+
+Weak points found on 2026-12-07 and filed as issues #8 to #12; their state at 8a19dbb. Phase 0
+fixes them:
+
+1. **Every gate poll spawns 6 processes and sleeps 2 s** (#9, still true). `busy()` (608-621)
+   calls `sysctl` once per key (load, pressure, memsize, swap twice), runs `vm_stat`, and sleeps
+   `HEAVY_SWAP_SAMPLE` (2 s). One `sysctl` call with all keys takes 1.6 ms.
+2. **Probe failures pass silently** (#10, still true). `pressure()` maps a failed `sysctl` to
+   `normal` (153-156); `mem()` returning undef skips the memory gate (613-614).
+3. **Nested calls are trusted** (#11, still true in a new form; finding F1 below).
+4. **Multi-line commands break `--status`** (#12, still true). Unit files and tickets store
+   `join(' ', @cmd)` verbatim (657, 706).
+5. **State is world-readable** (#8, still true and wider). The new `lease/` and `measure/`
+   directories are created the same way (134): 0755 directories, 0644 files, checked in a scratch
+   `HEAVY_DIR`. Lease and measure files hold no command lines; slot and ticket files do.
+6. **Ownership in `--status` only knows Claude Code** (still true: `top_processes` looks for a
+   `claude` ancestor, 420).
+7. **No record of anything** (partly addressed). While a job runs, its measure file and stderr
+   notes (overrun, throttled time, leftovers) now say what happened; once it ends, nothing persists.
+
+### 2.1 Findings about the current code
+
+- **F1. A nested call is trusted on the strength of two environment variables.** `HEAVY_HELD`
+  is checked only for being a positive number (533); `HEAVY_LEASE` only for naming a lease that
+  is locked by someone (275-280). Nothing checks that the caller is in that lease's job. Three
+  ways through, all reproduced in a scratch `HEAVY_DIR`: `HEAVY_HELD=1 heavy -w 4 10 <cmd>` with
+  no lease ran bare with 0 units (536-542); an unrelated shell with `HEAVY_HELD=1
+  HEAVY_LEASE=<another running job's id>` took that job's only sub-unit and ran outside its tree,
+  so that job's sampler never saw its CPU; a third caller on the same lease then gave up with exit
+  75, which is how a forged borrower starves a job's own nested calls. Lease ids are the file
+  names in `lease/`. `tests/test_heavy.sh:478` asserts the bare-run fallback. Fix design: 5.3.
+  Proposed action: update issue #11 with this.
+- **F2. The sweep and the throttle act on daemons that other jobs share.** The header (78-79)
+  says the sweep stops daemons a job started, naming the ssh ControlPersist master and the Gradle
+  daemon. Gradle reuses a compatible daemon across builds of the same user, so job B of another
+  session can be running in a daemon that job A started. A's end sweep (937-951) then kills B's
+  build; while A is throttled, `signal_tree` (776) stops the daemon and stalls B; and B's work in
+  it counts toward A's measured cores (829-840), so A is throttled for B's work. An ssh
+  ControlMaster carries the other sessions' multiplexed connections the same way. `HEAVY_KEEP`
+  does not help: it is applied only to members found by the marker alone (256), not to members the
+  sampler remembered (940); for a daemon found by the marker alone, its default makes the outcome
+  depend on where the JDK is installed (`/Library/Java` kept, Homebrew or SDKMAN killed). Container VMs started through `heavy`
+  (`podman machine start`, `colima start`) are expected to be swept the same way when the start
+  command returns (read from the code, not run: starting a VM on this machine was not worth it).
+- **F3. Throttle safety gaps (low).** `signal_tree` sends STOP and CONT to the outside members of
+  the last sample by pid (776), a list up to `HEAVY_SAMPLE` seconds old, without the start-time
+  check the helper uses (797): a pid reused in that window would be stopped. If the helper cannot
+  be forked, `start_deadman` returns silently (780-782) and throttling goes on (857) with nobody to
+  continue the tree if the wrapper dies.
+- **F4. Consequences for v2 (by design, not defects):**
+  - The limit is wall time (`alarm`, 740), and stopped time counts: a throttled job gets less CPU
+    within its limit, so its exit 142 may not be a hang. `heavy` prints the throttled seconds at
+    the end (953); v2 logs them with `job.timeout` and `job.end`.
+  - The sampler misses processes that start and end between two samples (documented, 58-61), so
+    memory peaks of short-lived compilers are missed too; its first sample comes `HEAVY_SAMPLE`
+    seconds after the start (771), so a job under 3 s is never measured; container VM CPU is not
+    in the job's tree (containers.md section 1).
+  - `HEAVY_ENFORCE=off` turns measurement off entirely (757, 892), so such jobs will have no
+    memory data either.
+  - `HEAVY_DIR`, `HEAVY_UNITS`, `HEAVY_MAX_LOAD`, `HEAVY_MAX_MEM` and `HEAVY_ENFORCE` are read from
+    the caller's environment (96-127): `HEAVY_DIR=/tmp/q heavy ...` is a private queue of one,
+    and `HEAVY_ENFORCE=off` an unmeasured job. The tests need them, so `heavy` keeps them; the
+    guard treats them (5.2).
+  - Nested jobs are invisible in `--status`, which reads only machine units (368-404).
+  - No v2 state may use a blocking lock that a process inside a job's tree can hold, because the
+    throttle stops that process for up to half a second per cycle with the lock held. The v2
+    design already complies: log rotation takes `rotate.lock` non-blocking, and the probe cache and
+    gate state are replaced by rename. A lock outside heavy (a Gradle cache lock, `index.lock`)
+    held by a throttled process delays others by at most a stop phase per cycle; accepted.
 
 ## 3. Verified facts and unverified assumptions
 
@@ -127,6 +209,9 @@ upper bounds.
 | `/usr/bin/time -l` | reports "maximum resident set size" and "peak memory footprint" | command output |
 | `footprint <pid>` (own process, no sudo) | 12 ms per pid | timing loop |
 | `ps -Ao pgid=,rss=` for all processes | 12 ms | timing loop |
+| The sampler's `ps -Ao pid=,ppid=,pgid=,time=,lstart=`, with and without `,rss=` (900 processes, 2026-12-10) | 16 ms either way | 20 runs each, medians |
+| The sweep's `ps -Aww -E -o pid=,pgid=,stat=,command=` (same day) | 32 ms | 5 runs, median |
+| Wrapper CPU over a 10 s idle job: defaults / `HEAVY_ENFORCE=off HEAVY_SWEEP=off` (same day) | 0.17 / 0.05 s | `/usr/bin/time -p`, scratch `HEAVY_DIR` |
 | Claude Code Bash children inherit `CLAUDE_CODE_SESSION_ID`, `CLAUDECODE=1`, `CLAUDE_CODE_CHILD_SESSION=1` | observed | `env` inside a Bash tool call |
 | Installed versions during design | Claude Code 2.1.337, Copilot CLI 1.0.70 | `--version` |
 | Copilot CLI session ids | UUIDs (names of `~/.copilot/session-state/*`) | directory listing |
@@ -217,8 +302,9 @@ https://docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli/allowing-
    bin/heavy (CLI) ---------+--- units, line, urgent (unchanged flock design)
      -w N, -m SIZE, --quick, --status, --urgent
      heavy guard report|enforce|observe, heavy log, heavy explain, heavy report, heavy classify,
-     heavy suggest-memory, heavy check-rules, heavy trust, heavy doctor
-     lease files authenticate HEAVY_HELD; a sampler records each job's memory
+     heavy suggest-memory, heavy suggest-width, heavy check-rules, heavy trust, heavy doctor
+     existing: leases charge nested calls, the sampler measures and throttles, the sweep ends leftovers
+     new: nested calls authenticated against the lease; the same sampler also records memory
 ```
 
 New commands are words (`heavy guard report`), not options. They cannot clash with the job form,
@@ -249,6 +335,9 @@ whose first argument is always a number of seconds or an option. The existing `-
 - **`Heavy::Log`**: append-only JSON Lines writer, command shapes (and opt-in redaction), rotation,
   readers for the reports.
 - **`Heavy::State`**: paths, permissions, lease files, session identity.
+- **`Heavy::Job`**: the sampler, throttle, helper and sweep that `bin/heavy` has today, moved out
+  first with no change in behaviour (the existing tests pass unchanged), then extended with memory
+  (machine-probes.md section 6) and log events.
 
 ### 4.2 Code layout: modules in `lib/`
 
@@ -271,7 +360,8 @@ scope.
 | What | Path | Override | Mode |
 |---|---|---|---|
 | Units, line, urgent flags (unchanged) | `~/.cache/heavy-slots/` | `HEAVY_DIR` | dir 0700 (was 0755) |
-| Lease files of running jobs, memory reservations | `$HEAVY_DIR/lease/<pid>` | as above | 0600 |
+| Leases of running jobs (exist: `<job id>`, sub-units `<id>.s<i>`, waiters' lock `<id>.q`, nested leases `<id>.n<pid>`); v2 adds `pgid` and the memory reservation to the lease line | `$HEAVY_DIR/lease/` | as above | 0600 (0644 today) |
+| What the sampler last measured (exists: `measure/<wrapper pid>`, one line); v2 appends current and peak memory | `$HEAVY_DIR/measure/` | as above | 0600 (0644 today) |
 | Probe snapshot cache, gate hysteresis state | `$HEAVY_DIR/probe`, `$HEAVY_DIR/gate` | as above | 0600 |
 | Decisions log, calls log, the hashing key | `${XDG_STATE_HOME:-~/.local/state}/heavy/` | `HEAVY_STATE_DIR` | dir 0700, files 0600 |
 | Copilot session map (deferred) | `$HEAVY_STATE_DIR/sessions/` | as above | 0600 |
@@ -300,10 +390,11 @@ A **session key** is `<agent>:<id>`:
    pid that has such a file. Only paid where the environment does not answer.
 3. `tty:<tty name>` for a person in a terminal, `none` otherwise.
 
-`heavy` exports `HEAVY_SESSION=<key>` and `HEAVY_JOB=<job id>` into every job, so processes
-started through `heavy` are attributable by `mine` even under agents that export nothing. `mine`
-learns to read `HEAVY_SESSION` besides `CLAUDE_CODE_SESSION_ID` (a small change to `bin/mine`
-that keeps it composable). Urgency keys on the session key; the existing `urgent/<id>` files for
+`heavy` already exports `HEAVY_JOB=<job id>` (`<wrapper pid>.<epoch>`, the lease's name) into
+every job, for its sweep. v2 adds `HEAVY_SESSION=<key>`, so processes started through `heavy` are
+attributable by `mine` even under agents that export nothing. `mine` learns to read
+`HEAVY_SESSION` besides `CLAUDE_CODE_SESSION_ID` (a small change to `bin/mine` that keeps it
+composable). Both share one blind spot: macOS shows no environment for Apple's own binaries. Urgency keys on the session key; the existing `urgent/<id>` files for
 Claude sessions stay valid because the Claude key's id part is the same string.
 
 ## 5. Cross-cutting design
@@ -324,7 +415,9 @@ refusals that protect the guard's own settings (`heavy trust`, `heavy guard ...`
 | All load-bearing probes fail at once | closed (treat as busy) | Then heavy knows nothing; waiting and saying so is safer | exit 75 after `HEAVY_MAX_WAIT` with the reason |
 | Lock directory unusable | closed (exit with an error) | Unchanged; without locks there is no queue | the caller sees the error |
 | Log write fails (disk full, permissions) | open | Logging must never stop a job | one stderr line per process |
-| Lease check of `HEAVY_HELD` fails | take units normally, with a fallback (5.3) | A forged mark must not skip the queue | `held.forged` in the log |
+| Nested-call check fails (no live lease, or the caller is not in the lease's job) | queue for machine units like any job, except the legacy rule (5.3) | A forged or copied mark must not skip the queue (today it runs bare: F1) | `held.forged` in the log, one stderr line |
+| The sampler's `ps` fails or prints nothing | open: that sample measures 0 cores and nothing is throttled | Measuring must never stop work | silent today; v2: `probe.error` with source `sampler`, and `measured: false` in `job.end` |
+| The throttle's helper cannot be forked | v2: that job is not throttled; it is treated as `warn` | A stopped tree with nobody to continue it is worse than an overrun (today it is throttled anyway: F3) | stderr line; `job.overrun` with `action: warn-nohelper` |
 | Launch logging error | open (the launch proceeds; logging never blocks) | Same reason as the guard | `guard.error` |
 
 ### 5.2 Threat model
@@ -337,7 +430,11 @@ here (they own the files); that is out of scope.
 | Bypass | Defence |
 |---|---|
 | Just running `mvn test` | observe mode: logged as `guard.would_deny` with the wrapped command; enforce mode: denied with that command as the message |
-| `HEAVY_HELD=1 mvn test` or `HEAVY_HELD=1 heavy 600 mvn test` | the guard ignores `HEAVY_HELD` entirely (it is not a wrapper). `heavy` authenticates it (5.3) |
+| `HEAVY_HELD=1 mvn test` or `HEAVY_HELD=1 heavy 600 mvn test` | the guard ignores `HEAVY_HELD` entirely (it is not a wrapper). `heavy` today runs the second form bare (F1); v2 queues it (5.3) |
+| `HEAVY_HELD=1 HEAVY_LEASE=<another job's id> heavy ...` | today it borrows that job's units and runs unmeasured outside its tree (F1); v2 requires the caller to be in the lease's job (5.3) |
+| `HEAVY_DIR=/tmp/q heavy ...`, `HEAVY_UNITS=`, `HEAVY_MAX_LOAD=`, `HEAVY_MAX_MEM=`, `HEAVY_ENFORCE=off` or `warn` as a prefix | `heavy` honours them (tests need them). The guard treats such a call as **not wrapped** (it leaves the shared queue or its checks) and logs the override; `HEAVY_SWEEP=off`, `HEAVY_KEEP`, `HEAVY_GRACE`, `HEAVY_MAX_WAIT` are accepted and logged (classifier.md section 3) |
+| Declaring `-w 1` for a runner that uses every core | measured by the sampler that exists and throttled to one core; the guard adds advice when the runner's worker flag is missing (guard-hook.md section 3) |
+| Escaping the job's tree (`setsid`, double fork, `nohup ... &`) | the marker scan finds it within five samples (15 s) and at the end; Apple's own binaries show no environment and escape the marker; processes that start and end between samples escape measurement. Accepted and documented |
 | `sh -c 'mvn test'`, `bash -lc`, `eval`, `$(...)`, heredoc to `bash` | the parser recurses into the string (classifier.md) |
 | `cd x && mvn test \| tee log`, `FOO=1 mvn test`, `time`, `nice`, `env`, `sudo` | wrappers and env prefixes are unwrapped; every simple command in a list is classified |
 | `npm run check` where `check` runs vitest | `package.json` scripts are resolved |
@@ -349,30 +446,37 @@ here (they own the files); that is out of scope.
 | A repo whose `.claude/settings.json` sets `disableAllHooks`, or disables the plugin in `enabledPlugins` | not preventable without managed settings, which need administrator rights (excluded). Accepted and detected: `heavy doctor` and `heavy --status` report sessions with shell calls but no guard records (packaging.md section 6) |
 | Abusing the escape hatch | `--quick` is capped and audited (5.4) |
 
-### 5.3 Authenticating `HEAVY_HELD`
+### 5.3 Authenticating nested calls
 
-Today any number in `HEAVY_HELD` makes `heavy` skip the queue. v2:
+What 8a19dbb trusts (F1): `HEAVY_HELD` only as a flag (any positive number), and `HEAVY_LEASE` as
+the name of a lease that someone holds locked. Nothing relates the caller to that lease's job,
+and without a live lease the command runs bare. The lease files and the charging of nested calls
+against them stay as built. v2 changes only what is accepted:
 
-- When a job starts, the `heavy` wrapper creates `$HEAVY_DIR/lease/<its pid>` with a random
-  128-bit token (read from `/dev/urandom`), its process group, units and memory reservation, and
-  holds an exclusive `flock` on it for the life of the job (the kernel drops it when the wrapper
-  dies, as with units).
-- The job gets `HEAVY_HELD=<pid>:<token>`.
-- A nested `heavy` accepts the mark only if all hold: the lease file exists and is locked by
-  someone (a non-blocking shared lock fails), its token matches, and `<pid>` is one of its own
-  ancestors (one `ps` walk, about 12 ms, on the nested path only). Otherwise it logs
-  `held.forged` with the reason, prints one line, and queues normally.
-- Deadlock guard: if the check fails only because the lease file is unreadable but `<pid>` is a
-  live ancestor whose command is `heavy`, it runs nested anyway and logs `held.degraded`. A
-  wrong refusal would otherwise make a nested call wait on units its own parent holds until
-  `HEAVY_MAX_WAIT`.
-- Compatibility: a bare numeric `HEAVY_HELD` from an old outer `heavy` (mixed versions during an
-  upgrade) is accepted for one release when the pid is a live ancestor running `heavy`
-  (`held.legacy`), then dropped.
+- The lease line gains the job's process group: `pid <wrapper>, width W, pgid P` (and the memory
+  reservation, machine-probes.md section 6).
+- A nested `heavy` accepts `HEAVY_LEASE` only if the lease is live (its lock is held) **and** the
+  lease's `pid` is one of the caller's ancestors or the caller is in process group `P`. One
+  `ps -Ao pid=,ppid=,pgid=` on the nested path only (under the 16 ms measured for the sampler's
+  wider `ps`). Then it charges the lease as today and logs `held.nested`.
+- Otherwise it logs `held.forged` with the reason (`no live lease`, `not in the job`), prints one
+  line, and queues for machine units like any job. This replaces the bare run that
+  `tests/test_heavy.sh:478` asserts; that test changes with this fix.
+- Legacy rule, for one release: no live lease, but `HEAVY_HELD` names a live ancestor whose command
+  is `heavy` (an outer `heavy` older than 8a19dbb that is still running during an upgrade). Then it
+  runs under its limit as 8a19dbb does and logs `held.legacy`. Without that, a nested call would
+  wait on units its own parent holds until `HEAVY_MAX_WAIT`. This also covers the earlier draft's
+  `held.degraded` case, which is dropped.
+- No token. The earlier draft's 128-bit token guarded against pid reuse and copied environments.
+  The lock already ties the lease to a live holder (the kernel drops it when the holder dies, so
+  the pid in a live lease cannot have been reused), and the ancestry test rejects a copied
+  environment.
+- Known gap: a process that left the job's tree (`setsid`, reparented to launchd) and then calls
+  `heavy` is refused, queues on units its own job holds, and gives up with exit 75 unless the job
+  ends first. Rare (a daemon that calls `heavy`); `held.forged` makes it visible.
 
-The token is not a secret from the same user (it is in the environment, visible to `ps -E`). It
-exists to stop pid reuse and copied environments. The ancestor check is what stops an agent
-typing the variable.
+The ancestor test is what stops an agent typing the variables. A same-user process that starts
+its work under a genuine `heavy` ancestor passes it; that is out of scope (5.2).
 
 ### 5.4 The sanctioned escape hatch: `--quick`
 
@@ -381,10 +485,12 @@ working rule many users already follow is that a single test file under about 30
 no unit, only a time limit.
 
 `heavy --quick <seconds> <command>` runs the command with no units and no waiting, at nice 10, in
-its own process group, with the time limit capped at `HEAVY_QUICK_MAX` (default 120 s). It is
-logged as `job.quick`. After the run, if it used more than 30 s of wall time or more than 1.5
-cores on average (child CPU from Perl's `times`), it logs `quick.misuse` and prints "this was not
-quick: next time use heavy -w N ...". The guard accepts `heavy --quick` for verdicts `quick` and
+its own process group, with the time limit capped at `HEAVY_QUICK_MAX` (default 120 s). It is a
+width-1 job in every other respect: the existing sampler measures it and `HEAVY_ENFORCE` holds it
+to one core, and the end sweep runs (about 55 ms, on a run of seconds). It is logged as
+`job.quick`. After the run, if it used more than 30 s of wall time or more than 1.5 cores on
+average (the sampler's CPU total over the wall time; Perl's `times` when it ended before the first
+sample), it logs `quick.misuse` and prints "this was not quick: next time use heavy -w N ...". The guard accepts `heavy --quick` for verdicts `quick` and
 `heavy` with width 1, and denies it for wider verdicts (a full `vitest run` is not quick).
 
 Rate limit: more than `HEAVY_QUICK_PER_HOUR` (default 20) quick runs, or more than 3
@@ -408,9 +514,15 @@ not become the slowest.
 | Guard, heavy-looking call | 25 / 40 ms | `JSON::PP` (+5 ms), parse, classify, rules, one log append |
 | Guard, with `package.json` or script resolution | 35 / 60 ms | plus file reads |
 | Guard, subagent launch (logging only) | 15 / 30 ms | probe cache hit and one log append; a miss adds one batched `sysctl`, `vm_stat`, `notifyutil` (about 6 ms) |
-| `heavy` job start on an idle machine | 40 ms overhead | today at least 2 s (the swap sample). One probe snapshot, no sleep |
+| `heavy` job start on an idle machine | 40 ms overhead | today at least 2 s (the swap sample; a 10 s job measured 12.1 s). One probe snapshot, no sleep |
+| `heavy` job end | about 55 ms (exists, unchanged) | the sweep's `ps -E` scan (32 ms measured) and signalling; `HEAVY_SWEEP=off` skips it |
 | `heavy --status` | about 1.3 s (unchanged) | dominated by `top -l 2 -s 1`, which is needed for a current CPU figure |
-| Sampler of a running job (always on: memory monitoring) | under 0.2% of one core | one `ps` (12 ms) every 10 s |
+| Sampler of a running job (exists; v2 adds memory to it) | about 1.2 to 1.5% of one core, unchanged by v2 | one `ps` every 3 s and a `ps -E` every fifth sample (section 2); the RSS column costs nothing measurable (16 ms with or without it). The earlier draft's second sampler (one `ps` every 10 s) is dropped |
+
+Neither the sampler nor the sweep is on the guard's path or the probe layer's: the guard never
+starts `heavy`, and the probe snapshot uses `sysctl`, `vm_stat`, `notifyutil` and `pmset` only. Their
+budgets above are unchanged. Nested calls run no sampler and no sweep (the outer job covers the
+tree), so a pre-push hook that calls `heavy` pays the ancestry `ps` of 5.3 and nothing more.
 
 Proof is in tests, not in prose:
 
@@ -431,8 +543,14 @@ Proof is in tests, not in prose:
   environment variable and every exit code keep their meaning. The existing test suite must pass
   unchanged at every phase; new behaviour gets new tests.
 - Two behaviour changes are deliberate and called out in the release notes: a job starts up to
-  2 s sooner (no swap sample), and `HEAVY_HELD` must be authentic. `HEAVY_SWAP_SAMPLE` is accepted
+  2 s sooner (no swap sample), and a nested call must be in the job whose lease it names (5.3; a
+  nested call without a live lease queues instead of running bare). `HEAVY_SWAP_SAMPLE` is accepted
   and ignored (the swap-out rate replaces it) for one release.
+- Exit 76 keeps its meaning, "heavy ended the job for exceeding what it declared", and gains a
+  second cause: memory under `--mem-hard` (machine-probes.md section 6). The stderr line and the
+  log say which.
+- `HEAVY_ENFORCE=off` keeps meaning "no measuring at all", so such jobs record no memory either
+  (`measured: false`); `--mem-hard` with `HEAVY_ENFORCE=off` is a usage error (exit 2).
 - `install.sh` links `heavy-guard`, `lib/` and `share/` alongside the existing items; `--check`
   covers them. It does not install the plugin and does not edit any settings file. Rejected:
   editing `~/.claude/settings.json` automatically (it is the person's file, other tools edit it,
@@ -472,9 +590,10 @@ Each line: the pick, then the rejected alternative. Details are in the feature f
 9. **Thermal state from `notifyutil`**, rather than a compiled helper or `osascript` on every
    check. (machine-probes.md)
 10. **Memory: monitor first, then reserve from data.** No default reservation; every job's peak is
-    recorded per class and `heavy suggest-memory` proposes defaults. Enforcement stays opt-in
-    group termination by the sampler, not `taskpolicy -m`, which was measured not to cover
-    children or an `exec`. (machine-probes.md)
+    recorded per class by the CPU sampler that already exists (one sampler, one tree walk), and
+    `heavy suggest-memory` proposes defaults. Enforcement stays opt-in termination of the job's
+    tree through the existing `kill` path (exit 76), not `taskpolicy -m`, which was measured not to
+    cover children or an `exec`. (machine-probes.md)
 11. **Battery: halve the units on battery, hold new jobs below 20% charge until AC returns**, rather
     than ignoring the battery or waiting for AC. (machine-probes.md)
 12. **Keep `nice 10`; offer `taskpolicy -b` only as `--background`**, since it ran a CPU-bound
@@ -518,6 +637,10 @@ Each line: the pick, then the rejected alternative. Details are in the feature f
   (`vitest run`). This is the cheapest high-value addition.
 - **A record of every shell call's duration** (`calls.jsonl`), which is the only way to measure
   false negatives, and doubles as the guard's heartbeat.
+- **`heavy suggest-width`**, the sibling of `suggest-memory`: per class, declared `-w` against
+  the cores the sampler measured, a proposed width and runner flag, and where the classifier's
+  built-in width hint is off by a unit or more (decisions-log.md section 6). The measurement
+  exists already; only the logging and the report are new.
 - **`heavy doctor`**: checks the install, the plugin and its wiring, probe health (including the
   thermal name cross-check), state permissions, the last guard error, and sessions whose shell
   calls left no guard records. One command to answer "is the guard actually on?".
@@ -528,12 +651,20 @@ Each phase is shippable on its own and leaves the tools better than before.
 
 ### Phase 0: fix what is broken today (small, ships first)
 
-Scope: status and tickets escape newlines and control characters in commands (show `\n`); state
-directory and files created 0700/0600 (and existing ones tightened on first run); one batched
-`sysctl` per poll; probe failures print a warning instead of passing silently. No new features.
+Scope: the open issues #8 to #12 and the findings F2 and F3 (section 2.1). Status and tickets
+escape newlines and control characters in commands (show `\n`); state directories (including
+`lease/` and `measure/`) and files created 0700/0600, existing ones tightened on first run; one
+batched `sysctl` per poll; probe failures print a warning instead of passing silently; nested
+calls authenticated against the lease (5.3; moved here from phase 2, since the leases now exist
+and the fix is small); `HEAVY_KEEP` applied to every member outside the job's group, with defaults
+for shared daemons; throttle signals checked by start time, and no throttle without its helper.
+No new features.
 Tests: a multi-line command in a unit file shows as one line in `--status`; directory modes after
-a run; a stub `sysctl` that fails the pressure key produces the warning and the job still runs.
-Risk: low. Existing suite unchanged.
+a run; a stub `sysctl` that fails the pressure key produces the warning and the job still runs;
+forged `HEAVY_HELD` without a lease, a foreign live lease, and genuine nesting (the bare-run test at
+`tests/test_heavy.sh:478` is replaced); a kept daemon that left the group survives the sweep and
+is neither stopped nor counted by the throttle.
+Risk: low. Existing suite unchanged apart from the replaced nested-call test.
 
 ### Phase 1: classifier, observe-mode guard as a plugin, decisions log
 
@@ -552,40 +683,47 @@ concurrent writers; shape extraction table test; `guard report` golden output fr
 Risk: low by construction: observe mode cannot block anything. The switch to enforce is a separate,
 explicit act after a week of data (guard-hook.md section 2).
 
-### Phase 2: heavy core: probe layer, authentic nesting, job events, memory monitoring
+### Phase 2: heavy core: probe layer, job events, memory from the existing sampler
 
 Scope: `Heavy::Probe` (snapshot cache, swap-out rate, thermal, battery and low-power mode,
-hysteresis state); gates use it; thermal gate; battery policy; `HEAVY_HELD` leases; job
-lifecycle events (`job.queued`, `job.wait`, `job.start`, `job.end` with CPU time, peak memory and
-class, `job.timeout`, `job.giveup`); the always-on memory sampler; `heavy explain <job>`;
-`HEAVY_SESSION`/`HEAVY_JOB` exported; `mine` reads `HEAVY_SESSION`; subagent-launch logging
-(machine state at each launch, and the follow-up join in `heavy report launches`).
-Tests: stubbed `sysctl`/`vm_stat`/`notifyutil`/`pmset` via `HEAVY_SYSCTL`, `HEAVY_VM_STAT`,
-`HEAVY_NOTIFYUTIL`, `HEAVY_PMSET` (the existing pattern) with recorded outputs; swap-out rate
-from two stubbed snapshots; hysteresis sequences; battery policy sequences; forged, legacy and
-genuine `HEAVY_HELD`; job start latency (no sleep) asserted by counting stub invocations rather than
-timing; sampler with a stub `ps`; launch-log golden tests.
+hysteresis state); gates use it; thermal gate; battery policy; `Heavy::Job` (the existing
+sampler, throttle and sweep moved out unchanged, then extended); job lifecycle events
+(`job.queued`, `job.wait`, `job.start`, `job.overrun`, `job.throttle`, `job.end` with tree CPU,
+measured cores, throttled time, leftovers, peak memory and class, `job.timeout`, `job.giveup`) and
+nested-call events (`held.*`); memory (RSS) added to the existing sampler, first sample after 1 s;
+nested jobs shown in `--status`; `heavy explain <job>`; `HEAVY_SESSION` exported; `mine` reads
+`HEAVY_SESSION`; subagent-launch logging (machine state at each launch, and the follow-up join
+in `heavy report launches`).
+Tests: stubbed `sysctl`/`vm_stat`/`notifyutil`/`pmset`/`ps` via `HEAVY_SYSCTL`, `HEAVY_VM_STAT`,
+`HEAVY_NOTIFYUTIL`, `HEAVY_PMSET`, `HEAVY_PS` (the existing pattern) with recorded outputs;
+swap-out rate from two stubbed snapshots; hysteresis sequences; battery policy sequences; job
+start latency (no sleep) asserted by counting stub invocations rather than timing; RSS summed over
+the same tree the CPU figure uses; overrun and throttle events from the existing throttle tests;
+launch-log golden tests.
 Risk: a mistaken probe parse gates everything. Mitigation: recorded fixtures from real output,
 and fail-open per probe with loud warnings.
 
-### Phase 3: memory reservations from data
+### Phase 3: suggestions and memory reservations from data
 
-Scope: `heavy suggest-memory` (needs phase 2 data: at least the "enough data" rule in
-machine-probes.md section 6), `-m SIZE` admission by available memory, class defaults written by
-the person into rules files (`-m` option in a rule), `res.exceeded`, opt-in `--mem-hard`,
-`heavy report mem`. `-m` given explicitly is accounted from phase 2 on; this phase adds the
-admission check and defaults.
-Tests: admission arithmetic with stubbed memory and stubbed lease files; release on kill -9 (lock
-dropped); `suggest-memory` golden output from fixture logs (too few samples, enough samples,
-skewed distributions); one real test that a job allocating 200 MB under `-m 100M` is reported
-(and with `--mem-hard`, terminated).
+Scope: `heavy suggest-memory` and `heavy suggest-width` (both need phase 2 data: the "enough
+data" rule in machine-probes.md section 6), `heavy report width`, the guard's width advice
+backed by measured data, `-m SIZE` admission by available memory, class defaults written by the
+person into rules files (`-m` and `-w` options in a rule), `res.exceeded`, opt-in `--mem-hard`
+(through the existing `kill` path, exit 76), `heavy report mem`. `-m` given explicitly is
+accounted from phase 2 on; this phase adds the admission check and defaults.
+Tests: admission arithmetic with stubbed memory and stubbed lease and measure files; release on
+kill -9 (lock dropped); `suggest-memory` and `suggest-width` golden output from fixture logs (too
+few samples, enough samples, skewed distributions, throttled jobs counted by their unthrottled
+estimate); one real test that a job allocating 200 MB under `-m 100M` is reported (and with
+`--mem-hard`, ended with exit 76).
 Risk: reservations make jobs wait for nothing. Mitigation: defaults come only from observed peaks,
 and only when the person writes them.
 
 ### Phase 4: containers
 
 Scope: container verdicts, labels and compose-project recording, `--hold-container`, container
-VMs in `--status`, `mine --containers`.
+VMs in `--status`, container jobs marked "not measurable" there (the sampler cannot see VM CPU),
+`mine --containers`.
 Tests: classifier rows; argument injection golden tests; a stub `docker` executable recording
 its calls for `--hold-container` and the sweep. One manual check with a real runtime (U7, U9).
 Risk: runtime CLI differences. Mitigation: only flags common to Docker and Podman.
@@ -606,48 +744,66 @@ on other non-zero exits).
 
 ## 8. Proposed GitHub issues
 
-Titles and scope; not created.
+Titles and scope. Rows 1 to 5 are open GitHub issues (#8 to #12, all still true at 8a19dbb);
+the rest are not created. Renumbered on 2026-12-10: the earlier draft's issue 14 (authenticate
+`HEAVY_HELD`) became row 5 and moved to phase 0, rows 6, 7 and 22 are new, and the memory
+sampler row now extends the existing sampler.
 
-1. **heavy: escape control characters in unit files, tickets and --status** — a job whose command
-   contains newlines prints as many lines in `--status`; store and show `\n`. Phase 0.
-2. **heavy: create state 0700/0600 and tighten existing state** — command lines can carry
-   secrets; the slot directory is 0755 and files 0644 today. Phase 0.
-3. **heavy: read all gate values with one sysctl call; warn when a probe fails** — today 6 to 8
-   spawns per poll, and a failed pressure or memory probe silently opens its gate. Phase 0.
-4. **Shell parser and command classifier with a table-driven corpus** — `Heavy::Shell`,
-   `Heavy::Classify`, built-in rules including the `install` class, `heavy classify`,
+1. **#12 heavy --status garbles output when a job's command contains a newline** — store and show
+   `\n`. Phase 0.
+2. **#8 heavy: state directory and files are world-readable** — create 0700/0600 and tighten
+   existing state; covers the new `lease/` and `measure/` directories too. Phase 0.
+3. **#9 heavy: every gate poll spawns 6 processes and sleeps 2 s** — phase 0 batches the
+   `sysctl` calls; the sleep goes with the probe layer (row 17), which closes #9.
+4. **#10 heavy: a failed memory or pressure probe silently switches that gate off** — Phase 0.
+5. **#11 heavy: HEAVY_HELD can be forged by any process to skip the queue** — still true, and
+   `HEAVY_LEASE` adds two forms (F1). Fix per 5.3: live lease plus ancestor or process-group
+   check, no bare run, legacy window, no token. Proposed: comment on #11 with F1. Phase 0.
+6. **heavy: the sweep and the throttle stop daemons that other jobs share** (new, F2) — apply
+   `HEAVY_KEEP` to every member outside the job's group, not only to marker-only ones; kept
+   processes are neither swept, stopped nor counted; add defaults for the Gradle daemon, the ssh
+   multiplexing master and container VM hosts (`krunkit`, `vfkit`, `limactl`, `qemu-system-*`);
+   document `HEAVY_SWEEP=off` for VM starts until then. Phase 0.
+7. **heavy: throttle signals stale pids, and throttles without its helper** (new, F3, low) —
+   check start times before STOP/CONT of outside members; fall back to `warn` when the helper
+   cannot be forked. Phase 0.
+8. **Shell parser and command classifier with a table-driven corpus** — `Heavy::Shell`,
+   `Heavy::Classify`, built-in rules including the `install` class, `heavy classify`, wrapper
+   recognition with every `-w` spelling and the `HEAVY_*` override rules,
    `tests/classifier/corpus.tsv`. Phase 1.
-5. **Rules files: user and repo layers, trust by content hash, heavy check-rules** — format and
+9. **Rules files: user and repo layers, trust by content hash, heavy check-rules** — format and
    trust model per classifier.md. Phase 1.
-6. **Decisions log: shape-only records, keyed hash, rotation, heavy log** — per
-   decisions-log.md; redacted mode opt-in, no full mode. Phase 1.
-7. **heavy-guard for Claude Code in observe mode** — adapter, would-deny records with the exact
-   wrapped command, enforce mode present but off, fail-open, hot-path test. Phase 1.
-8. **heavy-guard plugin: marketplace file, wiring-only plugin, shim** — per packaging.md, with
-   `claude plugin validate` in the tests. Phase 1.
-9. **heavy guard report / enforce / observe** — what would have been denied by rule, session and
-   class; false-positive review; the explicit switch and its evidence checklist. Phase 1.
-10. **heavy --quick: audited escape hatch for small runs** — capped limit, misuse detection, rate
-    limit. Phase 1.
-11. **Calls log and false-negative report** — start record on every call, async end record,
+10. **Decisions log: shape-only records, keyed hash, rotation, heavy log** — per
+    decisions-log.md; redacted mode opt-in, no full mode. Phase 1.
+11. **heavy-guard for Claude Code in observe mode** — adapter, would-deny records with the exact
+    wrapped command, enforce mode present but off, fail-open, hot-path test, runner-flag advice
+    for wrapped calls. Phase 1.
+12. **heavy-guard plugin: marketplace file, wiring-only plugin, shim** — per packaging.md, with
+    `claude plugin validate` in the tests. Phase 1.
+13. **heavy guard report / enforce / observe** — what would have been denied by rule, session and
+    class; false-positive review; the explicit switch and its evidence checklist. Phase 1.
+14. **heavy --quick: audited escape hatch for small runs** — capped limit, width 1 under the
+    existing sampler, misuse detection, rate limit. Phase 1.
+15. **Calls log and false-negative report** — start record on every call, async end record,
     `heavy report fn`, corpus candidates. Phase 1.
-12. **heavy doctor and the guard heartbeat check** — install, plugin, probes, permissions, sessions
+16. **heavy doctor and the guard heartbeat check** — install, plugin, probes, permissions, sessions
     with shell calls but no guard records. Phase 1 (heartbeat), extended in phase 2 (probes).
-13. **Probe layer: snapshot cache, swap-out rate, thermal gate, battery policy** — replaces the
-    2 s swap sample. Phase 2.
-14. **Authenticate HEAVY_HELD with lease files** — token, lock, ancestor check, legacy window.
-    Phase 2.
-15. **Job lifecycle events, always-on memory sampler, heavy explain** — peak memory per class
-    in `job.end`. Phase 2.
-16. **mine: attribute processes by HEAVY_SESSION too** — Phase 2.
-17. **Subagent-launch logging and heavy report launches** — machine state at each launch, gate
+17. **Probe layer: snapshot cache, swap-out rate, thermal gate, battery policy** — replaces the
+    2 s swap sample; closes #9. Phase 2.
+18. **Move the sampler, throttle and sweep into Heavy::Job; job lifecycle and overrun events;
+    memory from the same sampler; heavy explain** — no second sampler; RSS column added to the
+    existing `ps`; first sample after 1 s; nested jobs in `--status`. Phase 2.
+19. **mine: attribute processes by HEAVY_SESSION too** — Phase 2.
+20. **Subagent-launch logging and heavy report launches** — machine state at each launch, gate
     trips and queue give-ups in the following 10 minutes, the build criterion computed. Phase 2.
-18. **heavy suggest-memory** — per-class median, p90, max of peak memory, the "enough data" rule,
+21. **heavy suggest-memory** — per-class median, p90, max of peak memory, the "enough data" rule,
     proposed rule lines. Phase 3.
-19. **Per-job memory reservations: admission, res.exceeded, --mem-hard** — Phase 3.
-20. **Container verdicts, labels, --hold-container, mine --containers** — Phase 4.
-21. **Subagent-launch gate** — only when issue 17's criterion is met. Phase 5, conditional.
-22. **GitHub Copilot CLI adapter** — deferred, not scheduled; payload capture first.
+22. **heavy suggest-width and heavy report width** (new) — declared against measured cores per
+    class, proposed `-w` and runner flag, classifier hints that are off. Phase 3.
+23. **Per-job memory reservations: admission, res.exceeded, --mem-hard** — Phase 3.
+24. **Container verdicts, labels, --hold-container, mine --containers** — Phase 4.
+25. **Subagent-launch gate** — only when row 20's criterion is met. Phase 5, conditional.
+26. **GitHub Copilot CLI adapter** — deferred, not scheduled; payload capture first.
 
 ## 9. Decisions
 
@@ -679,3 +835,8 @@ Taken on 2026-12-07. Each with the reason in one line.
 8. **GitHub Copilot CLI support: later.** The adapter stays designed and the core agent-agnostic,
    but it is deferred and not scheduled. Why: one agent done well first; Copilot's payload
    details are still unverified and its fail-closed exit handling needs care.
+
+The code of 2026-12-10 (8a19dbb) changes none of these decisions. One affects how decision 4 is
+carried out: the always-on sampler it relies on is now the CPU sampler that exists, so memory is
+recorded for every job except those run with `HEAVY_ENFORCE=off`, which measures nothing; those
+jobs count as "no data" in `suggest-memory`.

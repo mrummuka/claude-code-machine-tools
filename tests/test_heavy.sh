@@ -100,12 +100,19 @@ stub 'exit 1' 1; case $(status_line) in *"of 1 in use (a job without -w takes 1)
 # sysctl follows the locale: with a decimal comma the load and swap figures must still be read right
 cat > "$T/sysctl_loc" <<'LOC'
 #!/bin/sh
+# `sysctl -n KEY` (one value) or `sysctl KEY...` (KEY: value per line), with the load and swap in the caller's locale
 sep=,; [ "$LC_ALL" = C ] && sep=.
-case "$2" in
-  vm.loadavg) echo "{ 4${sep}95 4${sep}90 4${sep}80 }" ;;
-  vm.swapusage) echo "total = 6144${sep}00M  used = 4842${sep}25M  free = 1301${sep}75M  (encrypted)" ;;
-  *) exec /usr/sbin/sysctl "$@" ;;
-esac
+n=; [ "$1" = -n ] && { n=1; shift; }
+rc=0
+for k in "$@"; do
+  case "$k" in
+    vm.loadavg) v="{ 4${sep}95 4${sep}90 4${sep}80 }" ;;
+    vm.swapusage) v="total = 6144${sep}00M  used = 4842${sep}25M  free = 1301${sep}75M  (encrypted)" ;;
+    *) v=$(/usr/sbin/sysctl -n "$k" 2>/dev/null) || { rc=1; continue; } ;;
+  esac
+  if [ -n "$n" ]; then echo "$v"; else echo "$k: $v"; fi
+done
+exit $rc
 LOC
 chmod +x "$T/sysctl_loc"
 fresh locale
@@ -114,6 +121,22 @@ case $st in *"load 4.95 4.90 4.80 on"*) ok "the load is read in the C locale" ;;
 case $st in *"swap 4.73 GB used"*) ok "the swap figure is read in the C locale" ;; *) bad "locale swap: $(echo "$st" | sed -n 3p)" ;; esac
 HEAVY_SYSCTL="$T/sysctl_loc" HEAVY_MAX_LOAD=4.6 HEAVY_MAX_WAIT=1 "$BIN" 5 true 2>/dev/null; check "a load of 4.95 holds a job back under a decimal-comma locale" $? 75
 (unset HEAVY_SYSCTL; HEAVY_SYSCTL="$T/sysctl_loc" "$BIN" 5 sh -c 'echo "${HEAVY_SYSCTL:-unset}"' > "$T/leak" 2>/dev/null); check "HEAVY_SYSCTL is not passed on to the job" "$(cat "$T/leak")" unset
+
+# One sysctl call reads everything a gate poll needs, not one per key.
+cat > "$T/sysctl_count" <<'CNT'
+#!/bin/sh
+echo "$*" >>"$SYSCTL_LOG"
+exec /usr/sbin/sysctl "$@"
+CNT
+chmod +x "$T/sysctl_count"
+fresh batch
+export SYSCTL_LOG="$T/sysctl.log"; : >"$SYSCTL_LOG"
+HEAVY_SYSCTL="$T/sysctl_count" "$BIN" 5 true; check "a job starts with the counting sysctl stub" $? 0
+check "a job start makes 3 sysctl calls: the cpu count, one batch, one swap re-read" "$(wc -l <"$SYSCTL_LOG" | tr -d ' ')" 3
+check "load, pressure, swap and memory size come in one call" "$(awk '/vm.loadavg/ && /kern.memorystatus_vm_pressure_level/ && /vm.swapusage/ && /hw.memsize/' "$SYSCTL_LOG" | wc -l | tr -d ' ')" 1
+: >"$SYSCTL_LOG"
+HEAVY_SYSCTL="$T/sysctl_count" "$BIN" --status >/dev/null 2>&1
+check "--status makes 2 sysctl calls: the cpu count and one batch" "$(wc -l <"$SYSCTL_LOG" | tr -d ' ')" 2
 
 fresh six
 for n in 1 2 3 4 5 6; do job "$BIN" "N$n" 2 -w 1 & done

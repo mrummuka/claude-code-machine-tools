@@ -33,7 +33,8 @@
 #   passes the load and memory gates below and never stops a running job.
 # - A job also waits while the machine is already busy: the 1-minute load average above
 #   HEAVY_MAX_LOAD (default 46% of the cores), memory in use above HEAVY_MAX_MEM percent (default 85, counted as
-#   Activity Monitor does), memory pressure at "warn" or worse, or swap that is growing right now.
+#   Activity Monitor does), memory pressure at "warn" or worse, or swap that is growing right now. A poll
+#   reads the machine with one batched sysctl call (and a second, for the swap reading after HEAVY_SWAP_SAMPLE).
 # - While it waits it prints why, who holds the units and the top processes by session, once
 #   a minute. Waiting longer than HEAVY_MAX_WAIT seconds (default 900) gives up with exit 75:
 #   the machine is busy. Retry later or report it; never bypass the wait by running bare.
@@ -168,9 +169,20 @@ sub sysctl {
     chomp $v;
     return $v;
 }
-sub load1 { my ($l) = (sysctl('vm.loadavg') // '') =~ /([\d.]+)/; return $l // 0 }
+# Several keys in one call (a spawn costs more than the read): key => value, and a key the machine does not
+# have, or prints in a form nobody expected, is simply missing. The gate polls with this.
+my @gate_keys = qw(vm.loadavg kern.memorystatus_vm_pressure_level vm.swapusage hw.memsize);
+sub sysctl_many {
+    local $ENV{LC_ALL} = 'C';
+    my %v;
+    for (`$sysctl_bin @_ 2>/dev/null`) { $v{$1} = $2 if /^([\w.]+): (.*?)\s*\z/ }
+    return \%v;
+}
+# The readings below take what sysctl_many returned, and are undef when their probe failed.
+sub load1 { my ($l) = ($_[0]{'vm.loadavg'} // '') =~ /([\d.]+)/; return $l }
 sub pressure {    # the kernel's own judgement: 1 normal, 2 warn, 4 critical
-    my $p = sysctl('kern.memorystatus_vm_pressure_level') // 1;
+    my $p = $_[0]{'kern.memorystatus_vm_pressure_level'};
+    return undef unless defined $p && $p =~ /^\d+\z/;
     return { 1 => 'normal', 2 => 'warn', 4 => 'critical' }->{$p} // "level $p";
 }
 # Memory as Activity Monitor counts it, from vm_stat:
@@ -182,15 +194,15 @@ sub mem {
     my ($page) = $vm =~ /page size of (\d+) bytes/;
     my %n;
     $n{$1} = $2 while $vm =~ /^"?([^:"]+)"?:\s+(\d+)\.$/mg;
-    my $total = sysctl('hw.memsize') // 0;
-    return undef unless $page && $total && exists $n{'Anonymous pages'};
+    my $total = $_[0]{'hw.memsize'} // 0;
+    return undef unless $page && $total =~ /^\d+\z/ && $total && exists $n{'Anonymous pages'};
     my $p = sub { ($n{ $_[0] } // 0) * $page };
     my $used = $p->('Anonymous pages') - $p->('Pages purgeable') + $p->('Pages wired down')
         + $p->('Pages occupied by compressor');
     my $cached = $p->('File-backed pages') + $p->('Pages purgeable');
     return { used => $used, cached => $cached, total => $total, pct => 100 * $used / $total };
 }
-sub swap_mb { my ($u) = (sysctl('vm.swapusage') // '') =~ /used = ([\d.]+)M/; return $u // 0 }
+sub swap_mb { my ($u) = ($_[0]{'vm.swapusage'} // '') =~ /used = ([\d.]+)M/; return $u }
 sub gb { sprintf '%.1f GB', $_[0] / 2**30 }
 sub unit_file { "$dir/slot$_[0]" }
 # Text for a unit file, a ticket or --status, which are read line by line: control characters (a newline
@@ -392,6 +404,7 @@ sub measure_line {
 # The units in use, and one line per job holding them, as the holders wrote it. A job writes
 # the same line into each of its units, so its lines group into one with the count.
 sub holders {
+    my ($load) = @_;
     my (%count, @order);
     for my $i (1 .. $units) {
         my $who = holder_of(unit_file($i)) // next;
@@ -408,7 +421,7 @@ sub holders {
         push @over, $o if $o;
     }
     $out .= sprintf "  the load is above the limit and these jobs are over their width: %s\n", join ', ', @over
-        if @over && load1() > $max_load;
+        if @over && defined $load && $load > $max_load;
     my $first = 1;
     for my $t (tickets()) {
         my $urgent = $t->[0] =~ /^0/ ? ' (urgent)' : '';
@@ -483,18 +496,19 @@ sub top_processes {
 }
 
 sub status {
-    my $l = sysctl('vm.loadavg') // '?';
+    my $v = sysctl_many(@gate_keys);
+    my $l = $v->{'vm.loadavg'} // '?';
     $l =~ s/[{}]//g;
     $l =~ s/^\s+|\s+$//g;
-    my $m = mem();
+    my ($load, $pressure, $m, $swap) = (load1($v), pressure($v), mem($v), swap_mb($v));
     my $memline = $m
         ? sprintf("memory %s used of %s (%.0f%%; heavy waits above %d%%), %s cached files",
             gb($m->{used}), gb($m->{total}), $m->{pct}, $max_mem, gb($m->{cached}))
         : 'memory ?';
     return "load $l on $ncpu cores (heavy waits above " . sprintf('%.1f', $max_load) . ")\n"
         . "$memline\n"
-        . sprintf("swap %.2f GB used; memory pressure %s\n", swap_mb() / 1024, pressure())
-        . holders()
+        . sprintf("swap %s used; memory pressure %s\n", defined $swap ? sprintf('%.2f GB', $swap / 1024) : '?', $pressure // '?')
+        . holders($load)
         . "top processes:\n" . top_processes(10);
 }
 
@@ -634,16 +648,19 @@ my $units_word = $width == 1 ? 'unit' : 'units';
 
 # Why the machine has no room for one more heavy job, or '' when it has.
 sub busy {
-    my $l = load1();
-    return sprintf('load %.2f is above %.1f', $l, $max_load) if $l > $max_load;
-    my $p = pressure();
-    return "memory pressure is $p" if $p ne 'normal';
-    my $m = mem();
+    my $v = sysctl_many(@gate_keys);
+    my ($l, $p) = (load1($v), pressure($v));
+    return sprintf('load %.2f is above %.1f', $l, $max_load) if defined $l && $l > $max_load;
+    return "memory pressure is $p" if defined $p && $p ne 'normal';
+    my $m = mem($v);
     return sprintf('memory in use is %.0f%%, above %d%%', $m->{pct}, $max_mem) if $m && $m->{pct} > $max_mem;
     # No swapping is tolerated: a machine that is paging out right now has no room.
-    my $s0 = swap_mb();
+    my $s0 = swap_mb($v);
+    return '' unless defined $s0;
     Time::HiRes::sleep($swap_dt);
-    my $grew = swap_mb() - $s0;
+    my $s1 = swap_mb(sysctl_many('vm.swapusage'));
+    return '' unless defined $s1;
+    my $grew = $s1 - $s0;
     return sprintf('swap grew by %.0f MB in %g s', $grew, $swap_dt) if $grew > 16;
     return '';
 }

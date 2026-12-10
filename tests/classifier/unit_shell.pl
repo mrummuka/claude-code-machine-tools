@@ -179,10 +179,11 @@ is(subs_of('echo ${a:-${b:-$(mvn test)}} "${c#"$(ls)"}"'), 'mvn test | ls', '...
 is(subs_of('echo ${x:-{a,b}}'), '', 'a plain brace in ${...} stays text');
 is(p('echo ${x:-$(a)} b'), 'echo $${x:-$(a)} b', '... the word is still one dynamic word');
 for my $evil (['heredoc with substitutions', "cat <<A\n" . ('$(' x 3000) . "\nA\n"], ['nested ${', '${' x 20000], ['heredocs with bodies', "cat <<A\n\$(ls)\nA\n" x 3000], ['${ with quotes', '${x:-' . ('"$(' x 5000)]) {
+    my @w; local $SIG{__WARN__} = sub { push @w, @_ };
     my $t0 = time;
     my $res = eval { Heavy::Shell::parse($evil->[1]) };
     my $ms = (time - $t0) * 1000;
-    ok(defined $res && !$@, "adversarial input '$evil->[0]' does not die");
+    ok(defined $res && !$@ && !@w, "adversarial input '$evil->[0]' does not die or warn");
     ok($ms < 100, sprintf("adversarial input '%s' parses in under 100 ms (%.1f)", $evil->[0], $ms));
 }
 

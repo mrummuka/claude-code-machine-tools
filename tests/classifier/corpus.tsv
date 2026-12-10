@@ -941,3 +941,4 @@ heavy	2	-	deno test
 heavy	2	-	deno compile main.ts
 unknown	-	-	rake db:migrate
 unknown	-	-	dotnet --version
+heavy	3	-	git rebase -x'mvn test' main

@@ -26,7 +26,7 @@ package Heavy::Shell;
 use strict;
 use warnings;
 
-our ($s, @pending, %funcs, $depth, $steps, $inbrace, $hd);
+our ($s, @pending, %funcs, $depth, $steps, $inbrace);
 my $MAX_LEN   = 65536;
 my $MAX_DEPTH = 6;
 my $MAX_STEPS = 600_000;    # a bound on work, so no input can make the parser run long
@@ -40,7 +40,6 @@ sub parse {
     local @pending;
     local %funcs;
     local $depth = 0;
-    local $hd = 0;
     local $steps = 0;
     my $list;
     my $ok = eval { $list = parse_list('top'); 1 };
@@ -81,13 +80,12 @@ sub heredocs {
     }
 }
 
-# The substitutions of an unquoted heredoc body: it is expanded like a double-quoted string, in which a `"` is just a character.
+# The substitutions of an unquoted heredoc body: it is expanded like a double-quoted string, in which a `"` is just a character
+# (a substitution in it nests through parse_list, which bounds the depth).
 sub heredoc_subs {
     my ($body) = @_;
     local $s = $body;
     local @pending;
-    local $hd = $hd + 1;
-    fail('too deep') if $hd > $MAX_DEPTH;
     my ($dyn, @subs) = (0);
     read_dq(\$dyn, \@subs, 1);
     return @subs;

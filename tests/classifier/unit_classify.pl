@@ -153,6 +153,11 @@ is(c('perl -e \'alarm 600; exec @ARGV\' mvn test')->{findings}[0]{cmd}, 'mvn tes
     { local $ENV{GIT_CONFIG_GLOBAL} = "$T/inc$n/gitconfig";
       is($push->($d)->{verdict}, 'unknown', 'core.hooksPath in a file that the global config includes'); }
     $d = $repo->(); $n++;
+    $put->("$T/cyc$n/gitconfig", "[include]\n\tpath = gitconfig\n\tpath = gitconfig\n");
+    { local $ENV{GIT_CONFIG_GLOBAL} = "$T/cyc$n/gitconfig"; local $SIG{ALRM} = sub { die "hang\n" }; alarm 10;
+      my $v = eval { $push->($d)->{verdict} } // 'hang'; alarm 0;
+      is($v, 'heavy', 'a config that includes itself is read three levels deep and no further'); }
+    $d = $repo->(); $n++;
     $put->("$T/sys$n", "[core]\n\thooksPath = /h\n");
     { local $ENV{GIT_CONFIG_SYSTEM} = "$T/sys$n"; local $ENV{GIT_CONFIG_NOSYSTEM}; delete $ENV{GIT_CONFIG_NOSYSTEM};
       is($push->($d)->{verdict}, 'unknown', 'core.hooksPath in the system config'); }

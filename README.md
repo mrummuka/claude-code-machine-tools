@@ -36,12 +36,56 @@ heavy -w 1 120 python -m pytest tests/test_one_module.py
 ```
 
 Exit 142 means the time limit fired (a hang to fix, never a pass); exit 75 means the machine stayed busy for
-`HEAVY_MAX_WAIT` seconds (default 900). Settings: `HEAVY_UNITS`, `HEAVY_DEFAULT_WIDTH`, `HEAVY_MAX_LOAD`,
-`HEAVY_MAX_MEM`, `HEAVY_MAX_WAIT`, `HEAVY_GRACE`, `HEAVY_DIR`; the header of [`bin/heavy`](bin/heavy) documents each and
-the design (flock-based, so a killed job never leaves a stale unit).
+`HEAVY_MAX_WAIT` seconds (default 900); exit 76 means the job overran its width under `HEAVY_ENFORCE=kill`. Settings:
+`HEAVY_UNITS`, `HEAVY_DEFAULT_WIDTH`, `HEAVY_MAX_LOAD`, `HEAVY_MAX_MEM`, `HEAVY_MAX_WAIT`, `HEAVY_GRACE`, `HEAVY_DIR`, and the
+ones for the measuring below; the header of [`bin/heavy`](bin/heavy) documents each and the design (flock-based, so a
+killed job never leaves a stale unit).
 
-A pre-push hook that runs a test suite is a heavy job too: `heavy -w 3 600 git push`. A `heavy` called inside a heavy job
-takes no units and just runs its command under its own limit, so the nesting is harmless.
+A pre-push hook that runs a test suite is a heavy job too: `heavy -w 3 600 git push`.
+
+### The width is measured, not trusted
+
+While a job runs, `heavy` samples the CPU of its whole process tree (every `HEAVY_SAMPLE` seconds, default 3) and compares
+it with `-w`. A tree that stays above `HEAVY_OVERRUN_FACTOR` (1.5) times its width for `HEAVY_OVERRUN_WINDOW` seconds (10)
+is reported once on stderr, and then `HEAVY_ENFORCE` decides:
+
+| `HEAVY_ENFORCE` | What happens to an overrunning job |
+|---|---|
+| `throttle` (default) | the tree is stopped and continued in short cycles (`SIGSTOP`/`SIGCONT`, `HEAVY_THROTTLE_PERIOD` seconds each, macOS has no cgroups) so that it runs the share of time that fits its width; it is let go once it fits. If `heavy` dies with the tree stopped, a helper continues it. |
+| `warn` | only the stderr line |
+| `kill` | the job is ended, exit 76 |
+| `off` | no measuring |
+
+A job within its width prints nothing. `heavy --status` shows `measured 2.9 cores of 1 declared` under each job, and, when
+the machine load is above the limit, names the jobs that are over their width. Sampling costs about 1.5% of one core
+while a job runs, and the sweep at the end adds about 55 ms to every call. A job that was throttled says so when it ends.
+
+The estimate misses the CPU of processes that start and end between two samples, so a driver that starts a short runner
+at a time reads far too low. Start those runners with `heavy -w K` (below): that holds them to the driver's width.
+
+`-w` only means something if the runner agrees with it. Settings that mean "all cores" are the usual cause of an
+overrun: `node --test --test-concurrency=0`, `pytest -n auto`, `make -j` without a number, a Playwright default,
+`--maxWorkers` left out. Give the runner the same number you give `-w`.
+
+A `heavy` called inside a heavy job takes no machine units, but it is charged against the width of the job it runs in: it
+takes `-w` of that job's units (never more than the job holds, and it waits,
+while sibling nested jobs hold the rest; a wide job is not starved by narrow ones, but equal waiters are not served in strict
+arrival order),
+and its own children draw on what it took. A wrapper that starts one `heavy -w 1` per child under an outer `-w 3` job runs
+three of them at a time.
+
+### Leftovers
+
+When a job ends (on its own, by its limit, or on a signal), `heavy` stops what it left behind (TERM, then KILL after
+`HEAVY_GRACE`) and says `heavy: N leftover processes stopped`. That includes background work the command did not wait for
+and processes that left the job's process group (a runner whose workers start their own group). The process group,
+the sampler's memory of the tree, and a `HEAVY_JOB` marker in the job's environment find them. **macOS shows no
+environment for Apple's own binaries** (`sleep`, `perl`, `zsh`), so one of those that left the group between two samples
+is missed; `mine` has the same blind spot. `HEAVY_SWEEP=off` leaves leftovers alone, for a job that starts a daemon on purpose.
+An app the job opened (`open` passes the environment on) is left alone when only the marker ties it to the job: `HEAVY_KEEP`
+is the pattern (anchor it with `^`) of command lines to keep, by default what runs from `/Applications`, `/System`, `/Library` and the system `bin`
+directories. Daemons the job started on purpose (an ssh ControlPersist master, a Gradle daemon) are stopped like any other
+leftover and start again at the next call.
 
 ## Install
 
@@ -70,7 +114,7 @@ To wire the hook, add this to `~/.claude/settings.json` (it needs `jq`):
 for t in tests/test_*.sh hooks/test_junk_identity_guard.sh; do bash "$t"; done
 ```
 
-`tests/test_heavy.sh` takes about a minute and a half and uses its own `HEAVY_DIR`, so it neither waits on nor
+`tests/test_heavy.sh` takes about two minutes and uses its own `HEAVY_DIR`, so it neither waits on nor
 blocks the real queue; run it directly, never under `heavy` (a nested `heavy` would only run the command, not test
 it). `tests/test_mine.sh` needs `node`.
 

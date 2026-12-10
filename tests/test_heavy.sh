@@ -337,6 +337,8 @@ sleep 2   # let the orphaned 'sleep 2' finish
 fresh group
 export HEAVY_GRACE=1
 # gone PIDFILE: true once the process named in PIDFILE has ended (waits up to 4 s)
+# running PID: true while the process is alive (a zombie is not: kill -0 succeeds on one)
+running() { case $(ps -o stat= -p "$1" 2>/dev/null) in ""|Z*) return 1 ;; *) return 0 ;; esac; }
 gone() { local i; for i in $(seq 40); do kill -0 "$(cat "$1")" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
 "$BIN" 1 sh -c 'sleep 30 & echo $! >"$1"; wait' sh "$T/pid.child"
 check "a timeout with a child still running is 142" $? 142
@@ -497,6 +499,15 @@ BURN_SETSID=1 "$BIN" -w 1 30 sh "$T/burn.sh" 3 6 "$T/to.cpu" 2>/dev/null; check 
 to=$(cpu_total "$T/to.cpu")
 if lt "$to" "$(perl -e 'printf "%.1f", $ARGV[0] * 0.7' "$free")"; then ok "throttling reaches workers outside the process group (free $free CPU s, throttled $to CPU s)"
 else bad "workers outside the group were not throttled (free $free CPU s, throttled $to CPU s)"; fi
+
+# ... and the CPU of such workers counts: three busy /usr/bin processes in sessions of their own under -w 1
+cat > "$T/burn2.sh" <<'BURN2'
+for i in 1 2 3; do /usr/bin/perl -e 'use POSIX; POSIX::setsid(); my $e = time + 6; 1 while time < $e' & done
+wait
+BURN2
+fresh burnsys
+"$BIN" -w 1 30 sh "$T/burn2.sh" 2>"$T/bs.err"; check "a job whose workers run from /usr/bin outside its group: exit status" $? 0
+grep -q "over its width of 1" "$T/bs.err"; check "the CPU of workers run from /usr/bin outside the group is counted" $? 0
 
 # Members outside the job's group that HEAVY_KEEP names (a shared daemon) are not the job's: their CPU is not counted
 # against its width, so they are not throttled, and the job is not reported for them.
@@ -672,6 +683,22 @@ HEAVY_KEEP='^sleep 31' "$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exe
 sleep 0.3
 if kill -0 "$(cat "$T/sw7.pid")" 2>/dev/null; then ok "a remembered process matching HEAVY_KEEP survives the sweep"; kill -KILL "$(cat "$T/sw7.pid")"; else bad "HEAVY_KEEP did not protect a remembered process"; fi
 check "nothing is reported for it" "$(cat "$T/sw7.err")" ""
+# The system-path defaults (/usr/bin, /Applications ...) protect an app the job opened, found by the marker alone: not a worker
+# that left the process group, which is the job's own (a system python or chrome driving a test run).
+rm -f "$T/sw10.pid"
+"$BIN" 30 sh -c '/usr/bin/perl -e "use POSIX; POSIX::setsid(); sleep 31" & echo $! >"$1"; sleep 1.2' sh "$T/sw10.pid" 2>"$T/sw10.err"
+sleep 0.3
+if running "$(cat "$T/sw10.pid")"; then bad "a detached /usr/bin worker outlived its job"; kill -KILL "$(cat "$T/sw10.pid")"; else ok "a detached worker run from /usr/bin is swept, system path or not"; fi
+grep -q "1 leftover process stopped" "$T/sw10.err"; check "and reported" $? 0
+# HEAVY_KEEP matches the command line, not the environment (which holds HEAVY_KEEP itself)
+if [ -x "$T/msleep" ]; then
+  for sample in 30 0.4; do   # found by the marker alone, then as a process the sampler remembered
+    rm -f "$T/sw11.pid"
+    HEAVY_KEEP="gradlething" HEAVY_SAMPLE=$sample "$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec \$ARGV[0], q(30)" "$1" & echo $! >"$2"; sleep 1.2' sh "$T/msleep" "$T/sw11.pid" 2>/dev/null
+    sleep 0.3
+    if running "$(cat "$T/sw11.pid")"; then bad "an unanchored HEAVY_KEEP kept a process that its command line does not match (sample $sample)"; kill -KILL "$(cat "$T/sw11.pid")"; else ok "an unanchored HEAVY_KEEP does not match the job's environment (sample $sample)"; fi
+  done
+fi
 # what runs below a kept process is the daemon's too (a Gradle daemon's workers)
 cat > "$T/parentkid.pl" <<'PARENTKID'
 use POSIX; POSIX::setsid();
@@ -682,7 +709,7 @@ PARENTKID
 rm -f "$T/sw8.pid" "$T/sw8.kid"
 HEAVY_KEEP='keptparent' "$BIN" 30 sh -c 'perl "$1" keptparent "$2" & echo $! >"$3"; sleep 1.2' sh "$T/parentkid.pl" "$T/sw8.kid" "$T/sw8.pid" 2>"$T/sw8.err"
 sleep 0.3
-if kill -0 "$(cat "$T/sw8.kid")" 2>/dev/null; then ok "what runs below a kept process survives the sweep too"; else bad "a kept process's child was swept"; fi
+if running "$(cat "$T/sw8.kid")"; then ok "what runs below a kept process survives the sweep too"; else bad "a kept process's child was swept"; fi
 kill -KILL "$(cat "$T/sw8.pid")" "$(cat "$T/sw8.kid")" 2>/dev/null
 # ... also one that starts after the last sample, below a process the sweep does stop
 cat > "$T/latekid.pl" <<'LATEKID'

@@ -50,7 +50,7 @@ job waits and gives up with exit 75, saying why.
 
 The state in `HEAVY_DIR` (default `~/.cache/heavy-slots`) holds each job's command line, which can carry a token, so it
 is private: directories 0700, files 0600, and what an older version left world-readable is tightened at the first
-run. A control character in a command (a newline in a `sh -c` script) is stored and shown escaped, as `\n`.
+run (`~/.cache` itself is created 0700 if it does not exist). A control character in a command (a newline in a `sh -c` script) is stored and shown escaped, as `\n`.
 
 ### The width is measured, not trusted
 
@@ -98,15 +98,17 @@ and processes that left the job's process group (a runner whose workers start th
 the sampler's memory of the tree, and a `HEAVY_JOB` marker in the job's environment find them. **macOS shows no
 environment for Apple's own binaries** (`sleep`, `perl`, `zsh`), so one of those that left the group between two samples
 is missed; `mine` has the same blind spot. `HEAVY_SWEEP=off` leaves leftovers alone, for a job that starts a daemon on purpose.
-A process outside the job's process group whose command line matches `HEAVY_KEEP` (a pattern; anchor it with `^`), and
-what runs below it, is left alone: the sweep does not stop it, the throttle does not freeze it, and its CPU is not counted
-against the job's width. Daemons are shared (Gradle reuses one across builds, an ssh multiplexing master carries other
-sessions' connections), so a job that ends or overruns must not stop one another job is using. The default list: what runs
-from `/Applications`, `/System`, `/Library` and the system `bin` directories (an app a job opened with `open` inherits the
-marker), Gradle daemons, an ssh `[mux]` master, and the container VM hosts `krunkit`, `vfkit`, `limactl` and `qemu-system-*`.
-Setting `HEAVY_KEEP` replaces the list. A daemon that matches nothing in it is stopped like any leftover and starts again at
-the next call. To start a VM through `heavy` (`podman machine start`, `colima start`) whose host is none of the above, use
-`HEAVY_SWEEP=off`.
+A process outside the job's process group whose command line matches `HEAVY_KEEP` (a pattern matched against the command
+line only, never the environment; anchor it with `^`), and what runs below it, is left alone: the sweep does not stop it,
+the throttle does not freeze it, and its CPU is not counted against the job's width. Daemons are shared (Gradle reuses one
+across builds, an ssh multiplexing master carries other sessions' connections), so a job that ends or overruns must not
+stop one another job is using. The default list for every such process: Gradle daemons, an ssh `[mux]` master, and the
+container VM hosts `krunkit`, `vfkit`, `limactl` and `qemu-system-*`. A process that only the job's `HEAVY_JOB` marker ties
+to it is also kept when it runs from `/Applications`, `/System`, `/Library` or the system `bin` directories (an app a job
+opened with `open` inherits the marker); a worker that left the process group from one of those paths (a system python,
+chrome or chromedriver under a test run) is the job's own, so it is swept and its CPU counted. Setting `HEAVY_KEEP`
+replaces both lists. A daemon that matches nothing is stopped like any leftover and starts again at the next call. To start
+a VM through `heavy` (`podman machine start`, `colima start`) whose host is none of the above, use `HEAVY_SWEEP=off`.
 
 ## Install
 

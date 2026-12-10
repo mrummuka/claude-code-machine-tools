@@ -84,13 +84,16 @@
 #   perl, zsh), so a process of theirs that left the group between two samples is missed.
 #   HEAVY_SWEEP=off leaves the leftovers alone (a job that starts a daemon on purpose: `podman machine start`
 #   or `colima start` whose VM host the default list below does not name). A process outside the job's process
-#   group whose command line (as `ps -E` prints it, the environment follows; anchor the pattern with ^) matches
-#   HEAVY_KEEP, and what runs below it, belongs to whoever else uses it: the sweep leaves it alone, the throttle
-#   does not stop it and its CPU is not counted against the job's width. Whether it was found by the marker or by
-#   the sampler's memory of the tree makes no difference. The default list: what runs from /Applications,
-#   /System, /Library, /usr/bin, /usr/sbin or /usr/libexec (an app a job opened with `open` inherits the marker),
-#   Gradle daemons (other builds reuse them), an ssh multiplexing master (`ssh: ... [mux]`), and container VM
-#   hosts (krunkit, vfkit, limactl, qemu-system-*). Your own HEAVY_KEEP replaces the list, not extends it.
+#   group whose command line matches HEAVY_KEEP, and what runs below it, belongs to whoever else uses it: the
+#   sweep leaves it alone, the throttle does not stop it and its CPU is not counted against the job's width.
+#   A pattern is matched against the command line only, never the environment (anchor it with ^). Whether the
+#   process was found by the marker or by the sampler's memory of the tree makes no difference. The default list
+#   for every such member: Gradle daemons (other builds reuse them), an ssh multiplexing master (`ssh: ... [mux]`)
+#   and container VM hosts (krunkit, vfkit, limactl, qemu-system-*). A process that only the HEAVY_JOB marker
+#   ties to the job is also kept when it runs from /Applications, /System, /Library, /usr/bin, /usr/sbin or
+#   /usr/libexec (an app a job opened with `open` inherits the marker); a worker that left the process group
+#   from one of those paths (a system python or chrome driving a test run) is the job's own and is swept and
+#   counted. Your own HEAVY_KEEP replaces both lists and applies to every member outside the group.
 # - The units and the line are flock(2) locks on files in HEAVY_DIR (default
 #   ~/.cache/heavy-slots): unit i is the file slot<i>; each waiter holds a ticket in line/, named
 #   <rank>-<arrival in microseconds>-<pid> (rank 0 urgent, 1 normal), so the names sort in line
@@ -132,16 +135,19 @@ my $o_factor  = $ENV{HEAVY_OVERRUN_FACTOR}   // 1.5;
 my $o_window  = $ENV{HEAVY_OVERRUN_WINDOW}   // 10;
 my $slice     = $ENV{HEAVY_THROTTLE_PERIOD}  // 0.5;
 my $sweep_on  = $ENV{HEAVY_SWEEP}            // 'on';
-# Commands the job's end sweep and its throttle leave alone when they are outside its process group (mine's list, and
-# daemons that other jobs share): a GUI app a job opened with `open` inherits the marker and is not a leftover; a Gradle
-# daemon, an ssh multiplexing master or a container VM host may be serving someone else's job.
-my $keep      = $ENV{HEAVY_KEEP};
-$keep = join '|',
-    '^(?:/Applications/|/System/|/Library/|/usr/(?:bin|sbin|libexec)/)',
+# Command lines (not the environment) the job's end sweep and its throttle leave alone. Two lists, since they guard
+# different things. Daemons that other jobs share (a Gradle daemon, an ssh multiplexing master, a container VM host) are
+# not the job's wherever they stand outside its process group: $keep_out. A GUI app a job opened with `open` inherits the
+# marker and is not a leftover, but that is said of a process only the marker ties to the job, never of a worker that
+# left the group (a system python or chrome under a test run): so the system paths are only in $keep_marker.
+# HEAVY_KEEP, when set, is both.
+my $keep_daemons = join '|',
     '\borg\.gradle\.launcher\.daemon\.bootstrap\.GradleDaemon\b',
     '^ssh: .*\[mux\]',
-    '(?:^|/)(?:krunkit|vfkit|limactl|qemu-system-[\w-]+)(?:\s|$)'
-    unless defined $keep && length $keep;    # empty would match everything
+    '(?:^|/)(?:krunkit|vfkit|limactl|qemu-system-[\w-]+)(?:\s|$)';
+my $keep_apps = '^(?:/Applications/|/System/|/Library/|/usr/(?:bin|sbin|libexec)/)';
+my ($keep_marker, $keep_out) = ($ENV{HEAVY_KEEP}) x 2;    # empty would match everything
+($keep_marker, $keep_out) = ("$keep_apps|$keep_daemons", $keep_daemons) unless defined $keep_out && length $keep_out;
 for ([HEAVY_POLL => $poll], [HEAVY_SWAP_SAMPLE => $swap_dt], [HEAVY_SAMPLE => $sample_dt],
      [HEAVY_OVERRUN_FACTOR => $o_factor], [HEAVY_OVERRUN_WINDOW => $o_window], [HEAVY_THROTTLE_PERIOD => $slice]) {
     die "heavy: $_->[0] must be a number of seconds\n" unless $_->[1] =~ /^\d+(?:\.\d+)?$/;
@@ -151,7 +157,7 @@ die "heavy: HEAVY_SAMPLE and HEAVY_THROTTLE_PERIOD must be above 0\n" unless $sa
 die "heavy: HEAVY_OVERRUN_FACTOR must be at least 1\n" unless $o_factor >= 1;
 die "heavy: HEAVY_ENFORCE must be throttle, warn, kill or off\n" unless $enforce =~ /^(?:throttle|warn|kill|off)\z/;
 die "heavy: HEAVY_SWEEP must be on or off\n" unless $sweep_on =~ /^(?:on|off)\z/;
-$keep = eval { qr/$keep/ } // die "heavy: HEAVY_KEEP is not a regular expression\n";
+$_ = eval { qr/$_/ } // die "heavy: HEAVY_KEEP is not a regular expression\n" for $keep_marker, $keep_out;
 my $line_dir    = "$dir/line";
 my $urgent_dir  = "$dir/urgent";
 my $lease_dir   = "$dir/lease";      # one file per running job: what a nested heavy draws its units from
@@ -303,21 +309,29 @@ sub tree_pids {
 # whose command line merely contains the marker text is taken for a member.
 sub job_scan {
     my ($id, $pgid) = @_;
-    my @p;
+    my (@p, @marked);
     my $mark = " HEAVY_JOB=$id";
     for (`/bin/ps -Aww -E -o pid=,pgid=,stat=,command= 2>/dev/null`) {
-        my ($p, $g, $st, $rest) = split ' ', $_, 4;    # the lines are long (the environment follows the command)
+        my ($p, $g, $st) = split ' ', $_, 4;    # the lines are long (the environment follows the command)
         next if $p == $$ || $st =~ /^Z/;
         if ($g == $pgid) { push @p, $p; next }
         my $i = index $_, $mark;                 # the marker is a whole word: followed by a space or the end
-        next unless $i >= 0 && substr($_, $i + length $mark, 1) =~ /^[\s]?\z/;
-        push @p, $p unless kept($rest);          # an app the job opened inherits the marker; not a leftover
+        push @marked, $p if $i >= 0 && substr($_, $i + length $mark, 1) =~ /^[\s]?\z/;
     }
+    # an app the job opened inherits the marker; not a leftover
+    my $cmd = commands_of(@marked);
+    push @p, grep { !($cmd->{$_} =~ $keep_marker) } grep { defined $cmd->{$_} } @marked;
     return @p;
 }
-sub kept { $_[0] =~ $keep }
+# pid => command line (without the environment) of these processes.
+sub commands_of {
+    my %c;
+    return \%c unless @_;
+    for (`/bin/ps -ww -o pid=,command= -p @{[join ',', @_]} 2>/dev/null`) { $c{$1} = $2 if /^\s*(\d+)\s+(.*)$/ }
+    return \%c;
+}
 # Take out of $set (pid => anything) what is not the job's to stop or to count: the members outside its process group
-# $pgid whose command line matches HEAVY_KEEP (as `ps -E` prints it), and what runs below them. A daemon the job started
+# $pgid whose command line matches $keep_out, and what runs below them. A daemon the job started
 # or reused (a Gradle daemon, an ssh master, a VM) serves whoever else uses it. Asked once per process (a start time
 # tells it from a later one with the same pid); the one `ps` runs only for members not seen before.
 my %keep_seen;
@@ -327,10 +341,8 @@ sub drop_kept {
     my @ask = grep { !exists $keep_seen{"$_|$tab->{$_}[3]"} } @out;
     if (@ask) {
         $keep_seen{"$_|$tab->{$_}[3]"} = 0 for @ask;    # a process ps can no longer show is not kept
-        for (`/bin/ps -ww -E -o pid=,command= -p @{[join ',', @ask]} 2>/dev/null`) {
-            my ($p, $rest) = /^\s*(\d+)\s+(.*)$/ or next;
-            $keep_seen{"$p|$tab->{$p}[3]"} = kept($rest) ? 1 : 0 if exists $tab->{$p};
-        }
+        my $cmd = commands_of(@ask);
+        $keep_seen{"$_|$tab->{$_}[3]"} = $cmd->{$_} =~ $keep_out ? 1 : 0 for grep { defined $cmd->{$_} } @ask;
     }
     my @todo = grep { $keep_seen{"$_|$tab->{$_}[3]"} } @out;
     return unless @todo;

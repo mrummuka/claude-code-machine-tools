@@ -10,7 +10,12 @@ rate, thermal state, real free memory). Every number here was measured on the de
 
 Each gate check in `busy()` spawns `sysctl` once per key (load, pressure, memory size, swap
 twice), runs `vm_stat`, and sleeps `HEAVY_SWAP_SAMPLE` (2 s) between two swap readings. A job on
-an idle machine starts at least 2 s late; each waiter repeats all of it every `HEAVY_POLL` (5 s).
+an idle machine starts at least 2 s late (a 10 s job took 12.1 s on 2026-12-10); each waiter
+repeats all of it every `HEAVY_POLL` (5 s). Unchanged at 8a19dbb (issue #9).
+
+The probe layer covers the machine. The job's own process tree is measured by a different
+thing, the sampler that exists since 8a19dbb (heavy-v2.md section 2); section 6 adds memory to
+that sampler rather than adding a probe.
 
 ### v2: one snapshot, cached
 
@@ -90,7 +95,10 @@ Gate, with hysteresis (state kept in `$HEAVY_DIR/gate`, which also holds the bus
 
 - level 0 or 1: no effect (level 1 is shown in `--status` and logged on change).
 - level 2 or more: no new jobs start (waiters say "thermal pressure heavy"); running jobs are not
-  touched (stopping them would waste the work done).
+  touched (stopping them would waste the work done). `heavy` can now throttle a running tree
+  (`SIGSTOP`/`SIGCONT`) without losing its work, so throttling running jobs under thermal pressure
+  is possible; it is not adopted, because it would slow jobs that are within their width. Revisit
+  when `gate.busy` records show thermal trips.
 - resume when the level has been 1 or less for 120 s.
 
 Urgent jobs do not pass the thermal gate, as they do not pass the other gates today.
@@ -121,7 +129,9 @@ machine to just work. `halve` keeps work going at a cost the person can see in `
 Effective units are enforced by taking units from the top: a job may only take slots numbered up
 to the effective count. Slots above it stay free until power returns, and running jobs keep
 theirs. A job asking for more than the effective count is capped to it, with a note, as `-w`
-above the unit count is today, so a `-w 4` job is not stuck until AC returns.
+above the unit count is today, so a `-w 4` job is not stuck until AC returns. The capped width is
+what the lease records and what the sampler holds the job to, so on battery a `-w 4` job that
+really uses 4 cores is throttled to 2: halving takes effect on CPU, not only on admission.
 
 ## 5. Real free memory
 
@@ -194,7 +204,7 @@ capped with a note, like `-w` above the unit count. The fit check is skipped whe
 is opened (`HEAVY_MAX_MEM` of 100 or more), which is how the existing tests already say "ignore
 memory". With no default reservation the existing tests are unaffected in any case.
 
-From phase 2, an explicit `-m` is accounted (lease file, `res.exceeded`); from phase 3 it is also
+From phase 2, an explicit `-m` is accounted (lease and measure files, `res.exceeded`); from phase 3 it is also
 an admission check (below).
 
 ### `heavy suggest-memory`
@@ -209,12 +219,13 @@ For each class (classifier verdict plus the rule id that matched, such as `heavy
 | Column | Meaning |
 |---|---|
 | jobs, days | number of completed jobs and distinct days they ran on |
-| median, p90, max | of `peak_rss` (the sampler's process-group sum, see below) |
+| median, p90, max | of `peak_rss` (the sampler's sum over the job's tree, see below) |
 | proposed | p90 x 1.2, rounded up to a multiple of 256 MiB |
 | rule line | the line to paste into the user rules file, e.g. `heavy -m 3.25G mvn test` |
 
 **Enough data**: a class gets a proposal only with at least 10 completed jobs (exit status 0 or
-1; timeouts and kills are excluded, their peaks are not typical) on at least 3 distinct days.
+1; timeouts, kills and exit 76 are excluded, their peaks are not typical; jobs with
+`measured: false` do not count) on at least 3 distinct days.
 Below that, it prints the counts and "not enough data". A class whose max is more than 3 times its
 p90 is flagged "spiky": a reservation at p90 would be wrong often enough that the person should
 split the class (one rule for the full suite, one for a single module) before setting one.
@@ -224,12 +235,21 @@ then `heavy check-rules` confirms they parse.
 
 ### Accounting
 
-Reservations live in the job's lease file (`$HEAVY_DIR/lease/<pid>`, heavy-v2.md 5.3), which the
-`heavy` wrapper holds locked for the job's life: `reserved=<bytes> current=<bytes> peak=<bytes>
-pgid=<pgid> updated=<epoch>`. A lease whose lock is free belongs to a dead job and is ignored and
-removed by the next reader, exactly as dead tickets are today. Nothing has to "release" a
-reservation: the kernel drops the lock when the wrapper dies, even on `kill -9`. Jobs without a
-reservation still have a lease (for `HEAVY_HELD` and the sampler) with `reserved=0`.
+Two files that exist since 8a19dbb carry it; no new file is added:
+
+- **The lease** (`$HEAVY_DIR/lease/<job id>`, heavy-v2.md 5.3), written once at the start and held
+  locked by the wrapper for the job's life. Its line gains the reservation:
+  `pid <wrapper>, width W, pgid P, mem <bytes>` (`mem 0` without `-m`). A lease whose lock is
+  free belongs to a dead job and is removed by the next `heavy` (`clear_stale_leases` does this
+  today). Nothing has to "release" a reservation: the kernel drops the lock when the wrapper dies,
+  even on `kill -9`.
+- **The measure file** (`$HEAVY_DIR/measure/<wrapper pid>`), rewritten by rename at every sample.
+  Its line `epoch cores width duty% state` gains `rss=<bytes> peak=<bytes>`. Readers already
+  ignore a file older than 30 s; for admission, a missing or stale measure file counts as
+  `current = 0`, so the job's whole reservation is held back (the safe side).
+
+Nested jobs reserve nothing of their own: their memory is part of the outer job's tree. A `-m` on a
+nested call is ignored with a note.
 
 Admission (phase 3): the job first in line takes its units as today and then checks
 `reserved <= headroom` (formula above). If it does not fit, it releases the units and waits,
@@ -240,39 +260,56 @@ GB more than they use)". It stays first in line, so a large job is not starved b
 `headroom` subtracts only the unused part of running reservations, because `used` already
 includes what those jobs have allocated. A job that reserved 4 GB and uses 3 GB holds back 1 GB.
 
-### The sampler (always on)
+### The sampler: the one that exists, extended
 
-While the job runs, the `heavy` wrapper (which today blocks in `waitpid`) instead loops: a
-non-blocking `waitpid`, then a 10 s sleep that a `SIGCHLD` handler interrupts, so the end of the
-job is still noticed at once. Each wake-up runs one
-`ps -Ao pgid=,rss=` (12 ms), sums RSS over the job's process group, and rewrites `current` and
-`peak` in its lease file. Cost: 12 ms per 10 s per running job, about 0.1% of one core; with four
-jobs running, 0.5%. It runs for every job, reservation or not, because the peaks are the data
-`suggest-memory` needs. The first sample is taken 1 s after start, so short jobs (most `install`
-runs) still get one measurement; a job that ends within that second records `peak_rss` as unknown
-and does not count toward the "enough data" rule.
+`heavy` already samples every job (8a19dbb, heavy-v2.md section 2): a non-blocking `waitpid` loop
+woken by `SIGCHLD`, one `ps -Ao pid=,ppid=,pgid=,time=,lstart=` every `HEAVY_SAMPLE` seconds
+(3), and a tree that covers the process group, the descendants of the first process, members the
+sampler saw before they left, and every fifth sample the processes carrying the `HEAVY_JOB`
+marker. Memory uses the same walk; the earlier draft's separate 10 s `ps -Ao pgid=,rss=` sampler
+over the process group alone is dropped.
+
+- **One more column.** `rss=` is added to that `ps`. Measured at 900 processes: 16 ms with or
+  without it (medians of 20). Each sample sums RSS over the same pid set the CPU figure uses, and
+  keeps `current` and `peak`, written to the measure file. Marginal cost: a sum over the tree's
+  pids, nothing measurable next to the about 1.2 to 1.5% of one core the sampler already costs.
+- **First sample after 1 s**, then every `HEAVY_SAMPLE` seconds. Today the first sample comes
+  after `HEAVY_SAMPLE` (3 s), so a job under 3 s is never measured; most `install` runs are short.
+  This costs one more `ps` per job. The overrun window is unaffected: it needs 10 s of samples
+  either way. A job that ends before its first sample records `peak_rss` as unknown and does not
+  count toward the "enough data" rule.
+- **Not when `HEAVY_ENFORCE=off`**, which keeps its meaning "no measuring" (heavy-v2.md 5.6): such
+  jobs log `measured: false`.
+- **Throttled jobs** keep sampling; RSS is not changed by stopping, so peaks stay valid.
 
 Caveats, stated in `heavy explain` output and in `suggest-memory`'s header:
 
 - RSS does not include compressed or swapped pages, so it can understate a job's demand under
   pressure. `footprint` would include them but costs 12 ms per process; it is used only for the
-  single largest process of the group, once per minute.
-- Processes that leave the group (daemons that `setsid`, the Gradle daemon, container VMs) are not
-  counted. `heavy explain` lists processes started during the job that left its group, when the
-  sampler saw them as children of the group earlier.
-- Sampling every 10 s misses short spikes; p90 of peaks over many runs smooths this, which is one
+  single largest process of the tree, once per minute.
+- The tree already follows processes that left the group (seen by the sampler before, or found by
+  the marker), so a runner's workers in their own group are counted. Still missed: processes that
+  start and end between two samples (a 2-second compiler that peaks at 2 GB), Apple's own
+  binaries that left the group before a sample (no environment, so no marker), and container VMs
+  (containers.md section 1). A daemon shared with other jobs is excluded once `HEAVY_KEEP`
+  applies to it (heavy-v2.md, finding F2), so other jobs' memory in it is not charged here.
+- Sampling every 3 s misses short spikes; p90 of peaks over many runs smooths this, which is one
   reason a proposal needs ten jobs.
 
-`job.end` records `peak_rss`, the class and rule id, CPU user and system seconds of waited-for
-children (Perl's `times`), wall time and the exit status.
+`job.end` records `peak_rss`, the class and rule id, the tree's CPU seconds (the sampler's sum),
+mean and p90 measured cores, throttled seconds, leftovers stopped, wall time and the exit status
+(decisions-log.md section 3).
 
 ### When a job exceeds its reservation
 
 - `peak > 1.25 * reserved`: log `res.exceeded` once per job with both figures, and print one line
   to the job's stderr at the end ("used 6.2 GB, reserved 4.0 GB: next time -m 7G").
 - `--mem-hard` (opt-in per job, or `HEAVY_MEM_HARD=1`): when `current > 1.5 * reserved`, the
-  wrapper stops the job's group as for a timeout (TERM, then KILL after `HEAVY_GRACE`) and exits
-  with 137 after logging `res.killed`.
+  wrapper ends the job's tree through the path `HEAVY_ENFORCE=kill` uses today (TERM, then KILL
+  after `HEAVY_GRACE`) and exits 76 after logging `res.killed`. Exit 76 already means "ended for
+  exceeding what it declared"; the stderr line names memory. Rejected: 137, which a job killed by
+  anything else also returns. `--mem-hard` needs the sampler, so with `HEAVY_ENFORCE=off` it is a
+  usage error.
 
 What macOS lets a normal user enforce, measured:
 
@@ -281,7 +318,8 @@ What macOS lets a normal user enforce, measured:
 | `ulimit -v` (RLIMIT_AS) | bash refuses to set it ("Invalid argument"); allocations proceed |
 | `taskpolicy -m <MiB>` | the process it starts is killed with SIGKILL when it exceeds the limit; its children and an `exec`ed program are **not** limited (both measured) |
 | JVM `-Xmx` / `-XX:MaxRAMPercentage`, Node `--max-old-space-size` | real per-process heap limits; change program behaviour |
-| The sampler's group termination | works for anything in the job's process group, within 10 s of the overrun |
+| The sampler's tree termination (the existing `kill` path) | works for anything in the job's tree, within one sample (3 s) of the overrun |
+| The existing throttle (`SIGSTOP`/`SIGCONT`) | does not lower memory in use; not used for memory |
 
 So the honest statement is: reservations are **accounted and advised**; the only enforcement is
 the opt-in sampler kill, which acts within one sampling interval and cannot stop a fast
@@ -329,8 +367,10 @@ All without load on the machine:
 - **Reservations**: stubbed memory plus stub lease files (locked by helper processes) for
   admission arithmetic; a lease whose holder was killed with -9 no longer counts; a job with a
   reservation that never fits gives up with 75.
-- **Sampler**: a stub `ps` returning growing RSS for the job's pgid produces `res.exceeded`, and
-  with `--mem-hard` a 137 exit.
+- **Sampler**: a stub `ps` (`HEAVY_PS`, a new stub variable like `HEAVY_SYSCTL`; the sampler calls
+  `/bin/ps` directly today) returning growing RSS for the job's tree produces `res.exceeded`, and
+  with `--mem-hard` exit 76; RSS of a member outside the group but in the remembered tree is
+  counted; a kept (shared) daemon is not; the existing CPU-throttle tests pass unchanged.
 - **Battery policy**: fixtures on AC, on battery at 69% and at 15%, charging, and low power mode,
   under each of `ignore`, `halve`, `wait`: effective units 4, 2, 2 or 0 as specified; a queued job
   starts when the stub flips to AC; every `job.start` carries `power`, `battery_pct`, `low_power`.
@@ -343,7 +383,8 @@ All without load on the machine:
   under `--mem-hard` is stopped (uses 200 MB for under 15 s); the existing nice test extended to
   `--background`.
 
-Mutation expectations: using `swap_used` growth instead of the counter fails the rate tests;
+Mutation expectations: summing RSS over the process group only (the earlier draft) fails the
+outside-member row; using `swap_used` growth instead of the counter fails the rate tests;
 dropping the hysteresis window fails the sequence test; counting full reservations instead of
 the unused part fails the admission arithmetic test; a probe failure that defaults to "normal"
 fails the loud-failure test; a default reservation creeping back in fails the memory-monitoring

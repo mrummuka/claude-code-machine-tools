@@ -21,6 +21,14 @@ memory, which `heavy`'s memory figure counts (U7 in heavy-v2.md; not measured). 
 **attribution** (which session caused it) and **lifetime** (nothing ends the work), not visibility.
 The design therefore concentrates on those two.
 
+One more loss since `heavy` measures each job's tree (8a19dbb): the VM's host process is not in
+the tree of a job that runs `docker run` or `docker build`, so such a job measures close to 0
+cores whatever the container does, is never throttled, and records no useful memory peak. Its
+width can only be held by the container's own `--cpus`, and `--status` marks it "not
+measurable" (phase 4). The opposite case is a job that starts the VM itself (`podman machine
+start`, `colima start`): the VM host process inherits the job's marker, so the end sweep stops the
+VM as soon as the start command returns (read from the code, not run; heavy-v2.md finding F2).
+
 Runtimes found on the design machine: `podman` with a `libkrun` VM of 4 CPUs and 3.7 GiB (stopped),
 and Apple's `container` CLI 1.0 (its service not running). Docker Desktop, Colima and OrbStack
 were not installed; their details below are UNVERIFIED.
@@ -40,12 +48,13 @@ were not installed; their details below are UNVERIFIED.
 | `pull`, `compose pull` | install | width 1, limit 600 (download and extraction; the `install` class, classifier.md section 4) |
 | `exec` | unknown (it runs whatever is inside; `exec ... mvn test` is classified by the inner command when it is a known tool: heavy) | |
 | `ps`, `images`, `logs`, `inspect`, `version`, `info`, `stop`, `kill`, `rm`, `rmi`, `network *`, `volume ls`, `compose ps/logs/down/stop/config` | light | |
-| `machine start` (podman), `colima start`, `container system start` | service | width 1; starting a VM is a long-lived, memory-heavy act. Logged as `container.vm_start` |
+| `machine start` (podman), `colima start`, `container system start` | service | width 1; starting a VM is a long-lived, memory-heavy act. Logged as `container.vm_start`. Suggested with `HEAVY_SWEEP=off` until the VM host processes are in `HEAVY_KEEP`'s defaults (heavy-v2.md, proposed issue 6) |
 
 ## 3. Limits and labels
 
 **CPU and memory flags.** The deny message for a foreground `run` without `--cpus` or `--memory`
-suggests `--cpus` matching the width: `heavy -w 2 1800 docker run --cpus 2 ...`. When the command
+suggests `--cpus` matching the width: `heavy -w 2 1800 docker run --cpus 2 ...`. For containers this
+flag is the only thing that holds the width: `heavy`'s sampler cannot see the VM's CPU (section 1). When the command
 has `--memory`, the suggestion carries the same `-m`, so the job reserves what the container may
 use. Memory figures beyond that come from measured peaks like any class (machine-probes.md
 section 6); a container VM's memory is not in the job's process group, so `heavy suggest-memory`
@@ -61,8 +70,9 @@ subcommand, always (they change nothing about how the container runs):
 --label io.heavy.session=<session key> --label io.heavy.job=<job id> --label io.heavy.until=<epoch>
 ```
 
-`until` is the job's start plus its limit. Insertion is a known argument position, not a shell
-edit: `heavy` already has the command as an argument vector.
+`until` is the job's start plus its limit; the job id is the `HEAVY_JOB` value `heavy` already
+exports (`<wrapper pid>.<epoch>`). Insertion is a known argument position, not a shell edit:
+`heavy` already has the command as an argument vector.
 
 **Compose projects.** `docker compose` has no command-line label option for its services, and
 changing the project name changes container names that scripts rely on. Instead, after a
@@ -79,7 +89,9 @@ A detached container started through `heavy` releases its units the moment the c
 1. `heavy` runs the client as the job and captures its output (the container id for `run -d`;
    for compose, it lists `docker compose -p <project> ps -q` after the client exits).
 2. It keeps its units, reservation and lease, and polls every 10 s whether those containers still
-   run (`docker inspect -f '{{.State.Running}}' <ids>`, one call for all ids).
+   run (`docker inspect -f '{{.State.Running}}' <ids>`, one call for all ids). The poll runs in
+   the wrapper's existing sampling loop; the job's tree is empty by then, so the sampler measures
+   nothing and the end sweep has nothing to stop. Throttling cannot reach the containers.
 3. When all have stopped, the job ends with status 0. When the limit fires, it stops them
    (`docker stop -t <HEAVY_GRACE> <ids>`, or `docker compose -p <project> stop`), logs
    `container.stopped`, and exits 142.

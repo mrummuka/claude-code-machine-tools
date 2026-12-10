@@ -1,0 +1,77 @@
+# unit_classify.pl: tests for the fields lib/Heavy/Classify.pm puts on its results (reasons, limits, overrides, advice,
+# wrapped verdicts, ignored untrusted rules). The corpus (corpus.tsv) holds the verdict table; this holds the details.
+# Run by tests/test_classifier.sh.
+use strict;
+use warnings;
+use FindBin;
+use lib "$FindBin::Bin/../../lib", $FindBin::Bin;
+use File::Temp qw(tempdir);
+use T;
+use Heavy::Rules;
+use Heavy::Classify;
+
+my $T = tempdir(CLEANUP => 1);
+mkdir "$T/cfg" or die;
+sub c { my ($cmd, %o) = @_; return Heavy::Classify::classify($cmd, cwd => $T, config_dir => "$T/cfg", units => 4, %o) }
+sub f0 { return c(@_)->{findings}[0] }
+
+# --- the built-in table loads ----------------------------------------------------------------------------------------
+my $b = Heavy::Rules::builtin();
+is(scalar @{$b->{errors}}, 0, 'the built-in rules file has no errors') or print "  $_\n" for @{$b->{errors}};
+ok(scalar @{$b->{rules}} > 100, 'the built-in rules file has more than 100 rules');
+
+# --- verdict, hints and reasons -----------------------------------------------------------------------------------------
+my $r = c('mvn test');
+is($r->{verdict}, 'heavy', 'mvn test is heavy');
+is($r->{width}, 3, 'mvn test asks for 3 units');
+is($r->{limit}, 1800, 'mvn test gets the limit of its rule');
+like($r->{reason}, qr/^b:/, 'the reason of a built-in rule starts with b:');
+like(c('frobnicate --now')->{reason}, qr/^x:none\z/, 'a command nobody knows has reason x:none');
+is(c('frobnicate --now')->{verdict}, 'unknown', 'a command nobody knows is unknown');
+is(c('ls -l')->{verdict}, 'light', 'ls is light');
+is(c('')->{verdict}, 'light', 'an empty command is light');
+is(c('npm install')->{verdict}, 'install', 'npm install is an install');
+is(c('npm install')->{limit}, 600, 'an install gets limit 600');
+is(c('npm install')->{width}, 1, 'an install has width 1');
+
+# --- the most severe finding decides; width is the max of a list, the sum of a pipeline -----------------------------------
+is(c('ls; mvn test')->{verdict}, 'heavy', 'a list is as severe as its worst part');
+is(c('mvn test; mvn verify')->{width}, 3, 'a list takes the largest width');
+is(c('mvn test | mvn verify')->{width}, 4, 'a pipeline sums widths, capped at the units');
+is(c('mvn test & mvn verify')->{width}, 4, 'background jobs run together: widths are summed');
+is(c('mvn test', units => 2)->{width}, 2, 'a width is capped at the units');
+
+# --- limits, overrides, wrappers -----------------------------------------------------------------------------------------
+ok(!f0('mvn test')->{has_limit}, 'no limit: has_limit is unset');
+ok(f0('timeout 60 mvn test')->{has_limit}, 'timeout sets has_limit');
+is(c('timeout 60 mvn test')->{verdict}, 'heavy', 'timeout is stripped');
+is(join(',', @{f0('HEAVY_UNITS=9 mvn test')->{overrides}}), 'HEAVY_UNITS', 'a HEAVY_* assignment is listed as an override');
+is(c('env FOO=1 nice -n 5 mvn test')->{verdict}, 'heavy', 'env and nice are stripped');
+is(c('sh -c "mvn test"')->{verdict}, 'heavy', 'a -c string is classified');
+is(c('echo "mvn test"')->{verdict}, 'light', 'a quoted word is not a command');
+is(c("cat <<'EOF'\nmvn test\nEOF")->{verdict}, 'light', 'a heredoc body is not a command');
+
+# --- the heavy wrapper ---------------------------------------------------------------------------------------------------
+$r = c('heavy -w 3 600 mvn test');
+is($r->{verdict}, 'wrapped', 'heavy -w 3 600 mvn test is wrapped');
+is($r->{findings}[0]{declared_width}, 3, 'the declared width is kept');
+is($r->{findings}[0]{inner}, 'heavy', 'the inner verdict is kept');
+is(c('heavy 600 mvn test')->{findings}[0]{declared_width}, 2, 'no -w: the default width is half the units');
+is(c('heavy -w3 600 mvn test')->{verdict}, 'wrapped', '-w3 is recognised');
+is(c('heavy --width=3 600 mvn test')->{verdict}, 'wrapped', '--width=3 is recognised');
+is(c('heavy -w 1 600 mvn test')->{findings}[0]{width_advice}, 3, 'a declared width below the need carries advice');
+isnt_wrapped('HEAVY_DIR=/x heavy -w 3 600 mvn test', 'HEAVY_DIR forges the wrapper');
+isnt_wrapped('export HEAVY_UNITS=99; heavy -w 3 600 mvn test', 'an exported HEAVY_UNITS forges the wrapper');
+sub isnt_wrapped { my ($cmd, $n) = @_; my $v = c($cmd)->{verdict}; ok($v ne 'wrapped', $n) }
+
+# --- untrusted repository rules may only tighten --------------------------------------------------------------------------------
+mkdir "$T/repo" or die; mkdir "$T/repo/.git" or die; mkdir "$T/repo/.heavy" or die;
+open my $h, '>', "$T/repo/.heavy/rules" or die; print $h "light mvn *\nheavy -w 4 frobnicate *\n"; close $h;
+$r = c('mvn test', cwd => "$T/repo");
+is($r->{verdict}, 'heavy', 'an untrusted repo rule that would loosen is ignored');
+is(join(',', @{$r->{findings}[0]{ignored} || []}), 'r:1', 'the ignored line is listed');
+$r = c('frobnicate x', cwd => "$T/repo");
+is($r->{verdict}, 'heavy', 'an untrusted repo rule may tighten');
+is($r->{width}, 4, 'the tightening rule sets the width');
+
+done();

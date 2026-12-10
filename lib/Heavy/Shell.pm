@@ -7,7 +7,7 @@
 # Nodes:
 #   { t => 'cmd',   words => [WORD...], assigns => [[name, value, WORD]...], heredoc => TEXT|undef, rsubs => [LIST...] }
 #   { t => 'pipe',  cmds => [NODE...] }              commands that run together
-#   { t => 'group', body => LIST }                   ( ... ), { ...; }, a case statement (all its branches)
+#   { t => 'group', body => LIST, sub => 1|undef }     ( ... ) (sub is set: a subshell), { ...; }, a case statement
 #   { t => 'list',  seq => [[NODE, SEP]...] }        SEP is the operator after the node: ; & && ||
 # WORD: { s => text without quotes, raw => the source text, dyn => 1 when it has unexpanded parts ($X, a glob, ~, $(...)),
 #        subs => [LIST...] the command substitutions and process substitutions inside it }.
@@ -57,7 +57,6 @@ sub step { fail('too long') if ++$steps > $MAX_STEPS }
 sub ws {
     my ($nl) = @_;
     while (1) {
-        ++$steps > $MAX_STEPS and fail('too long');
         next if $s =~ /\G(?:[ \t\r]+|\\\n)+/gc;
         next if $s =~ /\G#[^\n]*/gc;
         if ($nl && $s =~ /\G\n/gc) { heredocs() if @pending; next }
@@ -131,7 +130,6 @@ sub dummy { { s => $_[0], raw => $_[0], dyn => 0, subs => [] } }
 
 sub parse_command {
     while (1) {
-        ++$steps > $MAX_STEPS and fail('too long');
         ws(0);
         next if $s =~ /\G!(?=\s)/gc;
         next if $s =~ /\G(?:then|do|else|elif|if|while|until|fi|done|esac)$END/gc;
@@ -156,7 +154,7 @@ sub parse_command {
     }
     return undef if $s =~ /\G(?:[|;&)\n]|\z)/;
     if ($s =~ /\G\(\(/gc) { skip_arith(); return redirs({ t => 'cmd', words => [dummy(':')], assigns => [] }) }
-    if ($s =~ /\G\(/gc)   { return redirs({ t => 'group', body => parse_list('paren') }) }
+    if ($s =~ /\G\(/gc)   { return redirs({ t => 'group', sub => 1, body => parse_list('paren') }) }
     if ($s =~ /\G\{(?=\s)/gc) { return redirs({ t => 'group', body => parse_list('brace') }) }
     return simple();
 }
@@ -189,7 +187,6 @@ sub simple {
     my $words = $cmd->{words};
     my $dbl = 0;    # inside [[ ... ]]
     while (1) {
-        ++$steps > $MAX_STEPS and fail('too long');
         ws(0);
         last if $s =~ /\G(?:\z|\n)/;
         if ($dbl && $s =~ /\G(&&|\|\||[()<>])/gc) { push @$words, dummy($1); next }

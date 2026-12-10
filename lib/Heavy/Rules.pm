@@ -145,6 +145,13 @@ sub find {
     return $best;
 }
 
+# Every rule that matches, in file order (what the untrusted layer needs: which of its lines loosen, which tighten).
+sub find_all {
+    my ($idx, $cmd) = @_;
+    my ($head) = $cmd =~ /^(\S+)/;
+    return sort { $a->{order} <=> $b->{order} } grep { match_segs($_->{segs}, $cmd) } @{$idx->{by}{$head // ''} || []}, @{$idx->{wild}};
+}
+
 sub slurp {
     my ($path) = @_;
     open my $h, '<', $path or return undef;
@@ -157,7 +164,8 @@ sub slurp {
 # The built-in rules, parsed once per process.
 sub builtin {
     return $builtin if $builtin;
-    (my $dir = __FILE__) =~ s{/lib/Heavy/Rules\.pm\z}{};
+    my ($dir) = __FILE__ =~ m{^(.*?)/?lib/Heavy/Rules\.pm\z};    # a relative @INC entry gives a relative __FILE__
+    $dir = '.' unless length $dir;
     my $path = "$dir/share/heavy/rules.default";
     my $text = slurp($path);
     my $p = parse_text(defined $text ? $text : '', 'b');

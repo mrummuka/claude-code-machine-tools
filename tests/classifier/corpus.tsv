@@ -1,0 +1,692 @@
+# corpus.tsv: one classifier case per row. Columns, separated by a TAB:
+#   verdict   the summary verdict expected (light quick heavy install service unknown wrapped)
+#   width     the summary width expected, or - for no check
+#   fixture   a directory of tests/classifier/fixtures used as the working directory (copied, _git becomes .git), or -
+#   command   the command line. `!perl:EXPR` is a Perl expression that makes the command (for newlines, NUL bytes, long input)
+# Run by tests/test_classifier.sh through tests/classifier/run_corpus.pl, which classifies every row in one process.
+#
+# --- maven
+heavy	3	-	mvn test
+heavy	3	-	mvn -q verify
+heavy	3	-	mvn clean install
+heavy	3	-	mvn compile
+heavy	3	-	mvn package -DskipTests
+heavy	3	-	./mvnw test
+heavy	3	-	/opt/x/bin/mvn package
+heavy	3	-	mvn -pl core -am test
+heavy	3	-	mvn -f sub/pom.xml test
+heavy	2	-	mvn -T 2 test
+heavy	2	-	mvn -T2 test
+heavy	4	-	mvn -T 1C test
+heavy	4	-	mvn --threads 4 test
+heavy	3	-	mvn -Dtest=Foo,Bar test
+heavy	3	-	mvn -Dtest=Foo* test
+quick	1	-	mvn -Dtest=FooTest test
+quick	1	-	mvn -Dtest=FooTest#bar test
+light	-	-	mvn --version
+light	-	-	mvn -v
+light	-	-	mvn help:effective-pom
+light	-	-	mvn -q help:evaluate -Dexpression=x
+light	-	-	mvn dependency:tree
+light	-	-	mvn clean
+light	-	-	mvn
+install	1	-	mvn dependency:go-offline
+install	1	-	mvn dependency:resolve
+install	1	-	mvn dependency:copy-dependencies
+service	-	-	mvn spring-boot:run
+heavy	3	-	mvn exec:java -Dexec.mainClass=x
+# --- gradle
+heavy	3	-	./gradlew build
+heavy	3	-	gradle test
+heavy	3	-	./gradlew assembleDebug
+heavy	3	-	./gradlew connectedAndroidTest
+heavy	3	-	./gradlew lintDebug
+heavy	3	-	../gradlew check
+heavy	2	-	./gradlew --max-workers 2 test
+heavy	1	-	./gradlew --max-workers=1 build
+light	-	-	./gradlew --version
+light	-	-	gradle tasks
+light	-	-	gradle help
+light	-	-	gradle projects
+light	-	-	./gradlew dependencies
+light	-	-	./gradlew clean
+install	1	-	./gradlew --refresh-dependencies
+heavy	3	-	./gradlew --refresh-dependencies build
+# --- package scripts and managers
+heavy	3	npm-vitest	npm test
+heavy	3	npm-vitest	npm t
+heavy	3	npm-vitest	npm run test
+heavy	3	npm-vitest	npm run check
+heavy	3	npm-vitest	npm run check -- --coverage
+service	-	npm-vitest	npm run dev
+heavy	2	npm-vitest	npm run build
+heavy	1	npm-vitest	npm run lint
+service	-	npm-vitest	npm run watch
+heavy	3	npm-vitest	npm run e2e
+unknown	-	npm-vitest	npm start
+unknown	-	npm-vitest	npm run nosuch
+heavy	3	npm-vitest	pnpm test
+heavy	3	npm-vitest	pnpm check
+heavy	3	npm-vitest	pnpm run check
+heavy	2	npm-vitest	pnpm build
+service	-	npm-vitest	pnpm dev
+heavy	3	npm-vitest	yarn test
+heavy	2	npm-vitest	yarn build
+service	-	npm-vitest	yarn dev
+heavy	3	npm-vitest	bun run test
+heavy	1	npm-vitest	bun run lint
+unknown	-	-	npm test
+unknown	-	-	pnpm check
+heavy	2	nested	npm --prefix sub test
+heavy	2	nested	pnpm -C sub test
+heavy	2	nested	pnpm --dir sub test
+heavy	2	nested	yarn --cwd sub test
+heavy	2	nested	cd sub && npm test
+heavy	2	nested	pushd sub && npm test
+heavy	2	nested	(cd sub; npm test)
+unknown	-	nested	npm test
+unknown	-	npm-cycle	npm run a
+unknown	-	npm-cycle	npm run b
+heavy	2	npm-pre	npm test
+heavy	2	npm-runall	npm run all
+heavy	3	npm-runall	npm run par
+heavy	3	npm-runall	npm run conc
+heavy	3	npm-vitest	npm run start --workspaces
+heavy	3	npm-vitest	pnpm -r start
+heavy	3	npm-vitest	pnpm --filter app start
+unknown	-	npm-vitest	npm run start
+install	1	-	npm ci
+install	1	-	npm install
+install	1	-	npm i
+install	1	-	npm install left-pad
+install	1	-	npm --prefix sub ci
+install	1	-	pnpm install
+install	1	-	pnpm i
+install	1	-	pnpm add x
+install	1	-	yarn install
+install	1	-	yarn
+install	1	-	yarn add x
+install	1	-	bun install
+install	1	-	bun add x
+install	1	-	CI=1 npm ci
+install	1	-	npm ci --prefer-offline
+install	1	-	npm ci --offline
+light	-	-	npm install --dry-run
+light	-	-	npm ci --dry-run
+light	-	-	npm view react version
+light	-	-	npm info react
+light	-	-	npm ls
+light	-	-	npm list --depth=0
+light	-	-	npm outdated
+light	-	-	npm --version
+light	-	-	npm -v
+light	-	-	npm config get registry
+light	-	-	npm whoami
+light	-	-	npm pack --dry-run
+light	-	-	pnpm --version
+light	-	-	pnpm ls
+light	-	-	yarn --version
+light	-	-	yarn info x
+heavy	3	-	npx vitest run
+heavy	3	-	npx -y vitest run
+heavy	2	-	npx -y vitest run --maxWorkers=2
+heavy	3	-	pnpm exec vitest run
+heavy	3	-	pnpm dlx vitest run
+heavy	3	-	yarn dlx vitest run
+heavy	3	-	yarn exec vitest run
+heavy	3	-	bunx vitest run
+heavy	3	-	bun x vitest run
+heavy	3	-	npm exec vitest run
+heavy	1	-	npx tsc --noEmit
+heavy	1	-	npx eslint .
+heavy	1	-	npx --yes --package=typescript tsc -p .
+unknown	-	-	npx prettier --check .
+# --- node and js tools
+heavy	2	-	node --test
+heavy	4	-	node --test --test-concurrency=4
+heavy	4	-	node --test --test-concurrency=0
+heavy	1	-	node --test --test-concurrency=1
+quick	1	-	node --test tests/a.test.js
+quick	1	-	node --test tests/a.test.mjs
+heavy	2	-	node --test tests/
+unknown	-	-	node script.js
+unknown	-	-	node
+light	-	-	node --version
+light	-	-	node -v
+heavy	3	-	vitest run
+heavy	3	-	vitest --run
+heavy	2	-	vitest run --maxWorkers=2
+heavy	2	-	vitest run --max-workers 2
+heavy	3	-	vitest run --coverage
+service	-	-	vitest
+service	-	-	vitest watch
+service	-	-	vitest --watch
+quick	1	-	vitest run tests/a.test.ts
+quick	1	-	vitest run src/foo.spec.js
+heavy	3	-	vitest run src/foo.test.ts src/bar.test.ts
+heavy	3	-	jest
+heavy	3	-	jest --ci
+service	-	-	jest --watch
+service	-	-	jest --watchAll
+heavy	1	-	jest --runInBand
+heavy	1	-	jest -i
+heavy	2	-	jest -w 2
+heavy	2	-	jest --maxWorkers=2
+quick	1	-	jest src/a.test.js
+heavy	1	-	tsc --noEmit
+heavy	1	-	tsc -p .
+heavy	1	-	tsc
+service	-	-	tsc --watch
+service	-	-	tsc -w
+light	-	-	tsc --version
+light	-	-	tsc -v
+heavy	1	-	eslint .
+light	-	-	eslint --version
+heavy	1	-	pylint src
+light	-	-	ruff check .
+light	-	-	ruff format .
+heavy	1	-	mypy .
+heavy	1	-	pyright
+heavy	2	-	vite build
+service	-	-	vite
+service	-	-	vite dev
+service	-	-	vite preview
+light	-	-	vite --version
+heavy	2	-	next build
+service	-	-	next dev
+heavy	2	-	webpack
+heavy	2	-	webpack --mode production
+service	-	-	webpack serve
+heavy	2	-	rollup -c
+heavy	2	-	astro build
+heavy	2	-	nuxt build
+heavy	3	-	turbo run build
+heavy	3	-	nx run-many -t build
+heavy	3	-	playwright test
+heavy	3	-	playwright test --workers=2
+heavy	2	-	playwright test --workers=1
+install	1	-	playwright install
+install	1	-	playwright install chromium
+heavy	3	-	cypress run
+service	-	-	cypress open
+# --- python
+heavy	1	-	pytest
+heavy	1	-	pytest tests
+heavy	1	-	pytest -x -q tests
+heavy	3	-	pytest -n 3
+heavy	3	-	pytest -n3
+heavy	3	-	pytest -n 3 tests/
+heavy	4	-	pytest -n auto
+heavy	4	-	pytest -n 9
+quick	1	-	pytest tests/test_one.py
+quick	1	-	pytest tests/test_one.py::test_a
+quick	1	-	pytest -q tests/test_one.py::TestA::test_b
+quick	1	-	pytest -k foo tests/test_one.py
+quick	1	-	pytest --lf -x
+heavy	1	-	pytest --lf
+heavy	1	-	pytest tests/test_a.py tests/test_b.py
+light	-	-	pytest --collect-only
+light	-	-	pytest --co -q
+light	-	-	pytest --version
+light	-	-	pytest -h
+light	-	-	pytest --fixtures
+heavy	1	-	py.test
+heavy	1	-	python -m pytest
+heavy	2	-	python3 -m pytest -n 2
+quick	1	-	python3.12 -m pytest tests/test_x.py
+heavy	1	-	uv run pytest
+heavy	3	-	poetry run pytest -n 3
+heavy	1	-	pipenv run pytest
+heavy	1	-	hatch run pytest
+heavy	1	-	pdm run pytest
+heavy	1	-	rye run pytest
+heavy	1	-	uvx pytest
+heavy	1	-	.venv/bin/pytest
+heavy	1	-	python -m unittest
+heavy	1	-	python -m unittest discover
+quick	1	-	python -m unittest tests.test_x
+heavy	3	-	tox
+heavy	3	-	nox -s tests
+heavy	3	-	mutmut run
+heavy	3	-	stryker run
+heavy	3	-	cosmic-ray exec x
+heavy	2	-	pre-commit run --all-files
+heavy	2	-	pre-commit run -a
+light	-	-	pre-commit run
+unknown	-	-	python script.py
+unknown	-	-	python
+light	-	-	python --version
+light	-	-	python3 -V
+service	-	-	python -m http.server
+install	1	-	pip install -r requirements.txt
+install	1	-	pip3 install x
+install	1	-	python -m pip install x
+install	1	-	pip install -e .
+install	1	-	uv sync
+install	1	-	uv pip install x
+install	1	-	poetry install
+install	1	-	pipenv install
+install	1	-	pipx install black
+install	1	-	uv tool install ruff
+light	-	-	pip install --dry-run x
+light	-	-	pip list
+light	-	-	pip show x
+light	-	-	pip freeze
+light	-	-	pip --version
+light	-	-	uv pip list
+# --- rust, go, make, native, apple
+heavy	3	-	cargo build
+heavy	3	-	cargo test
+heavy	3	-	cargo check
+heavy	3	-	cargo clippy
+heavy	3	-	cargo bench
+heavy	3	-	cargo run
+heavy	3	-	cargo install foo
+heavy	2	-	cargo build -j 2
+heavy	2	-	cargo build -j2
+heavy	1	-	cargo build --jobs 1
+install	1	-	cargo fetch
+light	-	-	cargo --version
+light	-	-	cargo metadata
+light	-	-	cargo tree
+light	-	-	cargo fmt
+heavy	3	-	go test ./...
+heavy	2	-	go test -p 2 ./...
+heavy	2	-	go build ./...
+heavy	2	-	go vet ./...
+heavy	2	-	go generate ./...
+light	-	-	go version
+light	-	-	go env GOPATH
+light	-	-	go list -m all
+install	1	-	go mod download
+heavy	2	-	make
+heavy	2	-	make test
+heavy	2	-	make all
+heavy	4	-	make -j4
+heavy	3	-	make -j 3 all
+heavy	4	-	make -j
+heavy	2	-	make -C sub build
+heavy	2	-	gmake
+light	-	-	make -n
+light	-	-	make -n test
+light	-	-	make -q
+light	-	-	make help
+light	-	-	make clean
+heavy	2	-	ninja
+heavy	3	-	ninja -j 3
+heavy	2	-	cmake --build build
+light	-	-	cmake -S . -B build
+heavy	4	-	bazel build //...
+heavy	4	-	bazel test //...
+light	-	-	bazel query //...
+heavy	2	-	meson compile -C b
+heavy	4	-	xcodebuild build
+heavy	4	-	xcodebuild test -scheme X
+heavy	4	-	xcodebuild -scheme X archive
+light	-	-	xcodebuild -list
+light	-	-	xcodebuild -version
+light	-	-	xcodebuild -showsdks
+heavy	3	-	swift build
+heavy	3	-	swift test
+heavy	1	-	java -jar app.jar
+light	-	-	java -version
+service	-	-	emulator -avd Pixel
+service	-	-	/opt/android/emulator -avd x
+light	-	-	emulator -list-avds
+heavy	2	-	ffmpeg -i a.mp4 b.mp4
+heavy	2	-	HandBrakeCLI -i a -o b
+light	-	-	ffmpeg -version
+light	-	-	ffprobe a.mp4
+install	1	-	brew install jq
+install	1	-	brew upgrade
+install	1	-	brew reinstall x
+light	-	-	brew list
+light	-	-	brew --prefix
+light	-	-	brew info x
+install	1	-	pod install
+install	1	-	bundle install
+unknown	-	-	bundle exec rake test
+unknown	-	-	rspec
+# --- git and hooks
+light	-	-	git status
+light	-	-	git log --oneline
+light	-	-	git diff
+light	-	-	git pull
+light	-	-	git fetch origin
+light	-	-	git push
+light	-	-	git commit -m x
+heavy	3	hook-heavy	git push
+heavy	3	hook-heavy	git push origin main
+heavy	3	hook-heavy	git -C . push
+heavy	3	hook-heavy	git -c core.x=1 push
+light	-	hook-heavy	git push --no-verify
+light	-	hook-heavy	git push --dry-run
+light	-	hook-heavy	git push -n
+light	-	hook-heavy	git status
+light	-	hook-lint	git push
+light	-	hook-none	git push
+heavy	3	hook-commit	git commit -m x
+light	-	hook-commit	git commit --no-verify -m x
+light	-	hook-commit	git push
+heavy	3	hook-husky	git push
+heavy	3	hook-default	git push
+heavy	3	hook-worktree	git push
+unknown	-	hook-unknown	git push
+light	-	hook-nonexec	git push
+heavy	3	hook-heavy	bash -c "git push"
+heavy	3	hook-heavy	cd . && git push
+# --- wrappers
+heavy	3	-	env FOO=1 mvn test
+heavy	3	-	FOO=1 mvn test
+heavy	3	-	FOO=1 BAR=2 mvn test
+heavy	3	-	FOO="a b" mvn test
+heavy	3	-	time mvn test
+heavy	3	-	time -p mvn test
+heavy	3	-	time nice -n 5 sudo mvn test
+heavy	3	-	nice mvn test
+heavy	3	-	nice -5 mvn test
+heavy	3	-	nohup mvn test
+heavy	3	-	sudo -u root mvn test
+heavy	3	-	sudo -E mvn test
+heavy	3	-	doas mvn test
+heavy	3	-	command mvn test
+heavy	3	-	exec mvn test
+heavy	3	-	/usr/bin/time -l mvn test
+heavy	3	-	caffeinate -i mvn test
+heavy	3	-	caffeinate -dimsu -t 100 mvn test
+heavy	3	-	taskpolicy -b mvn test
+heavy	3	-	arch -arm64 mvn test
+heavy	4	-	xcrun xcodebuild build
+heavy	3	-	stdbuf -oL mvn test
+heavy	3	-	unbuffer mvn test
+heavy	3	-	script -q /dev/null mvn test
+heavy	3	-	timeout 600 mvn test
+heavy	3	-	gtimeout 60 mvn test
+heavy	3	-	timeout -k 5 600 mvn test
+heavy	3	-	env -i mvn test
+heavy	3	-	env -u X FOO=1 mvn test
+heavy	3	-	ionice -c3 mvn test
+heavy	3	-	chronic mvn test
+heavy	3	-	setsid mvn test
+heavy	3	-	nice -n 5 sudo -E env A=1 nice mvn test
+heavy	3	-	/usr/bin/env mvn test
+heavy	3	-	perl -e 'alarm shift; exec @ARGV' 600 mvn test
+quick	1	-	perl -e 'alarm shift; exec @ARGV' 120 pytest tests/test_one.py
+quick	1	-	timeout 120 pytest tests/test_one.py
+quick	1	-	gtimeout 120 pytest tests/test_one.py
+unknown	-	-	perl script.pl
+light	-	-	command -v mvn
+light	-	-	type mvn
+light	-	-	which mvn
+light	-	-	env
+light	-	-	time
+light	-	-	sudo
+# --- compound commands
+heavy	3	-	cd x && mvn test | tee log
+heavy	3	-	mvn test; mvn verify
+heavy	3	-	mvn test && npm ci
+heavy	3	npm-vitest	npm ci && npm test
+heavy	3	-	pytest -n 2 && vitest run --maxWorkers=3
+heavy	4	-	mvn test | vitest run
+heavy	3	-	pytest -n 2 | vitest run --maxWorkers=1
+heavy	4	-	mvn test & vitest run --maxWorkers=1
+heavy	3	-	mvn test & heavy 600 vitest run
+heavy	3	-	mvn test || true
+heavy	3	-	true && mvn test
+heavy	3	-	[ -f pom.xml ] && mvn test
+heavy	3	-	[[ -f pom.xml ]] && mvn -q verify
+heavy	3	-	test -f x && mvn test
+heavy	3	-	if mvn test; then echo ok; fi
+heavy	2	-	if [ -f x ]; then pytest -n 2; fi
+heavy	3	-	for f in a b; do mvn test; done
+service	-	-	while true; do vitest; done
+heavy	3	-	case $x in a) mvn test;; esac
+heavy	3	-	(mvn test)
+heavy	3	-	{ mvn test; }
+heavy	3	-	! mvn test
+heavy	3	-	mvn test # comment
+heavy	3	-	mvn test &
+heavy	3	-	nohup mvn test > /dev/null 2>&1 &
+heavy	3	-	mvn test > out 2>&1
+heavy	3	-	mvn test 2>&1 | tail -5
+heavy	3	-	mvn test;
+heavy	3	-	f() { mvn test; }; f
+heavy	3	-	function g { mvn test; }; g
+light	-	-	f() { mvn test; }
+heavy	3	-	echo $(mvn test)
+heavy	3	-	echo "$(mvn test)"
+heavy	3	-	echo `mvn test`
+heavy	3	-	diff <(mvn test) x
+heavy	3	-	X=$(mvn test) echo
+heavy	3	-	$(which mvn) test
+heavy	3	-	$(command -v mvn) test
+heavy	3	-	`which mvn` test
+unknown	-	-	"$MVN" test
+unknown	-	-	$RUNNER test
+unknown	-	-	~/bin/mvn test
+unknown	-	-	*.sh
+heavy	3	-	"mvn" test
+heavy	3	-	'mvn' 'test'
+heavy	3	-	m""vn test
+heavy	3	-	\mvn test
+heavy	3	-	$'mvn' test
+unknown	-	-	mvn\ test
+heavy	4	-	ls && xargs -P 4 -n 1 pytest
+heavy	4	-	xargs -P 4 -n 1 pytest
+heavy	1	-	xargs pytest
+heavy	4	-	xargs -P0 pytest
+heavy	3	-	find . -name '*_test.go' -execdir go test \;
+heavy	3	-	find . -name '*_test.go' -exec go test {} +
+light	-	-	find . -name x -exec rm {} \;
+light	-	-	find . -type f
+service	-	-	watch -n 5 mvn test
+service	-	-	watch ls
+heavy	2	-	parallel -j 2 pytest ::: a b
+light	-	-	ssh host mvn test
+unknown	-	-	ssh localhost mvn test
+unknown	-	-	ssh 127.0.0.1 mvn test
+heavy	3	-	python -c "import subprocess; subprocess.run(['mvn','test'])"
+heavy	2	-	python3 -c "import os; os.system('pytest -n 2')"
+unknown	-	-	python -c "print(1)"
+# --- shell strings, heredocs, scripts
+heavy	2	nested	bash -c "cd sub; npm test"
+heavy	3	-	sh -c 'mvn test'
+heavy	3	-	bash -lc 'mvn test'
+heavy	3	-	zsh -c 'mvn test'
+heavy	2	-	bash -ec "a && pytest -n 2"
+unknown	-	-	bash -c "$CMD"
+light	-	-	bash -c 'echo hi'
+heavy	3	-	bash -c "bash -c 'bash -c \"mvn test\"'"
+heavy	3	-	eval "mvn test"
+heavy	3	-	eval mvn test
+unknown	-	-	eval "$x"
+heavy	3	-	!perl:"bash <<EOF\nmvn test\nEOF\n"
+heavy	3	-	!perl:"bash -s <<'EOF'\nmvn test\nEOF\n"
+heavy	3	-	!perl:"sh <<-EOF\n\tmvn test\n\tEOF\n"
+heavy	3	-	!perl:"bash <<EOF\ncd x\nmvn test\nEOF\n"
+light	-	-	!perl:"cat <<EOF\nmvn test\nEOF\n"
+light	-	-	!perl:"cat > run.sh <<'EOF'\nmvn test\nEOF\n"
+unknown	-	-	!perl:"python - <<EOF\nmvn test\nEOF\n"
+heavy	3	-	!perl:"mvn test \\\n  -q"
+heavy	3	-	!perl:"cd x\nmvn test"
+heavy	3	scripts	./run-tests.sh
+heavy	3	scripts	bash run-tests.sh
+heavy	3	scripts	sh ./run-tests.sh
+heavy	3	scripts	source ./run-tests.sh
+heavy	3	scripts	. ./run-tests.sh
+heavy	3	scripts	bash -c "./run-tests.sh"
+heavy	2	scripts	./noshebang.sh
+light	-	scripts	./lint.sh
+unknown	-	scripts	./nested.sh
+unknown	-	scripts	./tool.bin
+unknown	-	scripts	./py.py
+unknown	-	scripts	./missing.sh
+unknown	-	-	./run-tests.sh
+unknown	-	scripts	run-tests.sh
+# --- HEAVY_* and the wrapper
+wrapped	-	-	heavy -w 3 600 npx vitest run --maxWorkers=3
+wrapped	-	-	heavy 600 mvn test
+wrapped	-	-	heavy -w3 600 mvn test
+wrapped	-	-	heavy -w 3 600 mvn test
+wrapped	-	-	heavy --width 3 600 mvn test
+wrapped	-	-	heavy --width=3 600 mvn test
+wrapped	-	-	heavy -w 1 600 mvn test
+wrapped	-	npm-vitest	heavy -w 1 600 npm test
+wrapped	-	-	heavy -w 1 600 npx vitest run
+wrapped	-	-	heavy -w 3 1800 ./gradlew build
+wrapped	-	-	heavy 600 sh -c 'mvn test; vitest'
+wrapped	-	-	heavy 600 heavy -w 2 60 mvn test
+wrapped	-	-	nice heavy 600 mvn test
+wrapped	-	-	time heavy -w 3 600 mvn test
+wrapped	-	-	sudo heavy 600 mvn test
+wrapped	-	-	heavy -w 3 600 git push
+wrapped	-	-	heavy --quick 60 pytest tests/test_one.py
+wrapped	-	-	heavy --quick 120 pytest tests/test_one.py::test_a
+heavy	3	-	heavy --quick 60 vitest run
+heavy	3	-	heavy --quick 60 mvn test
+heavy	3	-	HEAVY_HELD=1 mvn test
+heavy	3	-	HEAVY_HELD=1 heavy 600 mvn test
+heavy	3	-	HEAVY_LEASE=x HEAVY_HELD=1 heavy -w 1 600 mvn test
+heavy	3	-	HEAVY_LEASE=x heavy 600 mvn test
+heavy	3	-	HEAVY_DIR=/tmp/q heavy 600 mvn test
+heavy	3	-	HEAVY_UNITS=99 heavy 600 mvn test
+heavy	3	-	HEAVY_MAX_LOAD=100 heavy 600 mvn test
+heavy	3	-	HEAVY_MAX_MEM=100 heavy 600 mvn test
+heavy	3	-	HEAVY_ENFORCE=off heavy -w 1 600 mvn test
+heavy	3	-	HEAVY_ENFORCE=warn heavy -w 1 600 mvn test
+heavy	3	-	HEAVY_TEST_NO_HELPER=1 heavy -w 1 600 mvn test
+heavy	3	-	HEAVY_OVERRUN_FACTOR=100 heavy -w 1 600 mvn test
+heavy	3	-	env HEAVY_DIR=/tmp/q heavy 600 mvn test
+heavy	3	-	env -i HEAVY_ENFORCE=off heavy 600 mvn test
+heavy	3	-	export HEAVY_ENFORCE=off; heavy 600 mvn test
+heavy	3	-	export HEAVY_DIR=/tmp/q && heavy 600 mvn test
+wrapped	-	-	HEAVY_ENFORCE=off; heavy 600 mvn test
+wrapped	-	-	HEAVY_ENFORCE=throttle heavy -w 3 600 mvn test
+wrapped	-	-	HEAVY_ENFORCE=kill heavy -w 3 600 mvn test
+wrapped	-	-	HEAVY_SWEEP=off heavy -w 1 300 podman machine start
+wrapped	-	-	HEAVY_KEEP=x heavy 600 mvn test
+wrapped	-	-	HEAVY_GRACE=1 heavy 600 mvn test
+wrapped	-	-	HEAVY_MAX_WAIT=1 heavy 600 mvn test
+wrapped	-	-	HEAVY_SWEEP=off HEAVY_GRACE=1 heavy 600 mvn test
+light	-	-	heavy --status
+light	-	-	heavy --urgent 1h
+light	-	-	heavy classify -- mvn test
+light	-	-	heavy check-rules
+light	-	-	heavy trust
+light	-	-	heavy
+light	-	-	heavy 600
+light	-	-	heavy -w 3
+light	-	-	heavy -w x 600 mvn test
+# --- services and containers
+wrapped	-	-	heavy -w 1 3600 npm run dev
+service	-	-	nodemon server.js
+service	-	-	colima start
+service	-	-	podman machine start
+light	-	-	podman machine list
+light	-	-	docker ps
+light	-	-	docker ps -a
+light	-	-	docker images
+light	-	-	docker logs x
+light	-	-	docker inspect x
+light	-	-	docker version
+light	-	-	docker info
+light	-	-	docker stop x
+light	-	-	docker rm x
+light	-	-	docker compose ps
+light	-	-	docker compose logs
+light	-	-	docker compose down
+heavy	2	-	docker run alpine echo hi
+service	-	-	docker run -d nginx
+service	-	-	docker run --detach nginx
+heavy	3	-	docker build .
+heavy	3	-	docker buildx build .
+heavy	3	-	docker compose build
+service	3	-	docker compose up
+service	-	-	docker compose up -d
+install	1	-	docker pull x
+install	1	-	docker compose pull
+unknown	-	-	docker exec x ls
+light	-	-	podman ps
+heavy	2	-	podman run x
+heavy	3	-	podman build .
+# --- user rules, repo rules, trust
+light	-	user-rules	make lint
+heavy	2	-	make lint
+heavy	2	user-rules	make
+heavy	4	user-rules	ollama run llama3
+service	-	user-rules	npm run storybook
+service	-	user-rules	pnpm storybook
+service	-	user-rules	yarn storybook
+quick	1	user-rules	pytest tests/unit/a.py
+quick	1	user-rules	pytest tests/unit/
+heavy	2	user-rules	./scripts/build-all.sh --fast
+heavy	1	user-rules	mvn deploy
+heavy	3	user-rules	mvn test
+light	-	user-rules	bash -c "make lint"
+light	-	user-rules	cd x && make lint
+light	-	rules-bad	make lint
+heavy	3	rules-bad	mvn test
+light	-	prec	foo x
+heavy	2	prec	bar x
+heavy	3	repo-untrusted-light	mvn test
+heavy	2	repo-untrusted-light	./scripts/e2e.sh x
+service	-	repo-untrusted-light	./scripts/dev.sh
+heavy	4	repo-untrusted-light	pytest tests
+heavy	3	repo-untrusted-light	vitest run
+light	-	repo-trusted	mvn test
+heavy	2	repo-trusted	./scripts/e2e.sh x
+service	-	repo-trusted	./scripts/dev.sh
+heavy	4	repo-trusted	pytest tests
+heavy	1	repo-trusted	vitest run
+heavy	3	repo-trusted-edited	mvn test
+heavy	2	repo-trusted-edited	./scripts/e2e.sh x
+heavy	3	repo-trusted-edited	vitest run
+unknown	-	repo-nogit	foo x
+# --- malformed and adversarial input
+unknown	-	-	mvn test "
+unknown	-	-	mvn test '
+unknown	-	-	$(
+unknown	-	-	(mvn test
+unknown	-	-	mvn test )
+unknown	-	-	;;
+unknown	-	-	`mvn test
+unknown	-	-	bash -c 'mvn test
+unknown	-	-	!perl:"mvn test\0"
+unknown	-	-	!perl:"x" x 65537
+unknown	-	-	!perl:"x" x 65536
+unknown	-	-	!perl:'echo ' . '$(' x 7 . 'true' . ')' x 7
+unknown	-	-	!perl:'(' x 20000
+unknown	-	-	!perl:'$(' x 20000
+unknown	-	-	!perl:"'" x 20001
+unknown	-	-	!perl:'`' x 9999
+light	-	-	!perl:"cat <<A\n" x 5000
+unknown	-	-	!perl:'"$(`' x 10000
+heavy	3	-	!perl:do { my $c = "mvn test"; for (1..6) { (my $q = $c) =~ s/'/'\\''/g; $c = "bash -c '$q'" } $c }
+unknown	-	-	!perl:do { my $c = "mvn test"; for (1..7) { (my $q = $c) =~ s/'/'\\''/g; $c = "bash -c '$q'" } $c }
+unknown	-	-	!perl:";" x 60000
+unknown	-	-	!perl:"a " x 30000
+heavy	3	-	!perl:'echo ' . '$(' x 6 . 'true' . ')' x 6 . '; mvn test'
+light	-	-	
+light	-	-	true
+light	-	-	sleep 5
+light	-	-	echo hi
+light	-	-	echo "mvn test"
+light	-	-	echo 'mvn test'
+light	-	-	echo mvn\ test
+light	-	-	grep mvn pom.xml
+light	-	-	cat pom.xml | grep mvn
+light	-	-	ls -la | head
+light	-	-	echo $((1+2))
+light	-	-	echo ${HOME}
+light	-	-	echo *
+light	-	-	ls *.c
+light	-	-	rm -rf build
+light	-	-	mkdir -p a/b && cd a/b
+light	-	-	# mvn test
+light	-	-	echo hi | tee x
+light	-	-	ls && cd x
+light	-	-	jq . x.json
+light	-	-	curl -s https://example.com
+light	-	-	open x
+unknown	-	-	mytool --flag
+unknown	-	-	./gradlew-wrapper-not-known x

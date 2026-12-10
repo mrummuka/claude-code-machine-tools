@@ -1,0 +1,446 @@
+# Built-in rules of `heavy classify` (docs/design/classifier.md section 4). The same format as a user's rules file
+# (section 6): verdict, options, glob pattern over the normalised command; the first matching line wins, so a specific
+# line stands above a general one. -n NAME names a rule for the log (b:NAME).
+#
+# A `*` after a space needs something to match, so a command that may stand bare has two lines (`mvn` and `mvn *`).
+# What a glob cannot say is code in Heavy::Tools, which refines the verdict and the hints of the line that matched: the
+# worker flags (-T, -j, -n, --workers, --maxWorkers ...), a single named test (quick), watch mode (service), the
+# flags that make a tool a no-op (--version, --collect-only, --dry-run), and Maven's and Gradle's goals and tasks.
+# Wrappers (env, time, nice, sudo ...), runners (npx, uv run, bundle exec ...) and `python -m X` are removed before a
+# line is matched, `./mvnw` is `mvn`, and a package script is `npm run NAME` whichever manager ran it.
+#
+# Widths assume a 4-unit machine and are capped at the machine's units. Memory (-m) is a starting guess shown for
+# orientation only: heavy reserves none from it.
+
+# --- Maven and Gradle (goals and tasks are read in Heavy::Tools)
+light  -n mvn-info       mvn --version
+light  -n mvn-info       mvn -v
+heavy  -n mvn            -w 3 -m 4G -t 1800  mvn
+heavy  -n mvn            -w 3 -m 4G -t 1800  mvn *
+heavy  -n gradle         -w 3 -m 4G -t 1800  gradle
+heavy  -n gradle         -w 3 -m 4G -t 1800  gradle *
+
+# --- JavaScript and TypeScript
+light  -n node-info      node --version
+light  -n node-info      node -v
+heavy  -n node-test      -w 2 -m 1G -t 900   node --test
+heavy  -n node-test      -w 2 -m 1G -t 900   node --test *
+heavy  -n vitest         -w 3 -m 2G -t 900   vitest
+heavy  -n vitest         -w 3 -m 2G -t 900   vitest *
+heavy  -n jest           -w 3 -m 2G -t 900   jest
+heavy  -n jest           -w 3 -m 2G -t 900   jest *
+heavy  -n tsc            -w 1 -m 2G -t 600   tsc
+heavy  -n tsc            -w 1 -m 2G -t 600   tsc *
+heavy  -n eslint         -w 1 -m 1G -t 600   eslint
+heavy  -n eslint         -w 1 -m 1G -t 600   eslint *
+heavy  -n vite-build     -w 2 -m 2G -t 900   vite build
+heavy  -n vite-build     -w 2 -m 2G -t 900   vite build *
+light  -n vite-info      vite --version
+service -n vite-dev      -w 1 -m 1G -t 3600  vite
+service -n vite-dev      -w 1 -m 1G -t 3600  vite *
+heavy  -n next-build     -w 2 -m 2G -t 900   next build
+heavy  -n next-build     -w 2 -m 2G -t 900   next build *
+service -n next-dev      -w 1 -m 1G -t 3600  next
+service -n next-dev      -w 1 -m 1G -t 3600  next *
+heavy  -n webpack        -w 2 -m 2G -t 900   webpack
+heavy  -n webpack        -w 2 -m 2G -t 900   webpack *
+heavy  -n rollup         -w 2 -m 2G -t 900   rollup -c
+heavy  -n rollup         -w 2 -m 2G -t 900   rollup -c *
+heavy  -n astro-build    -w 2 -m 2G -t 900   astro build
+heavy  -n astro-build    -w 2 -m 2G -t 900   astro build *
+service -n astro-dev     -w 1 -m 1G -t 3600  astro dev
+service -n astro-dev     -w 1 -m 1G -t 3600  astro dev *
+heavy  -n nuxt-build     -w 2 -m 2G -t 900   nuxt build
+heavy  -n nuxt-build     -w 2 -m 2G -t 900   nuxt build *
+service -n nuxt-dev      -w 1 -m 1G -t 3600  nuxt dev
+service -n nuxt-dev      -w 1 -m 1G -t 3600  nuxt dev *
+heavy  -n turbo          -w 3 -m 2G -t 900   turbo run *
+heavy  -n nx             -w 3 -m 2G -t 900   nx run-many *
+service -n nodemon       -w 1 -m 1G -t 3600  nodemon *
+install -n playwright-install -w 1 -t 1800   playwright install
+install -n playwright-install -w 1 -t 1800   playwright install *
+heavy  -n playwright     -w 3 -m 3G -t 1800  playwright test
+heavy  -n playwright     -w 3 -m 3G -t 1800  playwright test *
+heavy  -n cypress-run    -w 3 -m 3G -t 1800  cypress run
+heavy  -n cypress-run    -w 3 -m 3G -t 1800  cypress run *
+service -n cypress-open  -w 1 -m 2G -t 3600  cypress open
+service -n cypress-open  -w 1 -m 2G -t 3600  cypress open *
+heavy  -n bun-test       -w 2 -m 1G -t 900   bun test
+heavy  -n bun-test       -w 2 -m 1G -t 900   bun test *
+
+# --- package managers (npm run NAME is resolved from package.json; see classifier.md section 5)
+light  -n npm-info       npm view *
+light  -n npm-info       npm info *
+light  -n npm-info       npm show *
+light  -n npm-info       npm ls
+light  -n npm-info       npm ls *
+light  -n npm-info       npm list
+light  -n npm-info       npm list *
+light  -n npm-info       npm outdated
+light  -n npm-info       npm outdated *
+light  -n npm-info       npm config *
+light  -n npm-info       npm whoami
+light  -n npm-info       npm help *
+light  -n npm-info       npm --version
+light  -n npm-info       npm -v
+light  -n npm-info       npm audit
+light  -n npm-info       npm audit *
+light  -n npm-info       npm pack --dry-run*
+light  -n npm-info       npm root
+light  -n npm-info       npm prefix
+light  -n npm-info       npm bin
+light  -n npm-info       npm search *
+light  -n npm-info       npm why *
+light  -n npm-info       npm explain *
+light  -n npm-info       npm version
+install -n npm-install   -w 1 -t 600  npm ci
+install -n npm-install   -w 1 -t 600  npm ci *
+install -n npm-install   -w 1 -t 600  npm install
+install -n npm-install   -w 1 -t 600  npm install *
+install -n npm-install   -w 1 -t 600  npm i
+install -n npm-install   -w 1 -t 600  npm i *
+install -n npm-install   -w 1 -t 600  npm add *
+install -n npm-install   -w 1 -t 600  npm update
+install -n npm-install   -w 1 -t 600  npm update *
+install -n npm-install   -w 1 -t 600  npm install-test *
+light  -n pm-info        pnpm --version
+light  -n pm-info        pnpm -v
+light  -n pm-info        pnpm ls
+light  -n pm-info        pnpm ls *
+light  -n pm-info        pnpm list
+light  -n pm-info        pnpm list *
+light  -n pm-info        pnpm outdated
+light  -n pm-info        pnpm why *
+light  -n pm-info        yarn --version
+light  -n pm-info        yarn -v
+light  -n pm-info        yarn info *
+light  -n pm-info        yarn list
+light  -n pm-info        yarn list *
+light  -n pm-info        yarn why *
+light  -n pm-info        yarn config *
+light  -n pm-info        bun --version
+install -n pnpm-install  -w 1 -t 600  pnpm install
+install -n pnpm-install  -w 1 -t 600  pnpm install *
+install -n pnpm-install  -w 1 -t 600  pnpm i
+install -n pnpm-install  -w 1 -t 600  pnpm i *
+install -n pnpm-install  -w 1 -t 600  pnpm add *
+install -n pnpm-install  -w 1 -t 600  pnpm update
+install -n pnpm-install  -w 1 -t 600  pnpm update *
+install -n yarn-install  -w 1 -t 600  yarn install
+install -n yarn-install  -w 1 -t 600  yarn install *
+install -n yarn-install  -w 1 -t 600  yarn add *
+install -n yarn-install  -w 1 -t 600  yarn upgrade
+install -n yarn-install  -w 1 -t 600  yarn upgrade *
+install -n bun-install   -w 1 -t 600  bun install
+install -n bun-install   -w 1 -t 600  bun install *
+install -n bun-install   -w 1 -t 600  bun i
+install -n bun-install   -w 1 -t 600  bun i *
+install -n bun-install   -w 1 -t 600  bun add *
+
+# --- Python
+light  -n python-info    python --version
+light  -n python-info    python -V
+light  -n python-info    python3 --version
+light  -n python-info    python3 -V
+heavy  -n pytest         -w 1 -m 1G -t 900   pytest
+heavy  -n pytest         -w 1 -m 1G -t 900   pytest *
+heavy  -n unittest       -w 1 -m 1G -t 900   unittest
+heavy  -n unittest       -w 1 -m 1G -t 900   unittest *
+heavy  -n tox            -w 3 -m 1G -t 900   tox
+heavy  -n tox            -w 3 -m 1G -t 900   tox *
+heavy  -n nox            -w 3 -m 1G -t 900   nox
+heavy  -n nox            -w 3 -m 1G -t 900   nox *
+heavy  -n mypy           -w 1 -m 2G -t 600   mypy
+heavy  -n mypy           -w 1 -m 2G -t 600   mypy *
+heavy  -n pyright        -w 1 -m 2G -t 600   pyright
+heavy  -n pyright        -w 1 -m 2G -t 600   pyright *
+heavy  -n pylint         -w 1 -m 1G -t 600   pylint
+heavy  -n pylint         -w 1 -m 1G -t 600   pylint *
+light  -n ruff           ruff
+light  -n ruff           ruff *
+service -n http-server   -w 1 -m 1G -t 3600  http.server
+service -n http-server   -w 1 -m 1G -t 3600  http.server *
+heavy  -n mutation       -w 3 -m 2G -t 3600  mutmut run
+heavy  -n mutation       -w 3 -m 2G -t 3600  mutmut run *
+heavy  -n mutation       -w 3 -m 2G -t 3600  stryker run
+heavy  -n mutation       -w 3 -m 2G -t 3600  stryker run *
+heavy  -n mutation       -w 3 -m 2G -t 3600  cosmic-ray exec *
+heavy  -n pre-commit     -w 2 -m 1G -t 900   pre-commit run --all-files
+heavy  -n pre-commit     -w 2 -m 1G -t 900   pre-commit run --all-files *
+heavy  -n pre-commit     -w 2 -m 1G -t 900   pre-commit run -a
+heavy  -n pre-commit     -w 2 -m 1G -t 900   pre-commit run -a *
+light  -n pre-commit     pre-commit *
+light  -n pip-info       pip list
+light  -n pip-info       pip list *
+light  -n pip-info       pip show *
+light  -n pip-info       pip freeze
+light  -n pip-info       pip freeze *
+light  -n pip-info       pip --version
+light  -n pip-info       pip -V
+light  -n pip-info       pip config *
+light  -n pip-info       pip check
+light  -n pip-info       uv pip list
+light  -n pip-info       uv pip list *
+light  -n pip-info       uv pip show *
+light  -n pip-info       uv pip freeze
+light  -n pip-info       uv --version
+install -n pip-install   -w 1 -t 600  pip install *
+install -n pip-install   -w 1 -t 600  pip download *
+install -n pip-install   -w 1 -t 600  pipx install *
+install -n pip-install   -w 1 -t 600  uv sync
+install -n pip-install   -w 1 -t 600  uv sync *
+install -n pip-install   -w 1 -t 600  uv pip install *
+install -n pip-install   -w 1 -t 600  uv tool install *
+install -n pip-install   -w 1 -t 600  poetry install
+install -n pip-install   -w 1 -t 600  poetry install *
+install -n pip-install   -w 1 -t 600  pipenv install
+install -n pip-install   -w 1 -t 600  pipenv install *
+install -n pip-install   -w 1 -t 600  bundle install
+install -n pip-install   -w 1 -t 600  bundle install *
+install -n pip-install   -w 1 -t 600  pod install
+install -n pip-install   -w 1 -t 600  pod install *
+
+# --- Rust, Go
+light  -n cargo-info     cargo --version
+light  -n cargo-info     cargo -V
+light  -n cargo-info     cargo version
+light  -n cargo-info     cargo metadata
+light  -n cargo-info     cargo metadata *
+light  -n cargo-info     cargo tree
+light  -n cargo-info     cargo tree *
+light  -n cargo-info     cargo fmt
+light  -n cargo-info     cargo fmt *
+light  -n cargo-info     cargo search *
+install -n cargo-fetch   -w 1 -t 600  cargo fetch
+install -n cargo-fetch   -w 1 -t 600  cargo fetch *
+heavy  -n cargo          -w 3 -m 3G -t 1800  cargo build
+heavy  -n cargo          -w 3 -m 3G -t 1800  cargo build *
+heavy  -n cargo          -w 3 -m 3G -t 1800  cargo test
+heavy  -n cargo          -w 3 -m 3G -t 1800  cargo test *
+heavy  -n cargo          -w 3 -m 3G -t 1800  cargo check
+heavy  -n cargo          -w 3 -m 3G -t 1800  cargo check *
+heavy  -n cargo          -w 3 -m 3G -t 1800  cargo clippy
+heavy  -n cargo          -w 3 -m 3G -t 1800  cargo clippy *
+heavy  -n cargo          -w 3 -m 3G -t 1800  cargo bench
+heavy  -n cargo          -w 3 -m 3G -t 1800  cargo bench *
+heavy  -n cargo          -w 3 -m 3G -t 1800  cargo run
+heavy  -n cargo          -w 3 -m 3G -t 1800  cargo run *
+heavy  -n cargo          -w 3 -m 3G -t 1800  cargo install *
+light  -n go-info        go version
+light  -n go-info        go env
+light  -n go-info        go env *
+light  -n go-info        go list *
+light  -n go-info        go fmt *
+install -n go-mod        -w 1 -t 600  go mod download
+install -n go-mod        -w 1 -t 600  go mod download *
+heavy  -n go-test        -w 3 -m 2G -t 900   go test
+heavy  -n go-test        -w 3 -m 2G -t 900   go test *
+heavy  -n go-build       -w 2 -m 2G -t 900   go build
+heavy  -n go-build       -w 2 -m 2G -t 900   go build *
+heavy  -n go-build       -w 2 -m 2G -t 900   go vet
+heavy  -n go-build       -w 2 -m 2G -t 900   go vet *
+heavy  -n go-build       -w 2 -m 2G -t 900   go generate
+heavy  -n go-build       -w 2 -m 2G -t 900   go generate *
+
+# --- make, native builds, Apple, JVM tools
+light  -n make-info      make help
+light  -n make-info      make clean
+light  -n make-info      make distclean
+heavy  -n make           -w 2 -m 2G -t 1800  make
+heavy  -n make           -w 2 -m 2G -t 1800  make *
+heavy  -n make           -w 2 -m 2G -t 1800  gmake
+heavy  -n make           -w 2 -m 2G -t 1800  gmake *
+heavy  -n ninja          -w 2 -m 2G -t 1800  ninja
+heavy  -n ninja          -w 2 -m 2G -t 1800  ninja *
+heavy  -n cmake-build    -w 2 -m 2G -t 1800  cmake --build *
+light  -n cmake-info     cmake
+light  -n cmake-info     cmake *
+heavy  -n bazel          -w 4 -m 4G -t 1800  bazel build *
+heavy  -n bazel          -w 4 -m 4G -t 1800  bazel test *
+light  -n bazel-info     bazel
+light  -n bazel-info     bazel *
+heavy  -n meson          -w 2 -m 2G -t 1800  meson compile *
+heavy  -n xcodebuild     -w 4 -m 6G -t 3600  xcodebuild
+heavy  -n xcodebuild     -w 4 -m 6G -t 3600  xcodebuild *
+heavy  -n swift          -w 3 -m 3G -t 1800  swift build
+heavy  -n swift          -w 3 -m 3G -t 1800  swift build *
+heavy  -n swift          -w 3 -m 3G -t 1800  swift test
+heavy  -n swift          -w 3 -m 3G -t 1800  swift test *
+light  -n java-info      java -version
+light  -n java-info      java --version
+heavy  -n java-jar       -w 1 -m 1G -t 900   java -jar *
+light  -n emulator-info  emulator -list-avds
+service -n emulator      -w 2 -m 4G -t 3600  emulator *
+heavy  -n ffmpeg         -w 2 -m 1G -t 3600  ffmpeg
+heavy  -n ffmpeg         -w 2 -m 1G -t 3600  ffmpeg *
+heavy  -n ffmpeg         -w 2 -m 1G -t 3600  HandBrakeCLI *
+install -n brew-install  -w 1 -t 1800 brew install *
+install -n brew-install  -w 1 -t 1800 brew upgrade
+install -n brew-install  -w 1 -t 1800 brew upgrade *
+install -n brew-install  -w 1 -t 1800 brew reinstall *
+light  -n brew-info      brew
+light  -n brew-info      brew *
+
+# --- containers (docker and podman; classifier.md refers to containers.md, which holds the full design)
+light  -n container-info docker ps
+light  -n container-info docker ps *
+light  -n container-info docker images
+light  -n container-info docker images *
+light  -n container-info docker logs *
+light  -n container-info docker inspect *
+light  -n container-info docker version
+light  -n container-info docker info
+light  -n container-info docker stop *
+light  -n container-info docker kill *
+light  -n container-info docker rm *
+light  -n container-info docker rmi *
+light  -n container-info docker network *
+light  -n container-info docker volume *
+light  -n container-info docker compose ps
+light  -n container-info docker compose ps *
+light  -n container-info docker compose logs
+light  -n container-info docker compose logs *
+light  -n container-info docker compose down
+light  -n container-info docker compose down *
+light  -n container-info docker compose stop
+light  -n container-info docker compose stop *
+light  -n container-info docker compose config
+light  -n container-info docker compose config *
+install -n container-pull -w 1 -t 600 docker pull *
+install -n container-pull -w 1 -t 600 docker compose pull
+install -n container-pull -w 1 -t 600 docker compose pull *
+service -n container-up  -w 3 -m 3G -t 3600 docker compose up -d
+service -n container-up  -w 3 -m 3G -t 3600 docker compose up -d *
+service -n container-up  -w 3 -m 3G -t 3600 docker compose up
+service -n container-up  -w 3 -m 3G -t 3600 docker compose up *
+service -n container-run -w 2 -t 3600 docker start *
+service -n container-run -w 2 -t 3600 docker run -d *
+service -n container-run -w 2 -t 3600 docker run --detach *
+heavy  -n container-run  -w 2 -t 1800 docker run *
+heavy  -n container-build -w 3 -t 1800 docker build *
+heavy  -n container-build -w 3 -t 1800 docker buildx build *
+heavy  -n container-build -w 3 -t 1800 docker compose build
+heavy  -n container-build -w 3 -t 1800 docker compose build *
+light  -n container-info podman ps
+light  -n container-info podman ps *
+light  -n container-info podman images
+light  -n container-info podman images *
+light  -n container-info podman logs *
+light  -n container-info podman inspect *
+light  -n container-info podman version
+light  -n container-info podman info
+light  -n container-info podman stop *
+light  -n container-info podman rm *
+light  -n container-info podman machine list
+light  -n container-info podman machine list *
+service -n container-vm  -w 1 -t 3600 podman machine start
+service -n container-vm  -w 1 -t 3600 podman machine start *
+service -n container-vm  -w 1 -t 3600 colima start
+service -n container-vm  -w 1 -t 3600 colima start *
+service -n container-vm  -w 1 -t 3600 container system start
+install -n container-pull -w 1 -t 600 podman pull *
+service -n container-run -w 2 -t 3600 podman run -d *
+service -n container-run -w 2 -t 3600 podman run --detach *
+heavy  -n container-run  -w 2 -t 1800 podman run *
+heavy  -n container-build -w 3 -t 1800 podman build *
+
+# --- everyday commands that are never heavy. Listed so that `heavy classify` can say `light` and not `unknown`.
+light  -n basics  git
+light  -n basics  git *
+light  -n basics  ssh *
+light  -n basics  echo
+light  -n basics  echo *
+light  -n basics  printf *
+light  -n basics  cat
+light  -n basics  cat *
+light  -n basics  ls
+light  -n basics  ls *
+light  -n basics  pwd
+light  -n basics  true
+light  -n basics  false
+light  -n basics  :
+light  -n basics  : *
+light  -n basics  test *
+light  -n basics  [ *
+light  -n basics  [[ *
+light  -n basics  grep *
+light  -n basics  egrep *
+light  -n basics  rg *
+light  -n basics  head
+light  -n basics  head *
+light  -n basics  tail
+light  -n basics  tail *
+light  -n basics  sed *
+light  -n basics  awk *
+light  -n basics  wc
+light  -n basics  wc *
+light  -n basics  sort
+light  -n basics  sort *
+light  -n basics  uniq
+light  -n basics  uniq *
+light  -n basics  tee
+light  -n basics  tee *
+light  -n basics  cut *
+light  -n basics  tr *
+light  -n basics  mkdir *
+light  -n basics  rm *
+light  -n basics  rmdir *
+light  -n basics  cp *
+light  -n basics  mv *
+light  -n basics  touch *
+light  -n basics  chmod *
+light  -n basics  ln *
+light  -n basics  find
+light  -n basics  find *
+light  -n basics  which *
+light  -n basics  whereis *
+light  -n basics  type *
+light  -n basics  command *
+light  -n basics  dirname *
+light  -n basics  basename *
+light  -n basics  realpath *
+light  -n basics  readlink *
+light  -n basics  stat *
+light  -n basics  file *
+light  -n basics  date
+light  -n basics  date *
+light  -n basics  sleep *
+light  -n basics  diff *
+light  -n basics  jq *
+light  -n basics  ffprobe *
+light  -n basics  curl *
+light  -n basics  wget *
+light  -n basics  open *
+light  -n basics  kill *
+light  -n basics  ps
+light  -n basics  ps *
+light  -n basics  lsof *
+light  -n basics  mine
+light  -n basics  mine *
+light  -n basics  set
+light  -n basics  set *
+light  -n basics  unset *
+light  -n basics  unalias *
+light  -n basics  alias *
+light  -n basics  read *
+light  -n basics  exit
+light  -n basics  exit *
+light  -n basics  return
+light  -n basics  return *
+light  -n basics  wait
+light  -n basics  wait *
+light  -n basics  trap *
+light  -n basics  shift
+light  -n basics  shift *
+light  -n basics  env
+light  -n basics  tar *
+light  -n basics  gzip *
+light  -n basics  unzip *
+light  -n basics  zip *
+light  -n basics  xargs
+light  -n basics  tput *
+light  -n basics  uname
+light  -n basics  uname *
+light  -n basics  whoami
+light  -n basics  hostname
+light  -n basics  gh *

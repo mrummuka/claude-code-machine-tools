@@ -7,7 +7,7 @@
 #   heavy --status          what is running now: load, memory, units, the line, top processes by session
 #   heavy --urgent [TIME|off]  this Claude Code session's jobs go ahead of normal ones in the line for TIME
 #                           (default 2h; 90m, 1h, 30s; at most 12h), or no longer (off)
-#   A heavy called from inside a heavy job (HEAVY_HELD set) takes no units and just runs the command under its limit.
+#   A heavy called from inside a heavy job takes no machine units but is charged against that job's width (see below).
 #
 # Why: several sessions (or terminals) on one laptop each run "one heavy job at a time", but nothing
 # coordinates them, so their jobs add up and the fans spin. heavy is that coordination: every job
@@ -43,6 +43,31 @@
 #   of the shell that started it. The job runs in its own process group: when the limit fires
 #   or heavy gets INT/TERM/HUP, the whole group gets TERM, then KILL after HEAVY_GRACE seconds
 #   (default 5), so nothing the job started outlives it.
+# - -w is checked, not trusted. While the job runs, heavy samples the CPU of its whole process tree
+#   every HEAVY_SAMPLE seconds (default 3) and compares it with -w. A tree above HEAVY_OVERRUN_FACTOR
+#   (default 1.5) times its width for HEAVY_OVERRUN_WINDOW seconds (default 10) is reported once on
+#   stderr, with the numbers, and then HEAVY_ENFORCE decides: throttle (the default) stops and continues
+#   the tree in cycles of HEAVY_THROTTLE_PERIOD seconds (default 0.5) so that it runs the share of the
+#   time that fits its width, and lets go when it fits; warn only reports; kill ends the job with exit
+#   76; off does not measure at all. If heavy dies with the tree stopped, a helper continues it.
+#   `heavy --status` shows measured against declared cores per job. A job within its width prints
+#   nothing; sampling costs about 1% of a core while a job runs (one `ps` per sample), and the end
+#   of every job one more scan of about 0.07 s of CPU. Runner settings that mean "all cores" break
+#   -w: `node --test --test-concurrency=0`, `pytest -n auto`, `make -j` without a number, a
+#   Playwright default. Give the runner the same number you give -w.
+#   The estimate misses the CPU of processes that start and end between two samples.
+# - A heavy inside a heavy job is not free. The job holds a lease (HEAVY_LEASE, in HEAVY_DIR/lease) of
+#   its width W; a nested `heavy -w K` takes K of those W (K above W is capped to W), waiting while its
+#   sibling nested jobs hold the rest, and its own children draw on the K it took. Nested jobs take no
+#   machine units, since the outer job already holds them. Without a live lease (an outer heavy of an
+#   older version, an environment copied out of a finished job) the command just runs under its limit.
+# - When the job ends, on its own, by its limit or by a signal, heavy stops what it left behind: TERM,
+#   then KILL after HEAVY_GRACE seconds, and says "N leftover processes stopped". That covers what is
+#   still in the job's process group and what left it (a runner whose workers start their own group).
+#   Those are found by the sampler's memory of the tree, and by the HEAVY_JOB marker every process of
+#   the job inherits in its environment; macOS shows no environment for Apple's own binaries (sleep,
+#   perl, zsh), so a process of theirs that left the group between two samples is missed.
+#   HEAVY_SWEEP=off leaves the leftovers alone (a job that starts a daemon on purpose).
 # - The units and the line are flock(2) locks on files in HEAVY_DIR (default
 #   ~/.cache/heavy-slots): unit i is the file slot<i>; each waiter holds a ticket in line/, named
 #   <rank>-<arrival in microseconds>-<pid> (rank 0 urgent, 1 normal), so the names sort in line
@@ -74,7 +99,7 @@ die "heavy: HEAVY_DEFAULT_WIDTH must be a whole number from 1 to $units\n"
 # often to sample, how far over and for how long counts, the length of one throttle cycle, and whether
 # to stop what the job leaves behind.
 my $enforce   = $ENV{HEAVY_ENFORCE}          // 'throttle';
-my $sample_dt = $ENV{HEAVY_SAMPLE}           // 2;
+my $sample_dt = $ENV{HEAVY_SAMPLE}           // 3;
 my $o_factor  = $ENV{HEAVY_OVERRUN_FACTOR}   // 1.5;
 my $o_window  = $ENV{HEAVY_OVERRUN_WINDOW}   // 10;
 my $slice     = $ENV{HEAVY_THROTTLE_PERIOD}  // 0.5;
@@ -178,7 +203,9 @@ sub proc_table {
     my %t;
     local $ENV{LC_ALL} = 'C';    # lstart follows the locale
     for (`/bin/ps -Ao pid=,ppid=,pgid=,time=,lstart= 2>/dev/null`) {
-        my ($p, $pp, $pg, $tm, $ls) = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$/ or next;
+        my ($p, $pp, $pg, $tm, $ls) = split ' ', $_, 5;    # split is several times cheaper than a regex over 800 rows
+        next unless defined $ls && $p =~ /^\d+\z/;
+        chomp $ls;
         $t{$p} = [$pp, $pg, cpu_secs($tm), $ls];
     }
     return \%t;
@@ -205,10 +232,13 @@ sub tree_pids {
 sub job_scan {
     my ($id, $pgid) = @_;
     my @p;
+    my $mark = " HEAVY_JOB=$id";
     for (`/bin/ps -Aww -E -o pid=,pgid=,stat=,command= 2>/dev/null`) {
-        my ($p, $g, $st, $rest) = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/ or next;
+        my ($p, $g, $st) = split ' ', $_, 4;    # the lines are long (the environment follows the command)
         next if $p == $$ || $st =~ /^Z/;
-        push @p, $p if $g == $pgid || $rest =~ /(?:^|\s)HEAVY_JOB=\Q$id\E(?:\s|$)/;
+        if ($g == $pgid) { push @p, $p; next }
+        my $i = index $_, $mark;                 # the marker is a whole word: followed by a space or the end
+        push @p, $p if $i >= 0 && substr($_, $i + length $mark, 1) =~ /^[\s]?\z/;
     }
     return @p;
 }

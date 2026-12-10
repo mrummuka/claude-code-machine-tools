@@ -498,6 +498,15 @@ to=$(cpu_total "$T/to.cpu")
 if lt "$to" "$(perl -e 'printf "%.1f", $ARGV[0] * 0.7' "$free")"; then ok "throttling reaches workers outside the process group (free $free CPU s, throttled $to CPU s)"
 else bad "workers outside the group were not throttled (free $free CPU s, throttled $to CPU s)"; fi
 
+# Members outside the job's group that HEAVY_KEEP names (a shared daemon) are not the job's: their CPU is not counted
+# against its width, so they are not throttled, and the job is not reported for them.
+fresh throttlekept
+: >"$T/burnkept.cpu"
+BURN_SETSID=1 HEAVY_KEEP='burnkept\.cpu' "$BIN" -w 1 30 sh "$T/burn.sh" 3 6 "$T/burnkept.cpu" 2>"$T/tk.err"; check "a job whose outside workers are kept: exit status" $? 0
+check "its kept outside workers are not counted against its width: no report" "$(cat "$T/tk.err")" ""
+tk=$(cpu_total "$T/burnkept.cpu")
+if lt 10 "$tk"; then ok "its kept outside workers run unthrottled ($tk CPU s in 6 s)"; else bad "kept workers were slowed down or the machine has no room ($tk CPU s in 6 s)"; fi
+
 # heavy killed with -9 while it holds the tree stopped: nothing stays stopped. The workers are outside the job's group,
 # so the kernel's own "orphaned group" continue does not reach them: only the helper can.
 fresh deadman
@@ -614,6 +623,56 @@ if [ -x "$T/msleep" ]; then
   check "nothing is reported for a process that was kept" "$(cat "$T/sw6.err")" ""
 fi
 HEAVY_KEEP='(' "$BIN" 5 true 2>/dev/null; check "an invalid HEAVY_KEEP is refused" $? 255
+# HEAVY_KEEP covers every member outside the job's process group, not only those the marker alone finds: here a process
+# the sampler remembered (an Apple binary shows no environment, so it has no marker to find).
+rm -f "$T/sw7.pid"
+HEAVY_KEEP='^sleep 31' "$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec q(sleep), q(31)" & echo $! >"$1"; sleep 1.2' sh "$T/sw7.pid" 2>"$T/sw7.err"
+sleep 0.3
+if kill -0 "$(cat "$T/sw7.pid")" 2>/dev/null; then ok "a remembered process matching HEAVY_KEEP survives the sweep"; kill -KILL "$(cat "$T/sw7.pid")"; else bad "HEAVY_KEEP did not protect a remembered process"; fi
+check "nothing is reported for it" "$(cat "$T/sw7.err")" ""
+# what runs below a kept process is the daemon's too (a Gradle daemon's workers)
+cat > "$T/parentkid.pl" <<'PARENTKID'
+use POSIX; POSIX::setsid();
+my $k = fork; exec 'sleep', '32' unless $k;
+open my $f, '>', $ARGV[1]; print $f $k; close $f;
+sleep 31;
+PARENTKID
+rm -f "$T/sw8.pid" "$T/sw8.kid"
+HEAVY_KEEP='keptparent' "$BIN" 30 sh -c 'perl "$1" keptparent "$2" & echo $! >"$3"; sleep 1.2' sh "$T/parentkid.pl" "$T/sw8.kid" "$T/sw8.pid" 2>"$T/sw8.err"
+sleep 0.3
+if kill -0 "$(cat "$T/sw8.kid")" 2>/dev/null; then ok "what runs below a kept process survives the sweep too"; else bad "a kept process's child was swept"; fi
+kill -KILL "$(cat "$T/sw8.pid")" "$(cat "$T/sw8.kid")" 2>/dev/null
+# ... also one that starts after the last sample, below a process the sweep does stop
+cat > "$T/latekid.pl" <<'LATEKID'
+use POSIX; POSIX::setsid();
+select undef, undef, undef, 1.2;
+my $k = fork; exec { $^X } 'krunkit', '-e', 'sleep 31' unless $k;
+open my $f, '>', $ARGV[0]; print $f $k; close $f;
+sleep 31;
+LATEKID
+rm -f "$T/sw9.kid"
+HEAVY_SAMPLE=1 "$BIN" 30 sh -c 'perl "$1" "$2" & sleep 1.8' sh "$T/latekid.pl" "$T/sw9.kid" 2>"$T/sw9.err"
+sleep 0.3
+if kill -0 "$(cat "$T/sw9.kid")" 2>/dev/null; then ok "a shared daemon that started after the last sample, below a swept process, survives"; else bad "the sweep stopped a daemon below a process it swept"; fi
+kill -KILL "$(cat "$T/sw9.kid")" 2>/dev/null
+# the defaults: daemons that other jobs share (a Gradle daemon, an ssh multiplexing master, a container VM host)
+cat > "$T/daemonize.pl" <<'DAEMONIZE'
+use POSIX; POSIX::setsid();
+my ($argv0, @extra) = @ARGV;
+exec { $^X } $argv0, '-e', 'sleep 31', @extra;
+DAEMONIZE
+i=0
+for d in "perl|org.gradle.launcher.daemon.bootstrap.GradleDaemon" "ssh: /tmp/cm-x [mux]|" "krunkit|" "vfkit|" "limactl|" "qemu-system-aarch64|"; do
+  i=$((i + 1)); name=${d%%|*}; extra=${d#*|}
+  rm -f "$T/dm$i.pid"
+  "$BIN" 30 sh -c 'perl "$1" "$2" $3 & echo $! >"$4"; sleep 1.2' sh "$T/daemonize.pl" "$name" "$extra" "$T/dm$i.pid" 2>"$T/dm$i.err"
+  sleep 0.3
+  if kill -0 "$(cat "$T/dm$i.pid")" 2>/dev/null; then ok "a shared daemon ($name $extra) survives the sweep by default"; kill -KILL "$(cat "$T/dm$i.pid")"; else bad "the sweep stopped a shared daemon: $name $extra"; fi
+done
+rm -f "$T/dm0.pid"
+"$BIN" 30 sh -c 'perl "$1" "$2" & echo $! >"$3"; sleep 1.2' sh "$T/daemonize.pl" "notakeeper" "$T/dm0.pid" 2>/dev/null
+sleep 0.3
+if kill -0 "$(cat "$T/dm0.pid")" 2>/dev/null; then bad "a detached process that is no daemon outlived its job"; kill -KILL "$(cat "$T/dm0.pid")"; else ok "a detached process that is no known daemon is still swept"; fi
 "$BIN" 30 sh -c 'sleep 30 & echo $! >"$1"; sleep 0.2' sh "$T/sw3.pid" 2>/dev/null
 sleep 0.3
 if kill -0 "$(cat "$T/sw3.pid")" 2>/dev/null; then bad "a background child outlived a normal exit"; kill -KILL "$(cat "$T/sw3.pid")"; else ok "background work of a job that ends on its own is stopped"; fi

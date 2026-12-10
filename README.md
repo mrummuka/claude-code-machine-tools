@@ -106,7 +106,8 @@ stop one another job is using. The default list for every such process: Gradle d
 container VM hosts `krunkit`, `vfkit`, `limactl` and `qemu-system-*`. A process that only the job's `HEAVY_JOB` marker ties
 to it is also kept when it runs from `/Applications`, `/System`, `/Library` or the system `bin` directories (an app a job
 opened with `open` inherits the marker); a worker that left the process group from one of those paths (a system python,
-chrome or chromedriver under a test run) is the job's own, so it is swept and its CPU counted. Setting `HEAVY_KEEP`
+chrome or chromedriver under a test run) is the job's own, so it is swept and its CPU counted, provided its parent was alive at one sample (`HEAVY_SAMPLE`, 3 s); a
+worker that detaches within the first sample is known only by the marker and is kept. Setting `HEAVY_KEEP`
 replaces both lists. A daemon that matches nothing is stopped like any leftover and starts again at the next call. To start
 a VM through `heavy` (`podman machine start`, `colima start`) whose host is none of the above, use `HEAVY_SWEEP=off`.
 

@@ -129,12 +129,18 @@ my $dir      = $ENV{HEAVY_DIR}      // "$ENV{HOME}/.cache/heavy-slots";
 my $poll     = $ENV{HEAVY_POLL}     // 5;     # seconds between tries while waiting
 my $swap_dt  = $ENV{HEAVY_SWAP_SAMPLE} // 2;  # seconds over which swap growth is measured
 die "heavy: HEAVY_UNITS must be a positive whole number\n" unless $units =~ /^[1-9]\d*$/;
-# The subcommands that read rules and classify commands: their code lives in lib/Heavy and is loaded only here, before
-# the queue's state directory is touched.
-if (@ARGV && $ARGV[0] =~ /^(?:classify|check-rules|trust)\z/) {
+# lib/ beside bin/, found from the resolved path of this file (the installed link points into the checkout).
+my $lib_set;
+sub use_lib {
+    return if $lib_set++;
     require Cwd;
     (my $lib = Cwd::abs_path($0)) =~ s{/bin/[^/]*\z}{/lib};
     unshift @INC, $lib;
+}
+# The subcommands that read rules and classify commands: their code lives in lib/Heavy and is loaded only here, before
+# the queue's state directory is touched.
+if (@ARGV && $ARGV[0] =~ /^(?:classify|check-rules|trust)\z/) {
+    use_lib();
     require Heavy::Cli;
     my $cmd = shift @ARGV;
     exit Heavy::Cli::main($cmd, \@ARGV, units => $units, self => Cwd::abs_path($0));
@@ -183,15 +189,12 @@ my $measure_dir = "$dir/measure";    # one file per running job: what the sample
 my $orig_umask = umask 077;
 for my $d ("$ENV{HOME}/.cache", $dir, $line_dir, $urgent_dir, $lease_dir, $measure_dir) { mkdir $d unless -d $d }
 # What an older version created is tightened on first use, what is ours only: a HEAVY_DIR someone else owns stays as it is.
-sub tighten {
-    my ($path, $mode) = @_;
-    my @st = lstat $path or return;
-    chmod $mode, $path if $st[4] == $< && ($st[2] & 07777) != $mode && (-d _ || -f _);
-}
+use_lib();
+require Heavy::Fs;
 for my $d ($dir, $line_dir, $urgent_dir, $lease_dir, $measure_dir) {
-    tighten($d, 0700);
+    Heavy::Fs::tighten($d, 0700);
     next unless opendir(my $dh, $d);
-    tighten("$d/$_", 0600) for grep { !/^\.\.?\z/ && !-d "$d/$_" } readdir $dh;
+    Heavy::Fs::tighten("$d/$_", 0600) for grep { !/^\.\.?\z/ && !-d "$d/$_" } readdir $dh;
     closedir $dh;
 }
 my $session = $ENV{CLAUDE_CODE_SESSION_ID} // '';

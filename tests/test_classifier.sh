@@ -105,7 +105,7 @@ PROBE_OUT="$T/probe.queue" PERL5OPT="-I$T/probe -MProbe" "$BIN" 5 true; check "a
 PROBE_OUT="$T/probe.classify" PERL5OPT="-I$T/probe -MProbe" "$BIN" classify -- 'mvn test' >/dev/null
 [ -f "$T/probe.queue" ]; check "the probe ran on the queue path (its file exists)" $? 0
 [ -f "$T/probe.classify" ]; check "the probe ran on the classify path (its file exists)" $? 0
-check "the queue path loads no Heavy module" "$(cat "$T/probe.queue" 2>/dev/null | tr -d '\n')" ""
+check "the queue path loads no Heavy module but Heavy::Fs (the file modes)" "$(cat "$T/probe.queue" 2>/dev/null | tr -d '\n')" "Heavy/Fs.pm"
 case "$(cat "$T/probe.classify" 2>/dev/null)" in *Heavy/Classify.pm*) ok "classify loads the classifier" ;; *) bad "classify loads the classifier" ;; esac
 
 echo "$pass passed, $fail failed"

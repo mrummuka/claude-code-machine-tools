@@ -118,6 +118,25 @@ unknown_fast('find -exec four thousand times', 'find . ' . ('-exec ls {} \\; ' x
     put("$d/.heavy/rules", join('', map { "heavy *x$_\n" } 1 .. 5000));
     unknown_fast('5000 wildcard untrusted rules over a 2000-command line', join('; ', ('echo a') x 2000), cwd => $d);
 }
+# A path costs a stat per level and each new directory costs its rules layers: both are paid for from the work budget, and a
+# path over 1000 bytes or 100 components ends the call as unknown.
+{
+    my $deep = join('/', ('d') x 30000);
+    unknown_fast('cd to a 30000-component path, then npm test', "cd $deep; npm test");
+    unknown_fast('npm --prefix a 5000-component path', 'npm --prefix ' . join('/', ('d') x 5000) . ' test');
+    unknown_fast('cd to a 5000-component path, then a script', 'cd ' . join('/', ('d') x 5000) . ' && ./x.sh');
+    unknown_fast('a chain of 1600 cd d', ('cd d; ' x 1600) . 'npm test');
+    unknown_fast('600 cds into different directories, each followed by npm test', join('; ', map { "cd $T/d$_; npm test" } 1 .. 600));
+    unknown_fast('600 relative cds, each followed by npm test', join('; ', map { "cd d$_; npm test" } 1 .. 600));
+    unknown_fast('a function that does cd d; npm test, called 1500 times', 'f() { cd d; npm test; }; ' . join('; ', ('f') x 1500));
+    unknown_fast('git -C a 5000-component path push', 'git -C ' . join('/', ('d') x 5000) . ' push');
+    unknown_fast('41 chained env words', ('env ' x 41) . 'mvn test');
+    my @d = map { my $d = repo("many$_"); put("$d/package.json", '{"scripts": {"test": "true"}}'); $d } 1 .. 20;
+    @warn = ();
+    my ($ms, $r) = ms(join('; ', map { "cd $_ && npm test" } @d));
+    ok($ms < 150, "20 directories, each with its own npm test, are followed ($ms ms)");
+    is($r->{verdict}, 'light', '... and the answer is right');
+}
 {
     my ($ms, $r) = ms('sh -c ' . ("'" x 1) . join('; ', ('ls') x 100) . "'");
     ok($ms < 150, "an ordinary 100-command script is not cut short ($ms ms)");

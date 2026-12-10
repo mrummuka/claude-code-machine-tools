@@ -192,14 +192,20 @@ sub builtin {
     return $builtin = { %{index_rules($p->{rules})}, file => $path, errors => [ map { "$path: $_" } @{$p->{errors}}, defined $text ? () : ('cannot read the file') ] };
 }
 
-# The nearest ancestor of $dir (itself included) that has a .git, a directory or a file (a worktree).
+# The nearest ancestor of $dir (itself included) that has a .git, a directory or a file (a worktree). While $ROOTS is a hash
+# (the classifier sets one per call) each directory is looked at once, so a chain of directories is one stat per step.
+our $ROOTS;
 sub repo_root {
     my ($dir) = @_;
-    while (length $dir) {
-        return $dir if -e "$dir/.git";
-        last unless $dir =~ s{/[^/]*\z}{};
+    my ($d, @seen, $r) = ($dir);
+    while (length $d) {
+        if ($ROOTS && exists $ROOTS->{$d}) { $r = $ROOTS->{$d}; last }
+        push @seen, $d;
+        if (-e "$d/.git") { $r = $d; last }
+        last unless $d =~ s{/[^/]*\z}{};
     }
-    return undef;
+    if ($ROOTS) { $ROOTS->{$_} = $r for @seen }    # every directory passed has the same root
+    return $r;
 }
 
 sub sha256 { require Digest::SHA; return Digest::SHA::sha256_hex($_[0]) }

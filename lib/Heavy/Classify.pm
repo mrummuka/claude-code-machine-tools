@@ -28,6 +28,7 @@ my %SEV = (light => 0, unknown => 1, quick => 2, install => 3, heavy => 4, servi
 my %DEF = (heavy => [2, undef, 900], install => [1, undef, 600], quick => [1, undef, 120], service => [1, undef, 3600]);
 my $MAX_DEPTH = 6;
 my $MAX_NEST = 30;      # simple commands inside simple commands (xargs xargs ..., find -exec ...)
+my ($MAX_PATH, $MAX_COMP) = (1000, 100);    # a path of the call: bytes and components
 my $MAX_WORK = 30000;   # the work one classify() call may do: about 100 ms. Spent by parsing, expanding and rule matching.
 
 # Wrappers: they run what follows. arg = options that take a value, pos = positional words to skip, limit = sets a time limit.
@@ -63,6 +64,8 @@ sub classify {
     my ($text, %o) = @_;
     require POSIX;
     my $here = POSIX::getcwd() // '/';
+    local $Heavy::Rules::ROOTS = {};      # what one call looks up in the file system is looked up once
+    local $Heavy::Resolve::PKGDIRS = {};
     local $C = { units => $o{units} || $ENV{HEAVY_UNITS} || 4, cfg => $o{config_dir} // Heavy::Rules::config_dir(),
                  cwd => Heavy::Resolve::abspath($here, $o{cwd} // $here), depth => 0, vars => {},
                  heavy_paths => [ grep { defined } ref $o{heavy_path} ? @{$o{heavy_path}} : $o{heavy_path} ], funcs => {}, exported => {}, seen => {}, calling => {}, lay => {}, work => 0, pkgres => {} };
@@ -70,7 +73,7 @@ sub classify {
     my $r = eval { string($text) };
     if (my $e = $@) {
         die $e unless ref $e && ref $e eq 'Heavy::Classify::Over';
-        $r = res(unk('x:budget', length $text > 80 ? substr($text, 0, 80) . '...' : $text, undef, 'too long: the line expands into more steps than are followed'));
+        $r = res(unk('x:budget', length $text > 80 ? substr($text, 0, 80) . '...' : $text, undef, 'too long: the line, or a path in it, is longer than is followed'));
     }
     return summary($r);
 }
@@ -80,7 +83,23 @@ sub classify {
 sub charge {
     my ($n) = @_;
     $C->{work} += $n;
-    die bless({}, 'Heavy::Classify::Over') if $C->{work} > $MAX_WORK;
+    over() if $C->{work} > $MAX_WORK;
+}
+sub over { die bless({}, 'Heavy::Classify::Over') }
+
+# A path written in the line, joined to $dir. What is read from a path costs a stat a level, so a path over 1000 bytes or 100
+# components (before or after the joining) ends the call as unknown, and the rest is paid for from the work budget.
+sub apath {
+    my ($dir, $p) = @_;
+    path_check($p);
+    my $a = Heavy::Resolve::abspath($dir, $p);
+    path_check($a);
+    return $a;
+}
+sub path_check {
+    my ($p) = @_;
+    charge(1 + length($p) / 64);
+    over() if length $p > $MAX_PATH || ($p =~ tr{/}{}) > $MAX_COMP;
 }
 sub charge_rules { my $n = $Heavy::Rules::WORK; $Heavy::Rules::WORK = 0; charge($n / 3) if $n }
 
@@ -150,7 +169,10 @@ sub collapse {
 # holds real paths, so the directory is resolved through symlinks first.
 sub layers {
     my $dir = $C->{cwd} // $C->{start};
-    return $C->{lay}{$dir} //= Heavy::Rules::layers(Cwd::abs_path($dir) // $dir, $C->{cfg});
+    return $C->{lay}{$dir} ||= do {
+        charge(20 + 5 * ($dir =~ tr{/}{}));    # the stats up the tree and the files read
+        Heavy::Rules::layers(Cwd::abs_path($dir) // $dir, $C->{cfg});
+    };
 }
 
 # The untrusted repository layer may only tighten: a loosening line is listed on the finding as ignored; a heavy, install
@@ -330,7 +352,7 @@ sub simple {
         }
         last;
     }
-    return res(unk('x:wrappers', join(' ', map { $_->{s} } @$w[0 .. 3]) . ' ...', $st, 'too many wrappers in a row')) if $guard >= 40;
+    return res(unk('x:wrappers', join(' ', map { $_->{s} } @$w[0 .. ($#$w < 3 ? $#$w : 3)]) . ' ...', $st, 'too many wrappers in a row')) if $guard >= 40;
     return leaf($w, $st);
 }
 

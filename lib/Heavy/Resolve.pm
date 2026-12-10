@@ -93,7 +93,13 @@ sub pm_split {
 
 # The directory whose package.json a package manager run in $dir uses: the nearest one going up, as far as the repository's
 # top (and no further than the home directory); outside a repository, only $dir itself.
+our $PKGDIRS;    # a hash while the classifier runs: the answers of one call
 sub pkg_dir {
+    my ($dir) = @_;
+    return $PKGDIRS->{$dir} //= pkg_dir_($dir) if $PKGDIRS;
+    return pkg_dir_($dir);
+}
+sub pkg_dir_ {
     my ($dir) = @_;
     my $top = Heavy::Rules::repo_root($dir);
     my $d = $dir;

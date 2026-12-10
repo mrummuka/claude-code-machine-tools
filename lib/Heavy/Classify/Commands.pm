@@ -20,8 +20,8 @@ $STRUCT{cd} = $STRUCT{pushd} = sub {
     else {
         $d = expand_home($d) // $d;
         if ($d->{dyn} || $d->{s} eq '-') { $C->{cwd} = undef }
-        elsif (defined $C->{cwd}) { $C->{cwd} = Heavy::Resolve::abspath($C->{cwd}, $d->{s}) }
-        elsif ($d->{s} =~ m{^/}) { $C->{cwd} = Heavy::Resolve::abspath('/', $d->{s}) }
+        elsif (defined $C->{cwd}) { $C->{cwd} = apath($C->{cwd}, $d->{s}) }
+        elsif ($d->{s} =~ m{^/}) { $C->{cwd} = apath('/', $d->{s}) }
     }
     return res(mk('light', {}, "x:$nh", $norm, $st));
 };
@@ -107,7 +107,7 @@ sub local_script {
     my ($path, $st, $norm, $hook) = @_;
     return res(unk('x:local-script', $norm, $st, 'a script that starts a script')) if $C->{script};
     return res(unk('x:local-script', $norm, $st, 'the directory is not known')) unless defined $C->{cwd} || $path =~ m{^/};
-    my $abs = Heavy::Resolve::abspath($C->{cwd} // '/', $path);
+    my $abs = apath($C->{cwd} // '/', $path);
     my $text = Heavy::Resolve::script_text($abs, $hook);
     return res(final(unk('x:local-script', $norm, $st, 'not a shell script, or not readable'), $norm)) unless defined $text;
     local $C->{script} = 1;
@@ -206,7 +206,7 @@ $STRUCT{git} = sub {
     my $dir = $C->{cwd};
     my $i = 0;
     while ($i <= $#a && $a[$i] =~ /^-/) {
-        if ($a[$i] eq '-C' && $i < $#a) { $dir = defined $dir || $a[$i + 1] =~ m{^/} ? Heavy::Resolve::abspath($dir // '/', $a[$i + 1]) : undef; $i += 2 }
+        if ($a[$i] eq '-C' && $i < $#a) { $dir = defined $dir || $a[$i + 1] =~ m{^/} ? apath($dir // '/', $a[$i + 1]) : undef; $i += 2 }
         elsif ($a[$i] =~ /^(?:-c|--git-dir|--work-tree|--namespace|--exec-path)$/) { $i += 2 }
         else { $i++ }
     }
@@ -264,7 +264,7 @@ $STRUCT{npm} = sub {
     return undef unless @$args >= 2 && $args->[0] eq 'run';
     my ($name, @rest) = @$args[1 .. $#$args];
     if ($st->{ws}) { return res(final(mk('heavy', { w => 3, t => 900, note => 'workspaces are not enumerated' }, 'x:npm-workspaces', $norm, $st), $norm)) }
-    my $start = defined $st->{pm_cwd} ? Heavy::Resolve::abspath($C->{cwd} // '/', $st->{pm_cwd}) : $C->{cwd};
+    my $start = defined $st->{pm_cwd} ? apath($C->{cwd} // '/', $st->{pm_cwd}) : $C->{cwd};
     return res(final(unk('x:npm-script', $norm, $st, 'the directory is not known'), $norm)) unless defined $start && (defined $C->{cwd} || $st->{pm_cwd} =~ m{^/});
     my $cwd = Heavy::Resolve::pkg_dir($start);
     if (Heavy::Resolve::pkg_too_big($cwd)) { return res(final(mk('heavy', { w => 3, t => 900, note => 'package.json is too large (over 64 KiB) to read' }, 'x:npm-script', $norm, $st), $norm)) }

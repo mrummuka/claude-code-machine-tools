@@ -11,6 +11,18 @@
 #                           service, unknown or wrapped, with the width, memory and limit it asks for and why (lib/Heavy)
 #   heavy check-rules [FILE...]   syntax-check the rules files (built-in, user, this repository's)
 #   heavy trust [FILE|DIR]  trust this repository's .heavy/rules as it is now (a content hash; an edit un-trusts it)
+#   heavy --quick <seconds> <command> [args...]   a short single check without a place in the line: no units, no waiting, nice 10,
+#                           the limit capped at HEAVY_QUICK_MAX (default 120 s). It is held to one core like any job, the end
+#                           sweep runs, and it is logged (job.quick). A run that took over 30 s or averaged over 1.5 cores is
+#                           logged as quick.misuse and says "next time use heavy -w N". HEAVY_QUICK_PER_HOUR (default 20) is the
+#                           rate the guard will allow (Heavy::Log::quick_allowed); nothing enforces it in this version.
+#   heavy log [-n N|all] [--since TIME] [--ev EVENTS] [--class C] [--mine | --session KEY] [--cmd COMMAND] [--calls]
+#             [--json | --summary]   the decisions log (lib/Heavy/LogRead.pm); --cmd finds a command by its keyed hash
+#   The decisions log (lib/Heavy/Log.pm): HEAVY_STATE_DIR (default ${XDG_STATE_HOME:-~/.local/state}/heavy), decisions.jsonl and
+#   calls.jsonl, one JSON record a line, one O_APPEND write of under 4 KiB, directory 0700, files 0600, rotated at HEAVY_LOG_MAX
+#   (default 8M and 16M, N, NK or NM; four generations). A record holds the shape of a command (program, verb, flag names, argument
+#   count), never a value, path or free text; HEAVY_LOG=redacted (or log_commands = redacted in guard.conf) adds the command with
+#   its secrets cut out. A log that cannot be written never changes a job: the records are dropped and one line says so.
 #   A heavy called from inside a heavy job takes no machine units but is charged against that job's width (see below).
 #
 # Why: several sessions (or terminals) on one laptop each run "one heavy job at a time", but nothing

@@ -14,7 +14,7 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/heavy-classifier.XXXXXX" | sed "s#//*#/#g")
 T=$(cd "$T" && pwd -P)    # the trust list holds real paths
 trap 'rm -rf "$T"' EXIT
 unset HEAVY_HELD HEAVY_UNITS HEAVY_DEFAULT_WIDTH
-export HEAVY_DIR="$T/queue" HEAVY_CONFIG_DIR="$T/cfg"
+export HEAVY_DIR="$T/queue" HEAVY_CONFIG_DIR="$T/cfg" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 pass=0 fail=0
 ok() { pass=$((pass + 1)); echo "ok   $1"; }
 bad() { fail=$((fail + 1)); echo "FAIL $1"; }

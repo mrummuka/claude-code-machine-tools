@@ -155,10 +155,40 @@ sub script_text {
     return undef;
 }
 
-# The pre-push or pre-commit hook for the repository around $dir: { path, exec } or undef. The hooks directory is
-# core.hooksPath from the repository's config when it has one, else <git dir>/hooks; a path ending in /_ (husky 9) holds
-# stubs that run the files one directory up. `exec` says whether git would run it (the file, or the stub, is executable). A worktree's .git is a file naming its own directory, which names
-# the common one.
+# core.hooksPath in the text of a git config file: the last value there, or $hp when the file does not set it. A plain
+# [include] path is read too (relative to the including file, at most three levels deep); [includeIf] is not evaluated.
+sub hooks_path_in {
+    my ($text, $hp, $file, $level) = @_;
+    my $sect = '';
+    for (split /\n/, $text) {
+        if (/^\s*\[\s*([\w.-]+)/) { $sect = lc $1; next }
+        if ($sect eq 'core' && /^\s*hooksPath\s*=\s*(.*?)\s*$/i) { ($hp = $1) =~ s/^"(.*)"$/$1/ }
+        elsif ($sect eq 'include' && ($level // 0) < 3 && /^\s*path\s*=\s*(.*?)\s*$/i) {
+            (my $inc = $1) =~ s/^"(.*)"$/$1/;
+            $inc =~ s{^~(?=/)}{$ENV{HOME} // ''};
+            $inc = abspath(defined $file ? $file =~ s{/[^/]*\z}{}r : '/', $inc);
+            my ($t, $why) = Heavy::Rules::slurp($inc);
+            $hp = hooks_path_in($t, $hp, $inc, ($level // 0) + 1) if defined $t;
+        }
+    }
+    return $hp;
+}
+
+# The git config files outside the repository, in the order git reads them (the repository's own comes after them).
+sub global_configs {
+    my @f;
+    push @f, defined $ENV{GIT_CONFIG_SYSTEM} ? $ENV{GIT_CONFIG_SYSTEM} : ('/etc/gitconfig', '/opt/homebrew/etc/gitconfig', '/usr/local/etc/gitconfig') unless $ENV{GIT_CONFIG_NOSYSTEM};
+    if (defined $ENV{GIT_CONFIG_GLOBAL}) { push @f, $ENV{GIT_CONFIG_GLOBAL} }
+    elsif (defined $ENV{HOME}) { push @f, (defined $ENV{XDG_CONFIG_HOME} && length $ENV{XDG_CONFIG_HOME} ? $ENV{XDG_CONFIG_HOME} : "$ENV{HOME}/.config") . '/git/config', "$ENV{HOME}/.gitconfig" }
+    return grep { $_ ne '/dev/null' && -e $_ } @f;
+}
+
+# The pre-push or pre-commit hook for the repository around $dir: { path, exec, root } or undef when there is none; or
+# { unknown => REASON } when git's configuration cannot be read, or sets core.hooksPath outside the repository (then the
+# hooks run from a place that is not looked at here). The hooks directory is core.hooksPath from the repository's config
+# when it has one, else <git dir>/hooks; a path ending in /_ (husky 9) holds stubs that run the files one directory up.
+# `exec` says whether git would run it (the file, or the stub, is executable). A worktree's .git is a file naming its own
+# directory, which names the common one.
 sub git_hook {
     my ($dir, $hook) = @_;
     my $root = Heavy::Rules::repo_root($dir) // return undef;
@@ -169,12 +199,22 @@ sub git_hook {
         my ($c) = (Heavy::Rules::slurp("$gd/commondir", 4096) // '') =~ /^(\S.*?)\s*$/m;
         $common = defined $c ? abspath($gd, $c) : $gd;
     }
-    my ($hp, $sect) = (undef, '');
-    for (split /\n/, Heavy::Rules::slurp("$common/config") // '') {
-        if (/^\s*\[\s*([\w.-]+)/) { $sect = lc $1; next }
-        if ($sect eq 'core' && /^\s*hooksPath\s*=\s*(.*?)\s*$/i) { ($hp = $1) =~ s/^"(.*)"$/$1/ }
+    my ($hp, $outside);
+    for my $f (global_configs()) {
+        my ($t, $why) = Heavy::Rules::slurp($f);
+        return { unknown => "the git configuration $f cannot be read: " . ($why // 'unreadable') } unless defined $t;
+        my $v = hooks_path_in($t, undef, $f);
+        ($hp, $outside) = ($v, 1) if defined $v;
     }
-    my $hdir = defined $hp && length $hp ? abspath($root, $hp) : "$common/hooks";
+    for (grep { /^GIT_CONFIG_KEY_\d+\z/ && lc $ENV{$_} eq 'core.hookspath' } keys %ENV) { $outside = 1 }
+    if (-e "$common/config") {
+        my ($t, $why) = Heavy::Rules::slurp("$common/config");
+        return { unknown => 'the repository configuration cannot be read: ' . ($why // 'unreadable') } unless defined $t;
+        my $v = hooks_path_in($t, undef, "$common/config");
+        ($hp, $outside) = ($v, 0) if defined $v;
+    }
+    return { unknown => "core.hooksPath is set outside the repository (" . ($hp // 'in the environment') . ")" } if $outside;
+    my $hdir = defined $hp && length $hp ? abspath($root, $hp =~ s{^~(?=/)}{$ENV{HOME} // ''}er) : "$common/hooks";
     if ($hdir =~ m{/_$}) {    # husky 9: git runs the stub in _/, which runs the person's file one directory up (no exec bit needed)
         my $user = abspath($hdir, '..') . "/$hook";
         return undef unless -f $user;

@@ -116,4 +116,69 @@ is(c('perl -e \'alarm 600; exec @ARGV\' mvn test')->{findings}[0]{cmd}, 'mvn tes
     is($r->{limit}, 1800, '... or the limit');
 }
 
+# --- git hooks and git's own configuration -------------------------------------------------------------------------------
+{
+    require POSIX;
+    my $n = 0;
+    my $put = sub { my ($path, $text, $mode) = @_; (my $dir = $path) =~ s{/[^/]*\z}{}; system('mkdir', '-p', $dir); open my $f, '>', $path or die "$path: $!"; print $f $text; close $f; chmod $mode // 0644, $path };
+    my $repo = sub { my $d = "$T/gh" . $n++; $put->("$d/.git/hooks/pre-push", "#!/bin/sh\nmvn test\n", 0755); $put->("$d/.git/config", "[core]\n\tbare = false\n"); return $d };
+    my $push = sub { my ($d) = @_; return c('git push', cwd => $d) };
+    my $why = sub { join ' ', map { ($_->{note} // '') . ' ' . ($_->{reason} // '') } @{$_[0]{findings}} };
+
+    is($push->($repo->())->{verdict}, 'heavy', 'git push in a repository with a heavy pre-push hook is heavy');
+
+    my $d = $repo->();
+    $put->("$T/gcfg$n", "[core]\n\thooksPath = /somewhere/hooks\n");
+    { local $ENV{GIT_CONFIG_GLOBAL} = "$T/gcfg$n"; my $r = $push->($d);
+      is($r->{verdict}, 'unknown', 'a global core.hooksPath: the push is unknown (the hooks are somewhere else)');
+      like($why->($r), qr/core\.hooksPath is set outside the repository/, '... and says why');
+      $put->("$d/.git/config", "[core]\n\thooksPath = .git/hooks\n");
+      is($push->($d)->{verdict}, 'heavy', '... unless the repository sets it itself'); }
+
+    $d = $repo->();
+    $put->("$T/home$n/.gitconfig", "[user]\n\tname = x\n[core]\n\thooksPath = ~/hooks\n");
+    { local $ENV{GIT_CONFIG_GLOBAL}; delete $ENV{GIT_CONFIG_GLOBAL}; local $ENV{HOME} = "$T/home$n"; local $ENV{XDG_CONFIG_HOME};
+      is($push->($d)->{verdict}, 'unknown', 'core.hooksPath in ~/.gitconfig'); }
+    $d = $repo->(); $n++;
+    $put->("$T/home$n/.config/git/config", "[core]\n\thooksPath = /h\n");
+    { local $ENV{GIT_CONFIG_GLOBAL}; delete $ENV{GIT_CONFIG_GLOBAL}; local $ENV{HOME} = "$T/home$n"; local $ENV{XDG_CONFIG_HOME}; delete $ENV{XDG_CONFIG_HOME};
+      is($push->($d)->{verdict}, 'unknown', 'core.hooksPath in ~/.config/git/config'); }
+    $d = $repo->(); $n++;
+    $put->("$T/xdg$n/git/config", "[core]\n\thooksPath = /h\n");
+    { local $ENV{GIT_CONFIG_GLOBAL}; delete $ENV{GIT_CONFIG_GLOBAL}; local $ENV{HOME} = "$T/nohome"; local $ENV{XDG_CONFIG_HOME} = "$T/xdg$n";
+      is($push->($d)->{verdict}, 'unknown', 'core.hooksPath in $XDG_CONFIG_HOME/git/config'); }
+    $d = $repo->(); $n++;
+    $put->("$T/inc$n/more", "[core]\n\thooksPath = /h\n");
+    $put->("$T/inc$n/gitconfig", "[include]\n\tpath = more\n");
+    { local $ENV{GIT_CONFIG_GLOBAL} = "$T/inc$n/gitconfig";
+      is($push->($d)->{verdict}, 'unknown', 'core.hooksPath in a file that the global config includes'); }
+    $d = $repo->(); $n++;
+    $put->("$T/sys$n", "[core]\n\thooksPath = /h\n");
+    { local $ENV{GIT_CONFIG_SYSTEM} = "$T/sys$n"; local $ENV{GIT_CONFIG_NOSYSTEM}; delete $ENV{GIT_CONFIG_NOSYSTEM};
+      is($push->($d)->{verdict}, 'unknown', 'core.hooksPath in the system config'); }
+    $d = $repo->();
+    { local $ENV{GIT_CONFIG_COUNT} = 1; local $ENV{GIT_CONFIG_KEY_0} = 'core.hooksPath'; local $ENV{GIT_CONFIG_VALUE_0} = '/h';
+      my @w; local $SIG{__WARN__} = sub { push @w, @_ };
+      is($push->($d)->{verdict}, 'unknown', 'core.hooksPath given in the environment');
+      is(scalar @w, 0, '... without warnings'); }
+    $d = $repo->(); $n++;
+    POSIX::mkfifo("$T/gfifo$n", 0600) or die;
+    { local $ENV{GIT_CONFIG_GLOBAL} = "$T/gfifo$n"; my $r = $push->($d);
+      is($r->{verdict}, 'unknown', 'a global git config that is not a regular file: unknown');
+      like($why->($r), qr/cannot be read: not a regular file/, '... and says why'); }
+
+    for my $bad (['a FIFO', sub { POSIX::mkfifo($_[0], 0600) or die }], ['a symlink to /dev/zero', sub { symlink '/dev/zero', $_[0] or die }],
+                 ['a file over 64 KiB', sub { $put->($_[0], "[core]\n" . ("# x\n" x 30000)) }]) {
+        $d = $repo->();
+        unlink "$d/.git/config";
+        $bad->[1]->("$d/.git/config");
+        my $r = $push->($d);
+        is($r->{verdict}, 'unknown', "the repository's .git/config is $bad->[0]: the push is unknown, not light");
+        like($why->($r), qr/repository configuration cannot be read/, '... and says why');
+    }
+    $d = $repo->(); unlink "$d/.git/config";
+    is($push->($d)->{verdict}, 'heavy', 'a repository with no .git/config at all is read as one without settings');
+}
+
+
 done();

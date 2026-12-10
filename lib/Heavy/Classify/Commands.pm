@@ -200,22 +200,47 @@ $STRUCT{ssh} = sub {
     return undef;
 };
 
+# git: the commands that run other commands (rebase --exec, bisect run, submodule foreach), and push and commit, which run
+# the repository's hook.
 $STRUCT{git} = sub {
     my ($w, $st, $nh, $norm, $args) = @_;
     my @a = @$args;
     my $dir = $C->{cwd};
-    my $i = 0;
+    my ($i, $hooks_cfg) = (0);
     while ($i <= $#a && $a[$i] =~ /^-/) {
         if ($a[$i] eq '-C' && $i < $#a) { $dir = defined $dir || $a[$i + 1] =~ m{^/} ? apath($dir // '/', $a[$i + 1]) : undef; $i += 2 }
-        elsif ($a[$i] =~ /^(?:-c|--git-dir|--work-tree|--namespace|--exec-path)$/) { $i += 2 }
+        elsif ($a[$i] eq '-c' && $i < $#a) { $hooks_cfg = 1 if $a[$i + 1] =~ /^core\.hookspath=/i; $i += 2 }
+        elsif ($a[$i] =~ /^(?:--git-dir|--work-tree|--namespace|--exec-path)$/) { $i += 2 }
         else { $i++ }
     }
     my $sub = $a[$i] // '';
-    return undef unless $sub eq 'push' || $sub eq 'commit';
     my @rest = @a[$i + 1 .. $#a];
-    return undef if grep { /^(?:--no-verify|--dry-run|-n)\z/ } @rest;    # -n is --dry-run for push, --no-verify for commit
+    my @wr = @$w[$i + 2 .. $#$w];    # the words of @rest
+    if ($i > 0 && $sub =~ /^(?:gc|repack)\z/) { return simple([ dummy('git'), @$w[$i + 1 .. $#$w] ], { %$st, over => [ @{$st->{over}} ] }) }    # git -C DIR gc: the rule of `git gc`
+    if ($sub eq 'rebase') {    # --exec CMD, -x CMD: a command run after each commit
+        my @r = res(mk('light', {}, 'x:git-rebase', $norm, $st));
+        for my $k (0 .. $#rest) {
+            my $cmd = $rest[$k] =~ /^(?:-x|--exec)\z/ ? $rest[$k + 1] : $rest[$k] =~ /^--exec=(.*)\z/s ? $1 : $rest[$k] =~ /^-x(.+)\z/s ? $1 : next;
+            push @r, defined $cmd ? string($cmd) : res(unk('x:git-rebase', $norm, $st, 'no command after --exec'));
+        }
+        return @r > 1 ? seq(@r) : undef;
+    }
+    if ($sub eq 'bisect' && @rest && $rest[0] eq 'run') {    # git bisect run CMD ARGS
+        return res(unk('x:git-bisect', $norm, $st, 'no command after run')) unless @rest > 1;
+        return seq(res(mk('light', {}, 'x:git-bisect', $norm, $st)), simple([ @wr[1 .. $#wr] ], { %$st, over => [ @{$st->{over}} ] }));
+    }
+    if ($sub eq 'submodule' && grep { $_ eq 'foreach' } @rest) {    # git submodule foreach [--recursive] 'CMD'
+        my ($k) = grep { $rest[$_] eq 'foreach' } 0 .. $#rest;
+        my @c = grep { $_ ne '--recursive' } @rest[$k + 1 .. $#rest];
+        return res(unk('x:git-submodule', $norm, $st, 'no command after foreach')) unless @c;
+        return seq(res(mk('light', {}, 'x:git-submodule', $norm, $st)), string(join ' ', @c));
+    }
+    return undef unless $sub eq 'push' || $sub eq 'commit';
+    return undef if grep { $_ eq '--no-verify' || ($sub eq 'commit' && $_ eq '-n') } @rest;    # push -n is --dry-run, which runs the hook
     return res(final(unk('x:git-hook', $norm, $st, 'the directory is not known, so its hook cannot be read'), $norm)) unless defined $dir;
+    return res(final(unk('x:git-hook', $norm, $st, 'core.hooksPath is set on the command line'), $norm)) if $hooks_cfg;
     my $h = Heavy::Resolve::git_hook($dir, $sub eq 'push' ? 'pre-push' : 'pre-commit') or return undef;
+    return res(final(unk('x:git-hook', $norm, $st, $h->{unknown}), $norm)) if $h->{unknown};
     return undef unless $h->{exec};
     my $text = Heavy::Resolve::script_text($h->{path}, 1);
     return res(final(unk('x:git-hook', $norm, $st, 'the hook is not a shell script'), $norm)) unless defined $text;
@@ -227,6 +252,14 @@ $STRUCT{git} = sub {
     my $f = collapse($r, 'x:git-hook', $norm, $st);
     $f->{note} = 'the hook could not be resolved: ' . ($f->{via} // 'unknown') if $f->{verdict} eq 'unknown';
     return res(final($f, $norm));
+};
+
+# trap 'COMMANDS' SIGNALS: the commands run when the signal comes.
+$STRUCT{trap} = sub {
+    my ($w, $st, $nh, $norm, $args) = @_;
+    my @a = grep { $_ !~ /^(?:-p|-l|--)\z/ } @$args;
+    return undef unless @a >= 2 && length $a[0] && $a[0] ne '-';
+    return seq(res(mk('light', {}, 'x:trap', $norm, $st)), string($a[0]));
 };
 
 # docker exec [options] CONTAINER COMMAND... (also podman, and `compose exec [options] SERVICE COMMAND...`): what it costs is

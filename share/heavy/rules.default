@@ -255,6 +255,7 @@ heavy  -n go-test        -w 3 -m 2G -t 900   go test *
 heavy  -n go-build       -w 2 -m 2G -t 900   go build
 heavy  -n go-build       -w 2 -m 2G -t 900   go build *
 heavy  -n go-build       -w 2 -m 2G -t 900   go run *
+heavy  -n go-build       -w 2 -m 2G -t 900   go install
 heavy  -n go-build       -w 2 -m 2G -t 900   go install *
 heavy  -n go-build       -w 2 -m 2G -t 900   go vet
 heavy  -n go-build       -w 2 -m 2G -t 900   go vet *
@@ -278,6 +279,7 @@ heavy  -n bazel          -w 4 -m 4G -t 1800  bazel build *
 heavy  -n bazel          -w 4 -m 4G -t 1800  bazel test *
 light  -n bazel-info     bazel
 light  -n bazel-info     bazel *
+heavy  -n meson          -w 2 -m 2G -t 1800  meson compile
 heavy  -n meson          -w 2 -m 2G -t 1800  meson compile *
 heavy  -n meson          -w 3 -m 2G -t 1800  meson test
 heavy  -n meson          -w 3 -m 2G -t 1800  meson test *
@@ -291,6 +293,35 @@ heavy  -n swift          -w 3 -m 3G -t 1800  swift build
 heavy  -n swift          -w 3 -m 3G -t 1800  swift build *
 heavy  -n swift          -w 3 -m 3G -t 1800  swift test
 heavy  -n swift          -w 3 -m 3G -t 1800  swift test *
+heavy  -n sbt            -w 2 -m 3G -t 1800  sbt test
+heavy  -n sbt            -w 2 -m 3G -t 1800  sbt test *
+heavy  -n sbt            -w 2 -m 3G -t 1800  sbt testOnly *
+heavy  -n sbt            -w 2 -m 3G -t 1800  sbt compile
+heavy  -n sbt            -w 2 -m 3G -t 1800  sbt compile *
+heavy  -n dotnet         -w 2 -m 2G -t 1800  dotnet test
+heavy  -n dotnet         -w 2 -m 2G -t 1800  dotnet test *
+heavy  -n dotnet         -w 2 -m 2G -t 1800  dotnet build
+heavy  -n dotnet         -w 2 -m 2G -t 1800  dotnet build *
+heavy  -n dotnet         -w 2 -m 2G -t 1800  dotnet publish
+heavy  -n dotnet         -w 2 -m 2G -t 1800  dotnet publish *
+heavy  -n rake           -w 1 -m 1G -t 900   rake test
+heavy  -n rake           -w 1 -m 1G -t 900   rake test *
+heavy  -n rake           -w 1 -m 1G -t 900   rake spec
+heavy  -n rake           -w 1 -m 1G -t 900   rake spec *
+heavy  -n rspec          -w 1 -m 1G -t 900   rspec
+heavy  -n rspec          -w 1 -m 1G -t 900   rspec *
+heavy  -n mix            -w 2 -m 2G -t 900   mix test
+heavy  -n mix            -w 2 -m 2G -t 900   mix test *
+heavy  -n mix            -w 2 -m 2G -t 900   mix compile
+heavy  -n mix            -w 2 -m 2G -t 900   mix compile *
+heavy  -n flutter        -w 3 -m 3G -t 1800  flutter test
+heavy  -n flutter        -w 3 -m 3G -t 1800  flutter test *
+heavy  -n flutter        -w 3 -m 3G -t 1800  flutter build *
+heavy  -n phpunit        -w 1 -m 1G -t 900   phpunit
+heavy  -n phpunit        -w 1 -m 1G -t 900   phpunit *
+heavy  -n deno           -w 2 -m 2G -t 900   deno test
+heavy  -n deno           -w 2 -m 2G -t 900   deno test *
+heavy  -n deno           -w 2 -m 2G -t 900   deno compile *
 light  -n java-info      java -version
 light  -n java-info      java --version
 heavy  -n java-jar       -w 1 -m 1G -t 900   java -jar *
@@ -393,6 +424,12 @@ heavy  -n container-run  -w 2 -t 1800 podman compose run
 heavy  -n container-run  -w 2 -t 1800 podman compose run *
 
 # --- everyday commands that are never heavy. Listed so that `heavy classify` can say `light` and not `unknown`.
+heavy  -n git-gc         -w 1 -m 1G -t 900   git gc
+heavy  -n git-gc         -w 1 -m 1G -t 900   git gc *
+heavy  -n git-gc         -w 1 -m 1G -t 900   git repack
+heavy  -n git-gc         -w 1 -m 1G -t 900   git repack *
+light  -n basics  trap
+light  -n basics  trap *
 light  -n basics  git
 light  -n basics  git *
 light  -n basics  ssh *

@@ -2,6 +2,12 @@
 
 Status: proposal, not implemented. Date: 2026-12-07.
 
+> **Baseline note (2026-12-10).** Sections 2 to 5 describe `bin/heavy` as it was on 2026-12-07. Since then
+> `heavy` gained a measured width (a process-tree CPU sampler with `HEAVY_ENFORCE=throttle|warn|kill|off`,
+> exit 76), nested jobs charged against their parent's width, and a sweep of leftover descendants. The
+> sampler overlaps the design's memory sampler and the nested-call rules in 5.3. Reconcile this document
+> with that code (and re-check each "weak point" below against it) before phase 0 starts.
+
 This is the design for the next version of `heavy` and the tools around it. It covers nine feature
 areas. Six of them have their own file because the detail would make this one unreadable:
 

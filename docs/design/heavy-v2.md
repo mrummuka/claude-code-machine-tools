@@ -635,7 +635,7 @@ Each line: the pick, then the rejected alternative. Details are in the feature f
 ### Additional proposals (not on the original list)
 
 - **Long-lived commands as their own verdict, `service`.** Dev servers, watch modes
-  (`vitest` without `run`, `tsc --watch`, `jest --watch`), emulators, `docker compose up` never
+  (`vitest --watch`, `tsc --watch`, `jest --watch`), emulators, `docker compose up` never
   end. They are the most common source of leftover processes. The guard requires them to be
   wrapped with a time limit and run in the background; watch modes get the one-shot form
   (`vitest run`). This is the cheapest high-value addition.

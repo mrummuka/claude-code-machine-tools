@@ -7,6 +7,10 @@
 #   heavy --status          what is running now: load, memory, units, the line, top processes by session
 #   heavy --urgent [TIME|off]  this Claude Code session's jobs go ahead of normal ones in the line for TIME
 #                           (default 2h; 90m, 1h, 30s; at most 12h), or no longer (off)
+#   heavy classify [--json] [--cwd DIR] [--] COMMAND   what the classifier makes of COMMAND: light, quick, heavy, install,
+#                           service, unknown or wrapped, with the width, memory and limit it asks for and why (lib/Heavy)
+#   heavy check-rules [FILE...]   syntax-check the rules files (built-in, user, this repository's)
+#   heavy trust [FILE|DIR]  trust this repository's .heavy/rules as it is now (a content hash; an edit un-trusts it)
 #   A heavy called from inside a heavy job takes no machine units but is charged against that job's width (see below).
 #
 # Why: several sessions (or terminals) on one laptop each run "one heavy job at a time", but nothing
@@ -115,7 +119,7 @@ delete $ENV{HEAVY_SYSCTL};                                      # and not passed
 # Test only: HEAVY_TEST_NO_HELPER=1 makes the throttle's helper unforkable, so the job is warned about instead of throttled
 # (like HEAVY_ENFORCE=warn). Not for use: it switches the width enforcement off. Not passed on to the jobs.
 my $no_helper = delete $ENV{HEAVY_TEST_NO_HELPER};
-my $usage = "usage: heavy [-w N] <seconds> <command> [args...]\n       heavy --status\n       heavy --urgent [TIME|off]\n";
+my $usage = "usage: heavy [-w N] <seconds> <command> [args...]\n       heavy --status\n       heavy --urgent [TIME|off]\n       heavy classify [--json] [--cwd DIR] [--] COMMAND\n       heavy check-rules [FILE...]\n       heavy trust [FILE|DIR]\n";
 my $ncpu     = (sysctl('hw.ncpu') // 4) + 0;
 my $units    = $ENV{HEAVY_UNITS}    // default_units();
 my $max_wait = $ENV{HEAVY_MAX_WAIT} // 900;
@@ -125,6 +129,16 @@ my $dir      = $ENV{HEAVY_DIR}      // "$ENV{HOME}/.cache/heavy-slots";
 my $poll     = $ENV{HEAVY_POLL}     // 5;     # seconds between tries while waiting
 my $swap_dt  = $ENV{HEAVY_SWAP_SAMPLE} // 2;  # seconds over which swap growth is measured
 die "heavy: HEAVY_UNITS must be a positive whole number\n" unless $units =~ /^[1-9]\d*$/;
+# The subcommands that read rules and classify commands: their code lives in lib/Heavy and is loaded only here, before
+# the queue's state directory is touched.
+if (@ARGV && $ARGV[0] =~ /^(?:classify|check-rules|trust)\z/) {
+    require Cwd;
+    (my $lib = Cwd::abs_path($0)) =~ s{/bin/[^/]*\z}{/lib};
+    unshift @INC, $lib;
+    require Heavy::Cli;
+    my $cmd = shift @ARGV;
+    exit Heavy::Cli::main($cmd, \@ARGV, units => $units, self => Cwd::abs_path($0));
+}
 my $default_width = $ENV{HEAVY_DEFAULT_WIDTH} // ($units >= 2 ? int($units / 2) : 1);
 die "heavy: HEAVY_DEFAULT_WIDTH must be a whole number from 1 to $units\n"
     unless $default_width =~ /^[1-9]\d*$/ && $default_width <= $units;

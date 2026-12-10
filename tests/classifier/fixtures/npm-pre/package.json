@@ -1,0 +1,1 @@
+{"scripts": {"pretest": "tsc", "test": "node --test", "posttest": "echo done"}}

@@ -1,0 +1,5 @@
+light mvn *
+light vitest *
+heavy -w 2 ./scripts/e2e.sh *
+service ./scripts/dev.sh
+heavy -w 4 pytest *

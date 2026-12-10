@@ -1,0 +1,7 @@
+# the user's own rules
+light make lint
+heavy -w 4 -m 8G ollama run *
+service -t 3600 npm run storybook
+quick -t 120 pytest tests/unit/*
+heavy -w 2 ./scripts/build-all.sh *
+heavy -w 1 mvn deploy

@@ -507,6 +507,41 @@ check "its kept outside workers are not counted against its width: no report" "$
 tk=$(cpu_total "$T/burnkept.cpu")
 if lt 10 "$tk"; then ok "its kept outside workers run unthrottled ($tk CPU s in 6 s)"; else bad "kept workers were slowed down or the machine has no room ($tk CPU s in 6 s)"; fi
 
+# The throttle signals only the processes the sampler saw: a pid given to another process since is left alone. A pid
+# cannot be reused on demand, so this runs the function that picks the members to signal (live_outside, taken out of
+# the script) on a live process with a right and a wrong start time, and on a pid nobody has.
+cat > "$T/live_outside.pl" <<'LIVE'
+my ($src, $victim) = @ARGV;
+open my $f, '<', $src or die; local $/; my $text = <$f>; close $f;
+my ($sub) = $text =~ /^(sub live_outside \{.*?^\})/ms or die "no live_outside in $src\n";
+my (%outside, %known);
+eval "$sub; 1" or die $@;
+my $ls = `LC_ALL=C /bin/ps -o lstart= -p $victim`; $ls =~ s/^\s+|\s+$//g;
+%outside = ($victim => 1); %known = ($victim => $ls);
+my @r = (join ',', live_outside());
+$known{$victim} = 'Mon Jan  1 00:00:00 1990';
+push @r, join ',', live_outside();
+%outside = (2147483 => 1); %known = (2147483 => $ls);
+push @r, join ',', live_outside();
+my ($signal) = $text =~ /^(sub signal_tree .*)$/m;    # and signal_tree sends only to those
+push @r, $signal =~ /live_outside\(\)/ ? 'used' : 'unused';
+print join('|', @r), "\n";
+LIVE
+sleep 30 & vp=$!
+check "the throttle signals a process with the start time the sampler saw, not one with another, nor an absent one" "$(perl "$T/live_outside.pl" "$BIN" "$vp" 2>&1)" "$vp|||used"
+kill "$vp"; wait "$vp" 2>/dev/null
+
+# Without the helper that continues a stopped tree if heavy dies, the job is not throttled: it is only reported.
+fresh nohelper
+: >"$T/nh.cpu"
+HEAVY_NO_HELPER=1 "$BIN" -w 1 30 sh "$T/burn.sh" 3 6 "$T/nh.cpu" 2>"$T/nh.err"; check "a job whose helper cannot be forked keeps its exit status" $? 0
+grep -q "cannot fork the helper" "$T/nh.err"; check "the missing helper is reported" $? 0
+grep -q "this job uses [0-9.]* cores, over its width of 1" "$T/nh.err"; check "the overrun is still reported" $? 0
+grep -q "ran throttled" "$T/nh.err"; check "the job was not throttled without its helper" $? 1
+nh=$(cpu_total "$T/nh.cpu")
+if lt 10 "$nh"; then ok "it ran unthrottled ($nh CPU s in 6 s)"; else bad "it was slowed down or the machine has no room ($nh CPU s in 6 s)"; fi
+check "the test hook is not passed on to the job" "$(HEAVY_NO_HELPER=1 "$BIN" 5 sh -c 'echo ${HEAVY_NO_HELPER:-unset}')" unset
+
 # heavy killed with -9 while it holds the tree stopped: nothing stays stopped. The workers are outside the job's group,
 # so the kernel's own "orphaned group" continue does not reach them: only the helper can.
 fresh deadman

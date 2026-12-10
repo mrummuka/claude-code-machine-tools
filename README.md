@@ -60,7 +60,7 @@ is reported once on stderr, and then `HEAVY_ENFORCE` decides:
 
 | `HEAVY_ENFORCE` | What happens to an overrunning job |
 |---|---|
-| `throttle` (default) | the tree is stopped and continued in short cycles (`SIGSTOP`/`SIGCONT`, `HEAVY_THROTTLE_PERIOD` seconds each, macOS has no cgroups) so that it runs the share of time that fits its width; it is let go once it fits. If `heavy` dies with the tree stopped, a helper continues it. |
+| `throttle` (default) | the tree is stopped and continued in short cycles (`SIGSTOP`/`SIGCONT`, `HEAVY_THROTTLE_PERIOD` seconds each, macOS has no cgroups) so that it runs the share of time that fits its width; it is let go once it fits. If `heavy` dies with the tree stopped, a helper continues it; a job whose helper cannot be forked is not throttled, only warned about. Only processes whose start time is still the one the sampler saw are signalled. |
 | `warn` | only the stderr line |
 | `kill` | the job is ended, exit 76 |
 | `off` | no measuring |

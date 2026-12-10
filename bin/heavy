@@ -53,7 +53,9 @@
 #   stderr, with the numbers, and then HEAVY_ENFORCE decides: throttle (the default) stops and continues
 #   the tree in cycles of HEAVY_THROTTLE_PERIOD seconds (default 0.5) so that it runs the share of the
 #   time that fits its width, and lets go when it fits; warn only reports; kill ends the job with exit
-#   76; off does not measure at all. If heavy dies with the tree stopped, a helper continues it.
+#   76; off does not measure at all. If heavy dies with the tree stopped, a helper continues it; a job whose
+#   helper cannot be forked is not throttled (it is treated as warn, with a note). STOP and CONT go only to
+#   members whose start time is still the one the sampler saw, so a pid reused since is left alone.
 #   `heavy --status` shows measured against declared cores per job. A job within its width prints
 #   nothing; sampling costs about 1.5% of a core while a job runs (one `ps` per sample), and the end
 #   of every job one more scan: about 0.07 s of CPU and 55 ms of wall time. Runner settings that mean "all cores" break
@@ -106,6 +108,7 @@ use Time::HiRes ();
 
 my $sysctl_bin = $ENV{HEAVY_SYSCTL} // '/usr/sbin/sysctl';    # overridable for the tests
 delete $ENV{HEAVY_SYSCTL};                                      # and not passed on to the jobs
+my $no_helper = delete $ENV{HEAVY_NO_HELPER};                  # likewise: the throttle's helper cannot be forked
 my $usage = "usage: heavy [-w N] <seconds> <command> [args...]\n       heavy --status\n       heavy --urgent [TIME|off]\n";
 my $ncpu     = (sysctl('hw.ncpu') // 4) + 0;
 my $units    = $ENV{HEAVY_UNITS}    // default_units();
@@ -916,14 +919,30 @@ my $next_sample = $t_last + $sample_dt;
 my ($deadman, $deadman_w);
 my $throttled_s = 0;     # seconds the job ran throttled, for the note at its end
 
+# The members outside the job's group that are still the processes the sampler saw: a pid can go to another process in
+# the seconds since the sample, and that one must not be stopped. One ps for all of them.
+sub live_outside {
+    return () unless %outside;
+    local $ENV{LC_ALL} = 'C';    # lstart follows the locale
+    my @live;
+    for (`/bin/ps -o pid=,lstart= -p @{[join ',', keys %outside]} 2>/dev/null`) {
+        my ($p, $start) = /^\s*(\d+)\s+(.*?)\s*$/ or next;
+        next unless defined $known{$p};
+        (my $then = $known{$p}) =~ s/\s+/ /g;
+        $start =~ s/\s+/ /g;
+        push @live, $p if $start eq $then;
+    }
+    return @live;
+}
 # Stop or continue the whole tree: its process group, and the members that left it.
-sub signal_tree { my $sig = shift; kill $sig, -$pid; kill $sig, keys %outside }
+sub signal_tree { my $sig = shift; kill $sig, -$pid; kill $sig, live_outside() }
 # While the tree is throttled, a helper waits on a pipe; if heavy dies (even with kill -9) with the tree
 # stopped, the pipe closes and the helper continues it. heavy ends it with "done" in the normal case.
+# Returns false when the helper cannot be had: a stopped tree with nobody to continue it is worse than an overrun.
 sub start_deadman {
-    pipe(my $r, my $w) or return;
-    my $d = fork;
-    return unless defined $d;
+    pipe(my $r, my $w) or return 0;
+    my $d = $no_helper ? undef : fork;    # $no_helper: for the tests
+    return 0 unless defined $d;
     if ($d == 0) {
         $SIG{$_} = 'DEFAULT' for qw(INT TERM HUP CHLD);
         POSIX::setsid();    # a group kill aimed at heavy must not take the helper with it
@@ -943,6 +962,7 @@ sub start_deadman {
     }
     close $r;
     ($deadman, $deadman_w) = ($d, $w);
+    return 1;
 }
 sub tell_deadman {
     return unless $deadman_w;
@@ -993,13 +1013,16 @@ sub take_sample {
     my $avg = $wt > 0 ? $wc / $wt : 0;
     if ($state eq 'ok') {
         if ($wt >= $o_window && $avg > $o_factor * $width) {
+            if ($enforce eq 'throttle' && !$deadman && !start_deadman()) {
+                print STDERR "heavy: cannot fork the helper that would continue a throttled job if heavy died; not throttling this one (as with HEAVY_ENFORCE=warn)\n";
+                $enforce = 'warn';
+            }
             unless ($warned) { report_overrun($avg); $warned = 1 }
             if ($enforce eq 'throttle') {
                 $state = 'throttled';
                 $duty = $width / $avg;
                 $duty = 0.05 if $duty < 0.05;
                 ($phase, $phase_until) = ('run', $now + $duty * $slice);
-                start_deadman() unless $deadman;
             } elsif ($enforce eq 'kill' && !$overran) {
                 $overran = 1;
                 $kill_at = $now + $grace;

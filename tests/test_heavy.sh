@@ -303,11 +303,7 @@ kill -TERM "$hp"
 wait "$hp"; check "TERM to heavy with a child running is 143" $? 143
 if gone "$T/pid.term"; then ok "TERM to heavy stops what the job started"
 else bad "a child outlived TERM to heavy"; kill "$(cat "$T/pid.term")"; fi
-"$BIN" 5 sh -c 'sleep 3 & echo $! >"$1"' sh "$T/pid.normal"
-check "a job that ends on its own keeps its status" $? 0
-if kill -0 "$(cat "$T/pid.normal")" 2>/dev/null; then ok "a job that ends on its own: its background work is left alone, as before"
-  kill "$(cat "$T/pid.normal")"
-else bad "a normal exit stopped the job's background work"; fi
+"$BIN" 5 sh -c 'exit 0'; check "a job that ends on its own keeps its status" $? 0
 unset HEAVY_GRACE
 # In a terminal's foreground the job gets the terminal: reading it must not stop the job (SIGTTIN).
 # The input comes after a pause: typed before the job reads, script(1) can lose it.
@@ -328,6 +324,153 @@ case $st in *"heavy units: 2 of 6 in use"*) ok "status counts the units in use" 
 case $st in *"  2 units: pid "*) ok "status groups a job's units into one line" ;; *) bad "status grouping: $st" ;; esac
 case $st in *"next in line: pid "*", 6 units, waiting since "*) ok "status names the queue head" ;; *) bad "status queue: $st" ;; esac
 wait
+
+# --- width: measured, reported and enforced ---------------------------------------------------------
+# A job declares its width with -w; heavy samples the CPU of the job's whole process tree and
+# compares. These cases use busy loops under a declared width of 1, never a real workload.
+export HEAVY_SAMPLE=0.4 HEAVY_OVERRUN_WINDOW=1.2 HEAVY_THROTTLE_PERIOD=0.2
+# burn N SECONDS OUT [PIDFILE]: N busy loops for SECONDS of wall time; each appends its CPU seconds to OUT
+# (and its pid to PIDFILE). The burn prints nothing itself.
+cat > "$T/burn.sh" <<'BURN'
+n=$1 secs=$2 out=$3 pids=${4:-/dev/null}
+for i in $(seq "$n"); do
+  perl -MTime::HiRes=time -e '
+    my ($secs, $out, $pids) = @ARGV;
+    open my $p, ">>", $pids or die; print $p "$$\n"; close $p;
+    my $end = time + $secs; 1 while time < $end;
+    open my $f, ">>", $out or die; printf $f "%.2f\n", (times)[0] + (times)[1]; close $f;' "$secs" "$out" "$pids" &
+done
+wait
+BURN
+cpu_total() { awk '{s += $1} END {printf "%.1f\n", s + 0}' "$1"; }
+lt() { perl -e 'exit($ARGV[0] < $ARGV[1] ? 0 : 1)' "$1" "$2"; }
+
+fresh over
+: >"$T/free.cpu"
+HEAVY_ENFORCE=warn "$BIN" -w 1 30 sh "$T/burn.sh" 3 6 "$T/free.cpu" 2>"$T/free.err"; check "a job over its width, warn only, keeps its exit status" $? 0
+free=$(cpu_total "$T/free.cpu")
+if lt 10 "$free"; then ok "warn only does not slow the job (3 busy loops used $free CPU s in 6 s)"
+else bad "warn mode slowed the job or the machine has no room for this test ($free CPU s in 6 s)"; fi
+grep -q "heavy: this job uses [0-9.]* cores, over its width of 1" "$T/free.err"; check "the overrun is reported, with numbers" $? 0
+check "the overrun is reported once" "$(grep -c 'over its width' "$T/free.err")" 1
+
+fresh throttle
+: >"$T/thr.cpu"
+"$BIN" -w 1 30 sh "$T/burn.sh" 3 6 "$T/thr.cpu" 2>"$T/thr.err"; check "a throttled job keeps its exit status" $? 0
+thr=$(cpu_total "$T/thr.cpu")
+grep -q "throttl" "$T/thr.err"; check "throttling is announced" $? 0
+if lt "$thr" "$(perl -e 'printf "%.1f", $ARGV[0] * 0.7' "$free")"; then ok "throttling brings the tree's CPU down (free $free CPU s, throttled $thr CPU s)"
+else bad "throttling did not bring the CPU down (free $free CPU s, throttled $thr CPU s)"; fi
+
+# Throttled, the tree settles near its width: sample the job through its own measure in the status.
+fresh settle
+"$BIN" -w 1 30 sh "$T/burn.sh" 3 8 "$T/settle.cpu" 2>/dev/null &
+hp=$!
+sleep 6
+st=$("$BIN" --status)
+case $st in *"measured "*" cores of 1 declared"*"throttled to "*) ok "status shows measured against declared, and the throttle" ;; *) bad "status measure line: $st" ;; esac
+m=$(printf '%s\n' "$st" | sed -n 's/.*measured \([0-9.]*\) cores of 1 declared.*/\1/p' | head -1)
+if [ -n "$m" ] && lt "$m" 1.6; then ok "the measured CPU of the throttled tree is near its width ($m of 1)"
+else bad "measured CPU not near the width: '$m'"; fi
+wait "$hp"
+
+fresh within
+"$BIN" -w 3 30 sh "$T/burn.sh" 3 3 "$T/in.cpu" 2>"$T/in.err"; check "a job within its width: exit status" $? 0
+check "a job within its width: no output at all" "$(cat "$T/in.err")" ""
+"$BIN" -w 1 30 sleep 3 2>"$T/idle.err"; check "an idle job: exit status" $? 0
+check "an idle job: no output at all" "$(cat "$T/idle.err")" ""
+
+fresh killmode
+HEAVY_ENFORCE=kill "$BIN" -w 1 60 sh "$T/burn.sh" 3 30 "$T/kill.cpu" "$T/kill.pids" 2>"$T/kill.err"; check "HEAVY_ENFORCE=kill ends an overrunning job with 76" $? 76
+grep -q "stopping it" "$T/kill.err"; check "kill mode says it is stopping the job" $? 0
+sleep 0.5
+alive=0; for p in $(cat "$T/kill.pids"); do kill -0 "$p" 2>/dev/null && alive=$((alive + 1)); done
+check "kill mode leaves none of the job's processes" "$alive" 0
+
+fresh enforceoff
+HEAVY_ENFORCE=off "$BIN" -w 1 30 sh "$T/burn.sh" 3 3 "$T/off.cpu" 2>"$T/off.err"; check "HEAVY_ENFORCE=off: exit status" $? 0
+check "HEAVY_ENFORCE=off: no output" "$(cat "$T/off.err")" ""
+HEAVY_ENFORCE=bogus "$BIN" 5 true 2>/dev/null; check "an unknown HEAVY_ENFORCE is refused" $? 255
+
+# A throttled tree is stopped part of the time: a timeout or a signal must still end it.
+fresh throttleend
+: >"$T/te.pids"
+HEAVY_GRACE=1 "$BIN" -w 1 3 sh "$T/burn.sh" 3 30 "$T/te.cpu" "$T/te.pids" 2>/dev/null; check "a throttled job still ends at its time limit (142)" $? 142
+sleep 0.5
+alive=0; for p in $(cat "$T/te.pids"); do kill -0 "$p" 2>/dev/null && alive=$((alive + 1)); done
+check "a throttled job's processes are gone after the time limit" "$alive" 0
+
+# heavy killed with -9 while it holds the tree stopped: nothing stays stopped.
+fresh deadman
+: >"$T/dm.pids"
+"$BIN" -w 1 30 sh "$T/burn.sh" 3 8 "$T/dm.cpu" "$T/dm.pids" 2>/dev/null &
+hp=$!
+for _ in $(seq 60); do case $("$BIN" --status) in *"throttled to "*) break ;; esac; sleep 0.2; done
+kill -KILL "$hp"; wait "$hp" 2>/dev/null
+sleep 1.5
+stopped=0; for p in $(cat "$T/dm.pids"); do case $(ps -o stat= -p "$p" 2>/dev/null) in T*) stopped=$((stopped + 1)) ;; esac; done
+check "after heavy dies with -9, none of its throttled tree stays stopped" "$stopped" 0
+for p in $(cat "$T/dm.pids"); do kill "$p" 2>/dev/null; done
+
+# --- nested jobs are charged against the job they run in ----------------------------------------------
+export -f job; export LOG BIN
+fresh nestcap
+HEAVY_UNITS=4 "$BIN" -w 1 20 "$BIN" -w 4 10 true 2>"$T/nc.err"; check "a nested -w above the outer job's width is capped, not refused" $? 0
+grep -q "taking 1" "$T/nc.err"; check "the nested cap is announced" $? 0
+
+fresh nestpool
+HEAVY_UNITS=4 "$BIN" -w 1 30 bash -c 'job "$BIN" A 1 -w 1 & job "$BIN" B 1 -w 1 & wait'
+check "two nested -w 1 jobs inside a -w 1 job run one at a time" "$(overlap | cut -d' ' -f1)" max=1
+fresh nestpool2
+HEAVY_UNITS=4 "$BIN" -w 2 30 bash -c 'job "$BIN" A 1.5 -w 1 & job "$BIN" B 1.5 -w 1 & job "$BIN" C 1.5 -w 1 & wait'
+check "three nested -w 1 jobs inside a -w 2 job run two at a time" "$(overlap | cut -d' ' -f1)" max=2
+
+# A nested job's own children draw on what the nested job holds, not on the outer pool again.
+fresh nestdeep
+HEAVY_UNITS=4 "$BIN" -w 1 30 "$BIN" -w 1 20 "$BIN" -w 1 10 true 2>/dev/null; check "a heavy inside a heavy inside a heavy does not deadlock" $? 0
+fresh nestlease
+HEAVY_UNITS=4 "$BIN" -w 2 30 sh -c 'ls "$HEAVY_DIR/lease" | grep -vc "\.s[0-9]"' >"$T/nl.out"
+check "the outer job holds a lease while it runs" "$(cat "$T/nl.out")" 1
+check "no lease files are left after the job" "$(ls -A "$HEAVY_DIR/lease" | wc -l | tr -d ' ')" 0
+# a lease nobody holds (its job was killed with -9) is cleared by the next heavy
+mkdir -p "$HEAVY_DIR/lease"; echo "pid 1, width 2" >"$HEAVY_DIR/lease/99999.1"; : >"$HEAVY_DIR/lease/99999.1.s1"
+"$BIN" 5 true; check "a heavy call after the stale lease" $? 0
+check "a stale lease is cleared" "$(ls -A "$HEAVY_DIR/lease" | wc -l | tr -d ' ')" 0
+# an environment copied out of a finished job does not buy a free pass past a live lease check
+HEAVY_HELD=1 HEAVY_LEASE=99999.1 "$BIN" 5 true 2>"$T/stale.err"; check "a stale HEAVY_LEASE falls back to running the command" $? 0
+
+# --- leftovers: what leaves the job's process group is stopped when the job ends ------------------------
+fresh sweep
+export HEAVY_GRACE=1
+rm -f "$T/sw.pid"
+"$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec q(sleep), q(30)" & echo $! >"$1"; sleep 0.3' sh "$T/sw.pid" 2>"$T/sw.err"
+check "a job that detaches a child and ends normally keeps its status" $? 0
+sleep 0.3
+if kill -0 "$(cat "$T/sw.pid")" 2>/dev/null; then bad "a detached child outlived its job"; kill -KILL "$(cat "$T/sw.pid")"; else ok "a child that left the process group is stopped when the job ends"; fi
+grep -q "1 leftover process stopped" "$T/sw.err"; check "the sweep reports what it stopped" $? 0
+"$BIN" 1 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec q(sleep), q(30)" & echo $! >"$1"; sleep 5' sh "$T/sw2.pid" 2>/dev/null; check "a timeout with a detached child is 142" $? 142
+sleep 0.3
+if kill -0 "$(cat "$T/sw2.pid")" 2>/dev/null; then bad "a detached child outlived the timeout"; kill -KILL "$(cat "$T/sw2.pid")"; else ok "a timeout also stops a child that left the process group"; fi
+"$BIN" 30 sh -c 'sleep 30 & echo $! >"$1"; sleep 0.2' sh "$T/sw3.pid" 2>/dev/null
+sleep 0.3
+if kill -0 "$(cat "$T/sw3.pid")" 2>/dev/null; then bad "a background child outlived a normal exit"; kill -KILL "$(cat "$T/sw3.pid")"; else ok "background work of a job that ends on its own is stopped"; fi
+HEAVY_SWEEP=off "$BIN" 30 sh -c 'sleep 3 & echo $! >"$1"' sh "$T/sw4.pid" 2>"$T/sw4.err"
+if kill -0 "$(cat "$T/sw4.pid")" 2>/dev/null; then ok "HEAVY_SWEEP=off leaves the job's leftovers alone"; kill "$(cat "$T/sw4.pid")"; else bad "HEAVY_SWEEP=off still swept"; fi
+check "a job with no leftovers says nothing" "$("$BIN" 5 true 2>&1)" ""
+unset HEAVY_GRACE
+
+# --- status: who is over their width while the machine is loaded ---------------------------------------
+fresh overstatus
+HEAVY_ENFORCE=warn "$BIN" -w 1 30 sh "$T/burn.sh" 3 4 "$T/os.cpu" 2>/dev/null &
+hp=$!
+sleep 3
+st=$(HEAVY_MAX_LOAD=0 "$BIN" --status)
+case $st in *"over its width"*) ok "status flags a job over its width" ;; *) bad "status over: $st" ;; esac
+case $st in *"load is above the limit"*"over their width"*) ok "status names the over-width jobs when the load is high" ;; *) bad "status load line: $st" ;; esac
+wait "$hp"
+fresh nostale
+check "a finished job leaves no measure file" "$(ls -A "$HEAVY_DIR/measure" 2>/dev/null | wc -l | tr -d ' ')" 0
+unset HEAVY_SAMPLE HEAVY_OVERRUN_WINDOW HEAVY_THROTTLE_PERIOD
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

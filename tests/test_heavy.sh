@@ -325,6 +325,22 @@ case $st in *"  2 units: pid "*) ok "status groups a job's units into one line" 
 case $st in *"next in line: pid "*", 6 units, waiting since "*) ok "status names the queue head" ;; *) bad "status queue: $st" ;; esac
 wait
 
+# --- control characters in a command are stored and shown escaped ------------------------------------
+fresh escape
+nlcmd=$'one\ntwo\x1b[31m\tend'
+"$BIN" -w 2 60 sh -c 'sleep 3' "$nlcmd" &
+sleep 0.4
+"$BIN" -w 6 60 sh -c 'true' $'queued\nline' 2>/dev/null &   # waits in the queue behind it
+sleep 0.6
+st=$("$BIN" --status)
+check "a command with a newline is one line in the unit file" "$(cat "$HEAVY_DIR/slot1" | wc -l | tr -d ' ')" 1
+check "a command with a newline is one line in the ticket" "$(cat "$HEAVY_DIR"/line/[01]-* | wc -l | tr -d ' ')" 1
+case $st in *'one\ntwo\x1b[31m\tend'*) ok "status shows control characters escaped" ;; *) bad "status escape: $(printf %s "$st" | sed -n 4,8p)" ;; esac
+case $st in *'queued\nline'*) ok "status shows the queued command escaped" ;; *) bad "status ticket escape: $(printf %s "$st" | sed -n 4,9p)" ;; esac
+check "no status line starts inside a command" "$(printf '%s\n' "$st" | grep -c -e '^two' -e '^line' -e $'\x1b')" 0
+check "a status line for the job holds the whole command" "$(printf '%s\n' "$st" | grep -c '^  2 units: pid .*\\tend')" 1
+wait
+
 # --- width: measured, reported and enforced ---------------------------------------------------------
 # A job declares its width with -w; heavy samples the CPU of the job's whole process tree and
 # compares. These cases use busy loops under a declared width of 1, never a real workload.

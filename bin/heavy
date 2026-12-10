@@ -82,7 +82,8 @@
 #   <rank>-<arrival in microseconds>-<pid> (rank 0 urgent, 1 normal), so the names sort in line
 #   order. The kernel drops a lock when its holder dies, so a killed job never leaves a stale unit,
 #   and a ticket nobody holds is removed by the next job that reads the line. Urgent flags are
-#   the files urgent/<session id>, each holding the time it ends.
+#   the files urgent/<session id>, each holding the time it ends. The command line in a unit file or a
+#   ticket is stored on one line: control characters in it (a newline in a `sh -c` script) are written \n, \t, \xNN.
 use strict;
 use warnings;
 use Fcntl qw(:flock);
@@ -174,6 +175,13 @@ sub mem {
 sub swap_mb { my ($u) = (sysctl('vm.swapusage') // '') =~ /used = ([\d.]+)M/; return $u // 0 }
 sub gb { sprintf '%.1f GB', $_[0] / 2**30 }
 sub unit_file { "$dir/slot$_[0]" }
+# Text for a unit file, a ticket or --status, which are read line by line: control characters (a newline
+# in a `sh -c` script, an escape sequence) shown as \n, \t, \r, \xNN.
+sub one_line {
+    my $s = shift;
+    $s =~ s/([\x00-\x1f\x7f])/{ "\n" => '\n', "\t" => '\t', "\r" => '\r' }->{$1} \/\/ sprintf('\x%02x', ord $1)/ge;
+    return $s;
+}
 
 # What a locked file's holder wrote in it, or undef when nobody holds it.
 sub holder_of {
@@ -498,7 +506,7 @@ if (@ARGV && $ARGV[0] =~ /^--urgent(?:=(.*))?\z/s) {
     my $until = time + $secs;
     my $tmp = "$f.new.$$";
     open(my $h, '>', $tmp) or die "heavy: $tmp: $!\n";
-    printf $h "%d set %s, in %s\n", $until, POSIX::strftime('%Y-%m-%dT%H:%M:%S', localtime), Cwd::getcwd() // '?';
+    printf $h "%d set %s, in %s\n", $until, POSIX::strftime('%Y-%m-%dT%H:%M:%S', localtime), one_line(Cwd::getcwd() // '?');
     close $h or die "heavy: $tmp: $!\n";
     rename $tmp, $f or die "heavy: $f: $!\n";
     print STDERR "heavy: jobs of session $session go ahead of normal ones until ", hhmm($until),
@@ -641,7 +649,8 @@ sub take_locks {
 sub take_units { take_locks(\&unit_file, $units, $width) }
 
 require Cwd;
-my $cwd = Cwd::getcwd() // '?';
+my $cwd = one_line(Cwd::getcwd() // '?');
+my $cmdline = one_line(join ' ', @cmd);
 my @held;
 my $start = Time::HiRes::time();
 # Our ticket: written and locked under a temporary name, then renamed into the line, so no job
@@ -655,7 +664,7 @@ my $new_ticket = "$line_dir/.new-$$";
 open(my $ticket_fh, '+>', $new_ticket) or die "heavy: $new_ticket: $!\n";
 flock($ticket_fh, LOCK_EX) or die "heavy: $new_ticket: $!\n";
 printf $ticket_fh "pid %d, %d %s, waiting since %s, in %s: %s\n", $$, $width, $units_word,
-    POSIX::strftime('%Y-%m-%dT%H:%M:%S', localtime int $start), $cwd, join(' ', @cmd);
+    POSIX::strftime('%Y-%m-%dT%H:%M:%S', localtime int $start), $cwd, $cmdline;
 $ticket_fh->flush;
 rename $new_ticket, $ticket or die "heavy: $ticket: $!\n";
 sub leave_line { unlink $ticket; close $ticket_fh }
@@ -703,7 +712,7 @@ while (1) {
 my $stamp = POSIX::strftime('%Y-%m-%dT%H:%M:%S', localtime);
 for my $h (@held) {
     truncate($h, 0);
-    printf $h "pid %d, since %s, in %s: %s\n", $$, $stamp, $cwd, join(' ', @cmd);
+    printf $h "pid %d, since %s, in %s: %s\n", $$, $stamp, $cwd, $cmdline;
     $h->flush;
 }
 leave_line();

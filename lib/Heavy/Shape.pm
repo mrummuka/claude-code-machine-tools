@@ -138,19 +138,35 @@ sub argv_text {
     return join ' ', map { my $w = $_; $w =~ /\A[\w@%+=:,.\/-]+\z/ ? $w : do { $w =~ s/'/'\\''/g; "'$w'" } } @$argv;
 }
 
+# What the classifier makes of a command: its result, and the normalised full command that is hashed (the findings' normal forms
+# in order, or the text when it cannot be classified). A command given as words is read as the text a shell would read back.
+sub norm {
+    my ($command, %o) = @_;
+    my $text = ref $command ? argv_text($command) : $command;
+    my $r = eval { require Heavy::Classify; Heavy::Classify::classify($text, map { defined $o{$_} ? ($_ => $o{$_}) : () } qw(cwd config_dir units heavy_path)) };
+    my @find = $r ? @{ $r->{findings} || [] } : ();
+    return ($text, $r, @find ? join(' ; ', map { $_->{cmd} } @find) : $text);
+}
+
+# The keyed hash that `heavy log --cmd` looks for, or undef when the log has no key yet.
+sub hash_of {
+    my ($command, %o) = @_;
+    require Heavy::Log;
+    my (undef, undef, $norm) = norm($command, %o);
+    return Heavy::Log::keyed_hash($norm, create => 0);
+}
+
 # The fields of a command for a record: shape, class and rule of the classifier, ncmd, h and, in redacted mode, cmd.
 sub fields {
     my ($command, %o) = @_;
     require Heavy::Log;
-    my $text = ref $command ? argv_text($command) : $command;
-    my $r = eval { require Heavy::Classify; Heavy::Classify::classify($text, map { defined $o{$_} ? ($_ => $o{$_}) : () } qw(cwd config_dir units heavy_path)) };
+    my ($text, $r, $norm) = norm($command, %o);
     my @find = $r ? @{ $r->{findings} || [] } : ();
     my $top = $r && defined $r->{cmd} && length $r->{cmd} ? $r->{cmd} : $text;
     my $f = shape_of_words(words_of($top));
     $f->{ncmd} = $r ? scalar @find : 1;
     $f->{class} = $r ? $r->{verdict} : 'unknown';
     $f->{rule} = $r ? $r->{reason} : 'x:log';
-    my $norm = @find ? join(' ; ', map { $_->{cmd} } @find) : $text;
     my $h = Heavy::Log::keyed_hash($norm);
     $f->{h} = $h if defined $h;
     if (Heavy::Log::redacted_mode()) {

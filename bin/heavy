@@ -143,11 +143,18 @@ sub use_lib {
 }
 # The subcommands that read rules and classify commands: their code lives in lib/Heavy and is loaded only here, before
 # the queue's state directory is touched.
-if (@ARGV && $ARGV[0] =~ /^(?:classify|check-rules|trust|log)\z/) {
+if (@ARGV && $ARGV[0] =~ /^(?:classify|check-rules|trust)\z/) {
     use_lib();
     require Heavy::Cli;
     my $cmd = shift @ARGV;
     exit Heavy::Cli::main($cmd, \@ARGV, units => $units, self => Cwd::abs_path($0));
+}
+# heavy log reads the decisions log: its own module, so that a listing loads neither the rules nor the classifier.
+if (@ARGV && $ARGV[0] eq 'log') {
+    use_lib();
+    require Heavy::LogRead;
+    shift @ARGV;
+    exit Heavy::LogRead::main(\@ARGV, units => $units, self => Cwd::abs_path($0));
 }
 my $default_width = $ENV{HEAVY_DEFAULT_WIDTH} // ($units >= 2 ? int($units / 2) : 1);
 die "heavy: HEAVY_DEFAULT_WIDTH must be a whole number from 1 to $units\n"

@@ -300,5 +300,55 @@ PROBE_OUT="$T/probe.quick" PERL5OPT="-I$T/probe -MProbe" "$BIN" --quick 5 true
 case "$(cat "$T/probe.quick")" in *Heavy/Log.pm*) ok "a quick run loads Heavy::Log" ;; *) bad "a quick run loads Heavy::Log (got $(cat "$T/probe.quick"))" ;; esac
 check "the log writer loads no JSON::PP" "$(tr ',' '\n' <"$T/probe.quick" | grep -c JSON)" 0
 
+# --- heavy log -----------------------------------------------------------------------------------------------------------------
+fresh l1
+export CLAUDE_CODE_SESSION_ID=sess-l1
+"$BIN" --quick 5 true --verbose a b
+"$BIN" --quick 5 sh -c 'exit 3'
+HEAVY_TEST_QUICK_WALL=0.5 "$BIN" --quick 5 sleep 1 2>/dev/null
+unset CLAUDE_CODE_SESSION_ID
+out=$("$BIN" log)
+check "log: three runs are three job.quick lines and one quick.misuse" "$(printf '%s\n' "$out" | awk '{print $3}' | tr '\n' ' ')" "job.quick job.quick job.quick quick.misuse "
+case "$out" in *"claude:sess-l1  true --verbose <2>  "*) ok "log: a line shows the session, the shape and class/rule" ;; *) bad "log: line format: $out" ;; esac
+check "log: --ev quick.misuse" "$("$BIN" log --ev quick.misuse | wc -l | tr -d ' ')" 1
+check "log: --ev misuse (the part after the dot)" "$("$BIN" log --ev misuse | wc -l | tr -d ' ')" 1
+check "log: -n 2 shows the last two" "$("$BIN" log -n 2 | wc -l | tr -d ' ')" 2
+check "log: --session" "$("$BIN" log --session claude:sess-l1 | wc -l | tr -d ' ')" 4
+check "log: --session of another session" "$("$BIN" log --session claude:other | wc -l | tr -d ' ')" 0
+check "log: --mine without a Claude session" "$("$BIN" log --mine | wc -l | tr -d ' ')" 0
+check "log: --mine in the session" "$(CLAUDE_CODE_SESSION_ID=sess-l1 "$BIN" log --mine | wc -l | tr -d ' ')" 4
+check "log: --since 1h" "$("$BIN" log --since 1h | wc -l | tr -d ' ')" 4
+check "log: --since a date in the future" "$("$BIN" log --since 2999-01-01 | wc -l | tr -d ' ')" 0
+check "log: --cmd finds the runs of that command by hash" "$("$BIN" log --cmd 'true --verbose a b' | wc -l | tr -d ' ')" 1
+check "log: --cmd of another command finds none" "$("$BIN" log --cmd 'true --verbose a c' | wc -l | tr -d ' ')" 0
+check "log: --cmd normalises the text" "$("$BIN" log --cmd 'true   --verbose  a b' | wc -l | tr -d ' ')" 1
+check "log: --class light" "$("$BIN" log --class light | wc -l | tr -d ' ')" 3
+"$BIN" log --json | perl -MJSON::PP -e 'my $n = 0; while (<STDIN>) { decode_json($_); $n++ } exit($n == 4 ? 0 : 1)'; check "log: --json is one JSON object a line" $? 0
+"$BIN" log --summary | grep -q '^decisions: 4 records'; check "log: --summary counts" $? 0
+"$BIN" log --summary --json | perl -MJSON::PP -e 'my $j = decode_json(join "", <STDIN>); exit($j->{by_ev}{"job.quick"} == 3 && $j->{records} == 4 ? 0 : 1)'; check "log: --summary --json" $? 0
+"$BIN" log --bogus >/dev/null 2>&1; check "log: an unknown option is a usage error" $? 2
+HEAVY_DIR="$T/never-made" "$BIN" log >/dev/null; [ -e "$T/never-made" ]; check "log: it leaves the queue's state directory alone" $? 1
+# a damaged line is skipped and counted
+printf '{"t":1,"ev":"job.qu\n' >>"$D"
+out=$("$BIN" log 2>"$T/l1.err" | wc -l | tr -d ' ')
+check "log: a torn line is skipped" "$out" 4
+check "log: ... and counted on stderr" "$(cat "$T/l1.err")" "1 damaged line skipped"
+# rotated files are read too
+cp "$D" "$D.1"; : >"$D"
+check "log: the rotated generations are read (.1 now holds what the file did)" "$("$BIN" log | wc -l | tr -d ' ')" 4
+"$BIN" --quick 5 true
+check "log: ... in order, the newest file last" "$("$BIN" log -n 1 | awk '{print $3}')" job.quick
+# a query makes no state
+fresh l2
+"$BIN" log 2>"$T/l2.err"; check "log: no log yet is not an error" $? 0
+grep -q 'no decisions log yet' "$T/l2.err"; check "log: ... it says so" $? 0
+"$BIN" log --cmd true 2>/dev/null; [ -e "$S/key" ]; check "log: --cmd does not make the key" $? 1
+[ -e "$S" ]; check "log: ... nor the state directory" $? 1
+# a perl run of log loads only what it needs
+fresh l3
+"$BIN" --quick 5 true
+PROBE_OUT="$T/probe.log" PERL5OPT="-I$T/probe -MProbe" "$BIN" log >/dev/null
+check "log: it loads no queue code and no classifier for a plain listing" "$(tr ',' '\n' <"$T/probe.log" | grep -c -e Classify -e Rules -e Shell)" 0
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

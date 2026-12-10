@@ -33,8 +33,8 @@ my @FIELDS = (
     # the command (section 5)
     [prog => 's'], [sub => 's'], [flags => 'a'], [argc => 'n'], [shape => 's'], [ncmd => 'n'], [class => 's'], [rule => 's'], [h => 's'], [cmd => 's'],
     # event-specific, flat
-    [width => 'n'], [mem => 'n'], [limit => 'n'], [why => 's'], [rc => 'n'], [wall => 'n'], [cpu => 'n'], [peak_rss => 'n'],
-    [cores_avg => 'n'], [cores_p90 => 'n'], [throttled_s => 'n'], [leftovers => 'n'], [measured => 'b'], [enforce => 's'], [duty => 'n'],
+    [width => 'n'], [mem => 'n'], [limit => 'n'], [rc => 'n'], [wall => 'n'], [cpu => 'n'], [peak_rss => 'n'],
+    [cores_avg => 'n'], [cores_p90 => 'n'], [throttled_s => 'n'], [why => 's'], [leftovers => 'n'], [measured => 'b'], [enforce => 's'], [duty => 'n'],
     [waited => 'n'], [units => 'n'], [agent => 's'], [tool_use_id => 's'], [mode => 's'], [prev => 's'], [dur_ms => 'n'], [dur => 'n'],
     [overrides => 'a'], [power => 's'], [battery_pct => 'n'], [low_power => 'b'], [rank => 'n'], [cores => 'n'], [action => 's'],
     [state => 's'], [signal => 's'], [pre => 'b'], [suggestion_shape => 's'], [stage => 's'], [error => 's'], [agent_type => 's'],
@@ -85,6 +85,8 @@ our %EVENTS;
 
 my ($warned, %ready, $key_cache);
 sub reset { ($warned, %ready, $key_cache) = (); }    # the tests move the state directory between cases
+
+sub field_order { return @ORDER }
 
 sub state_dir {
     return $ENV{HEAVY_STATE_DIR} if defined $ENV{HEAVY_STATE_DIR} && length $ENV{HEAVY_STATE_DIR};
@@ -297,10 +299,12 @@ sub rotate {
 # 32 random bytes in the state directory, made on first use. A key of another length is left as it is (replacing it would
 # start new groups without a word) and gives no hash.
 sub key {
+    my (%o) = @_;
     return $key_cache if defined $key_cache;
     my $dir = state_dir();
-    ensure_dir($dir);
     my $kf = "$dir/key";
+    unless ($o{create} // 1) { return $key_cache = read_key($kf) }    # a reader makes no state
+    ensure_dir($dir);
     my $k = read_key($kf);
     unless (defined $k) {
         # made under a temporary name, then linked in: whoever loses the race finds the winner's complete key
@@ -333,11 +337,12 @@ sub read_key {
     return $k;
 }
 
-# The first 16 hex digits of HMAC-SHA-256 of a normalised command under the key, or undef when there is no key.
+# The first 16 hex digits of HMAC-SHA-256 of a normalised command under the key, or undef when there is no key (create => 0:
+# a reader never makes the key).
 sub keyed_hash {
-    my ($norm) = @_;
-    my $k = eval { key() };
-    unless (defined $k) { warn_once($@ || 'no key'); return undef }
+    my ($norm, %o) = @_;
+    my $k = eval { key(%o) };
+    unless (defined $k) { warn_once($@ || 'no key') if $o{create} // 1; return undef }
     require Digest::SHA;
     utf8::encode($norm) if utf8::is_utf8($norm);
     return substr(Digest::SHA::hmac_sha256_hex($norm, $k), 0, 16);

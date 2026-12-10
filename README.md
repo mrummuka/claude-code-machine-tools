@@ -43,6 +43,15 @@ killed job never leaves a stale unit).
 
 A pre-push hook that runs a test suite is a heavy job too: `heavy -w 3 600 git push`.
 
+A gate poll reads the machine with one batched `sysctl` call. A probe that fails (a missing `sysctl` key, `vm_stat` in a
+form nobody expected) is reported once per run on stderr, and `heavy --status` names it in its first line. Its gate is off
+for that run; if the load, memory pressure and memory probes all fail, heavy cannot say the machine has room, so the
+job waits and gives up with exit 75, saying why.
+
+The state in `HEAVY_DIR` (default `~/.cache/heavy-slots`) holds each job's command line, which can carry a token, so it
+is private: directories 0700, files 0600, and what an older version left world-readable is tightened at the first
+run (`~/.cache` itself is created 0700 if it does not exist). A control character in a command (a newline in a `sh -c` script) is stored and shown escaped, as `\n`.
+
 ### The width is measured, not trusted
 
 While a job runs, `heavy` samples the CPU of its whole process tree (every `HEAVY_SAMPLE` seconds, default 3) and compares
@@ -51,7 +60,7 @@ is reported once on stderr, and then `HEAVY_ENFORCE` decides:
 
 | `HEAVY_ENFORCE` | What happens to an overrunning job |
 |---|---|
-| `throttle` (default) | the tree is stopped and continued in short cycles (`SIGSTOP`/`SIGCONT`, `HEAVY_THROTTLE_PERIOD` seconds each, macOS has no cgroups) so that it runs the share of time that fits its width; it is let go once it fits. If `heavy` dies with the tree stopped, a helper continues it. |
+| `throttle` (default) | the tree is stopped and continued in short cycles (`SIGSTOP`/`SIGCONT`, `HEAVY_THROTTLE_PERIOD` seconds each, macOS has no cgroups) so that it runs the share of time that fits its width; it is let go once it fits. If `heavy` dies with the tree stopped, a helper continues it; a job whose helper cannot be forked is not throttled, only warned about. Only processes whose start time is still the one the sampler saw are signalled. |
 | `warn` | only the stderr line |
 | `kill` | the job is ended, exit 76 |
 | `off` | no measuring |
@@ -74,6 +83,13 @@ arrival order),
 and its own children draw on what it took. A wrapper that starts one `heavy -w 1` per child under an outer `-w 3` job runs
 three of them at a time.
 
+The nested mark is checked, not trusted. `HEAVY_HELD` and `HEAVY_LEASE` are believed only from inside the job whose
+live lease they name (the caller is in that job's process group or has its `heavy` above it). A process that merely sets
+them, or copies them from a job that is running or finished, gets one stderr line and queues for machine units like any
+other job; it is never run bare. The one exception, for an upgrade window: a call whose ancestor `HEAVY_HELD` names is an
+older `heavy` that made no leases (a `perl` running a script called `heavy`) still runs without units; a shell that merely
+mentions `heavy` in its command line does not qualify.
+
 ### Leftovers
 
 When a job ends (on its own, by its limit, or on a signal), `heavy` stops what it left behind (TERM, then KILL after
@@ -82,10 +98,18 @@ and processes that left the job's process group (a runner whose workers start th
 the sampler's memory of the tree, and a `HEAVY_JOB` marker in the job's environment find them. **macOS shows no
 environment for Apple's own binaries** (`sleep`, `perl`, `zsh`), so one of those that left the group between two samples
 is missed; `mine` has the same blind spot. `HEAVY_SWEEP=off` leaves leftovers alone, for a job that starts a daemon on purpose.
-An app the job opened (`open` passes the environment on) is left alone when only the marker ties it to the job: `HEAVY_KEEP`
-is the pattern (anchor it with `^`) of command lines to keep, by default what runs from `/Applications`, `/System`, `/Library` and the system `bin`
-directories. Daemons the job started on purpose (an ssh ControlPersist master, a Gradle daemon) are stopped like any other
-leftover and start again at the next call.
+A process outside the job's process group whose command line matches `HEAVY_KEEP` (a pattern matched against the command
+line only, never the environment; anchor it with `^`), and what runs below it, is left alone: the sweep does not stop it,
+the throttle does not freeze it, and its CPU is not counted against the job's width. Daemons are shared (Gradle reuses one
+across builds, an ssh multiplexing master carries other sessions' connections), so a job that ends or overruns must not
+stop one another job is using. The default list for every such process: Gradle daemons, an ssh `[mux]` master, and the
+container VM hosts `krunkit`, `vfkit`, `limactl` and `qemu-system-*`. A process that only the job's `HEAVY_JOB` marker ties
+to it is also kept when it runs from `/Applications`, `/System`, `/Library` or the system `bin` directories (an app a job
+opened with `open` inherits the marker); a worker that left the process group from one of those paths (a system python,
+chrome or chromedriver under a test run) is the job's own, so it is swept and its CPU counted, provided its parent was alive at one sample (`HEAVY_SAMPLE`, 3 s); a
+worker that detaches within the first sample is known only by the marker and is kept. Setting `HEAVY_KEEP`
+replaces both lists. A daemon that matches nothing is stopped like any leftover and starts again at the next call. To start
+a VM through `heavy` (`podman machine start`, `colima start`) whose host is none of the above, use `HEAVY_SWEEP=off`.
 
 ## Install
 

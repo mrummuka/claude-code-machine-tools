@@ -561,8 +561,31 @@ check "no lease files are left after the job" "$(ls -A "$HEAVY_DIR/lease" | wc -
 mkdir -p "$HEAVY_DIR/lease"; echo "pid 1, width 2" >"$HEAVY_DIR/lease/99999.1"; : >"$HEAVY_DIR/lease/99999.1.s1"
 "$BIN" 5 true; check "a heavy call after the stale lease" $? 0
 check "a stale lease is cleared" "$(ls -A "$HEAVY_DIR/lease" | wc -l | tr -d ' ')" 0
-# an environment copied out of a finished job does not buy a free pass past a live lease check
-HEAVY_HELD=1 HEAVY_LEASE=99999.1 "$BIN" 5 true 2>"$T/stale.err"; check "a stale HEAVY_LEASE falls back to running the command" $? 0
+# an environment copied out of a finished job does not buy a free pass: the call queues like any other job
+HEAVY_HELD=1 HEAVY_LEASE=99999.1 "$BIN" 5 true 2>"$T/stale.err"; check "a stale HEAVY_LEASE queues like any job, and runs when the machine has room" $? 0
+grep -q "queueing like any other job" "$T/stale.err"; check "a stale HEAVY_LEASE is reported" $? 0
+
+# --- a nested call is believed only inside the job whose live lease it names ----------------------------
+# With the machine full, a forged mark that skipped the queue would run at once; queued, it waits and gives up (75).
+fresh forged
+HEAVY_UNITS=1 "$BIN" -w 1 60 sleep 30 & hp=$!
+sleep 0.5
+lease=$(ls "$HEAVY_DIR/lease" | grep -E '^[0-9]+\.[0-9]+$')
+HEAVY_UNITS=1 HEAVY_MAX_WAIT=1 HEAVY_HELD=1 "$BIN" -w 1 10 true 2>"$T/forged.err"; check "HEAVY_HELD alone (no lease) queues like any job" $? 75
+grep -q "HEAVY_LEASE names no live lease; queueing like any other job" "$T/forged.err"; check "the forged mark is reported with its reason" $? 0
+HEAVY_UNITS=1 HEAVY_MAX_WAIT=1 HEAVY_HELD=$hp HEAVY_LEASE=$lease "$BIN" -w 1 10 true 2>"$T/forged.err"; check "another job's live lease, from outside that job, queues like any job" $? 75
+grep -q "not in the job its lease names; queueing like any other job" "$T/forged.err"; check "the borrowed lease is reported with its reason" $? 0
+kill "$hp"; wait "$hp" 2>/dev/null
+# a genuine nested call is accepted wherever it stands in the job: in its process group, or below its wrapper
+fresh genuine
+HEAVY_UNITS=1 HEAVY_MAX_WAIT=1 "$BIN" -w 1 20 perl -MPOSIX -e 'if (!fork) { POSIX::setsid(); exec @ARGV } wait; exit $? >> 8' "$BIN" -w 1 10 true 2>/dev/null
+check "a nested call from a session of its own, below the job's process, is accepted" $? 0
+HEAVY_UNITS=1 HEAVY_MAX_WAIT=1 "$BIN" -w 1 20 sh -c '( ( sleep 0.3; "$1" -w 1 10 true; echo $? >"$2" ) & ); sleep 1.5' sh "$BIN" "$T/orphan.rc" 2>/dev/null
+check "a nested call whose parents are gone, still in the job's process group, is accepted" "$(cat "$T/orphan.rc")" 0
+# an outer heavy older than the leases runs a nested call in HEAVY_HELD's terms alone: accepted without units, for one release
+HEAVY_UNITS=1 HEAVY_MAX_WAIT=1 "$BIN" -w 1 20 sh -c 'env -u HEAVY_LEASE "$1" -w 1 10 true' sh "$BIN" 2>"$T/legacy.err"
+check "a nested call under an outer heavy with no lease (an older heavy) runs" $? 0
+grep -q "older heavy" "$T/legacy.err"; check "and says it took the legacy path" $? 0
 
 # --- leftovers: what leaves the job's process group is stopped when the job ends ------------------------
 fresh sweep

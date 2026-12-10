@@ -67,8 +67,12 @@
 #   its width W; a nested `heavy -w K` takes K of those W (K above W is capped to W), waiting while its
 #   sibling nested jobs hold the rest (one waiter at a time holds a queue lock, so a wide job is not
 #   starved by narrow ones; equal waiters are not served in strict arrival order), and its own children draw on the K it took. Nested jobs take no
-#   machine units, since the outer job already holds them. Without a live lease (an outer heavy of an
-#   older version, an environment copied out of a finished job) the command just runs under its limit.
+#   machine units, since the outer job already holds them. The mark is believed only inside the job whose
+#   live lease HEAVY_LEASE names (the lease also names the job's process group): a caller in that group, or
+#   with the job's heavy above it, is nested. Anyone else, however the variables got there (typed, copied out
+#   of a running or finished job), says so on stderr and queues for machine units like any other job; a
+#   call is never run bare. One exception, for an upgrade: with no live lease, but HEAVY_HELD naming a
+#   running ancestor that is an older heavy (one that made no leases), the command runs under its limit.
 # - When the job ends, on its own, by its limit or by a signal, heavy stops what it left behind: TERM,
 #   then KILL after HEAVY_GRACE seconds, and says "N leftover processes stopped". That covers what is
 #   still in the job's process group and what left it (a runner whose workers start their own group).
@@ -313,18 +317,20 @@ sub still_running {
 # A running job holds lease/<id>, locked for its life and saying its width; the units a nested heavy
 # may use are the files lease/<id>.s1 .. .s<width>, locked like the machine's units. The kernel drops
 # the lock when the job dies; a lease nobody holds is removed, with its unit files, by the next heavy.
-sub lease_width {
+# What a live lease says: { pid => the job's wrapper, width => its units, pgid => its process group (not in a lease of
+# an older heavy) }, or undef when there is no such lease or nobody holds it.
+sub lease_info {
     my $id = shift // '';
-    return 0 unless $id =~ /^[\w.-]+\z/ && $id !~ /^\./;
-    my ($w) = (holder_of("$lease_dir/$id") // '') =~ /width (\d+)/;
-    return $w // 0;
+    return undef unless $id =~ /^[\w.-]+\z/ && $id !~ /^\./;
+    my ($pid, $w, $pg) = (holder_of("$lease_dir/$id") // '') =~ /^pid (\d+), width (\d+)(?:, pgid (\d+))?/ or return undef;
+    return { pid => $pid, width => $w, pgid => $pg };
 }
 sub make_lease {
-    my ($id, $w) = @_;
+    my ($id, $w, $pgid) = @_;
     my $tmp = "$lease_dir/.new-$$-$w";    # written and locked under a temporary name, as the ticket is
     open(my $h, '+>', $tmp) or die "heavy: $tmp: $!\n";
     flock($h, LOCK_EX) or die "heavy: $tmp: $!\n";
-    printf $h "pid %d, width %d\n", $$, $w;
+    printf $h "pid %d, width %d, pgid %d\n", $$, $w, $pgid;
     $h->flush;
     rename $tmp, "$lease_dir/$id" or die "heavy: $lease_dir/$id: $!\n";
     return $h;
@@ -573,19 +579,50 @@ my ($limit, @cmd) = @ARGV;
 # hook under `heavy ... git push` may call heavy itself. A nested call takes no machine units, but it is not
 # free: it is charged against the width of the job it runs in. That job's lease (HEAVY_LEASE) names its width W;
 # the nested job takes -w units out of those W (never more than W, and it waits while sibling nested jobs hold
-# them), and its own children draw on what it took. Without a live lease (an outer heavy of an older
-# version, or an environment copied out of a finished job) the command just runs under its own time limit.
-if (($ENV{HEAVY_HELD} // '') =~ /^[1-9]\d*$/) {
-    my $lease = $ENV{HEAVY_LEASE} // '';
-    my $pool = lease_width($lease);
-    unless ($pool) {
-        print STDERR "heavy: already inside a heavy job (pid $ENV{HEAVY_HELD}); running without taking units again\n";
-        umask $orig_umask;
-        alarm $limit;
-        { no warnings 'exec'; exec { $cmd[0] } @cmd; }
-        print STDERR "heavy: $cmd[0]: $!\n";
-        exit 127;
+# them), and its own children draw on what it took. The mark is believed only from inside the job whose live lease
+# it names (see nested_job): a process that merely sets the variables, or copies them from a job that is running or
+# finished, queues for units like any other job. Only an outer heavy of a version that made no leases (an upgrade in
+# progress) gets the command run under its own time limit, as before.
+sub ancestors {    # the pids above this process, nearest first
+    my (%ppid, @up);
+    for (`/bin/ps -Ao pid=,ppid= 2>/dev/null`) { my ($p, $pp) = /^\s*(\d+)\s+(\d+)/ or next; $ppid{$p} = $pp }
+    my $p = $$;
+    while (defined($p = $ppid{$p}) && $p > 1 && @up < 200) { push @up, $p }
+    return @up;
+}
+# 'nested' (and the lease's width) when the lease is live and this process is in its job: in the job's process group, or
+# below its wrapper; 'legacy' when there is no live lease but HEAVY_HELD names a running ancestor that is a heavy of
+# a version that made no leases (an upgrade in progress); otherwise '' and why.
+sub nested_job {
+    my $info = lease_info($ENV{HEAVY_LEASE});
+    if (!$info) {
+        my ($held) = ($ENV{HEAVY_HELD} // '') =~ /^([1-9]\d*)\z/;
+        if (defined $held && grep { $_ == $held } ancestors()) {
+            my $cmd = `/bin/ps -o command= -p $held 2>/dev/null`;
+            return ('legacy') if $cmd =~ m{(?:^|[\s/])heavy(?:\s|$)};
+        }
+        return ('', 'HEAVY_LEASE names no live lease');
     }
+    return ('nested', $info->{width}) if defined $info->{pgid} && getpgrp() == $info->{pgid};
+    return ('nested', $info->{width}) if grep { $_ == $info->{pid} } ancestors();
+    return ('', 'this process is not in the job its lease names');
+}
+my ($nested, $detail) = ('', '');
+if (($ENV{HEAVY_HELD} // '') =~ /^[1-9]\d*$/) {
+    ($nested, $detail) = nested_job();
+    print STDERR "heavy: HEAVY_HELD is set, but $detail; queueing like any other job\n" unless $nested;
+}
+if ($nested eq 'legacy') {
+    print STDERR "heavy: already inside the job of an older heavy (pid $ENV{HEAVY_HELD}); running without taking units again\n";
+    umask $orig_umask;
+    alarm $limit;
+    { no warnings 'exec'; exec { $cmd[0] } @cmd; }
+    print STDERR "heavy: $cmd[0]: $!\n";
+    exit 127;
+}
+if ($nested eq 'nested') {
+    my $pool = $detail;
+    my $lease = $ENV{HEAVY_LEASE};
     if ($width > $pool) {
         print STDERR "heavy: -w $width is more than the $pool unit", ($pool == 1 ? '' : 's'), " of the job it runs in; taking $pool\n"
             if $explicit_width;
@@ -618,7 +655,7 @@ if (($ENV{HEAVY_HELD} // '') =~ /^[1-9]\d*$/) {
         Time::HiRes::sleep($npoll);
     }
     my $nested_lease = "$lease.n$$";
-    my $lease_fh = make_lease($nested_lease, $width);
+    my $lease_fh = make_lease($nested_lease, $width, getpgrp());
     my $cpid = fork // die "heavy: fork: $!\n";
     if ($cpid == 0) {
         $ENV{HEAVY_LEASE} = $nested_lease;
@@ -789,9 +826,12 @@ sub tty_to {
 }
 clear_stale_leases();
 my $job_id = "$$." . time;
-my $lease_fh = make_lease($job_id, $width);
+# The lease names the job's process group, which is the child's pid: it is written once the child exists, and the child
+# waits for it before it runs the command, so a nested heavy never finds the job without its lease.
+pipe(my $lease_ready_r, my $lease_ready_w) or die "heavy: pipe: $!\n";
 my $pid = fork // die "heavy: fork: $!\n";
 if ($pid == 0) {
+    close $lease_ready_w;
     setpgrp(0, 0);
     tty_to($$) if $hand_tty;
     my $nice = getpriority(0, 0);
@@ -799,13 +839,18 @@ if ($pid == 0) {
     $ENV{HEAVY_HELD} = getppid();   # marks the job: a nested heavy is charged against its lease (see above)
     $ENV{HEAVY_LEASE} = $job_id;    # the units a nested heavy draws on
     $ENV{HEAVY_JOB} = $job_id;      # inherited by everything the job starts, so the sweep finds it wherever it went
+    POSIX::_exit(1) unless sysread($lease_ready_r, my $go, 1);    # heavy is gone, or could not make the lease
     umask $orig_umask;
     alarm $limit;
     { no warnings 'exec'; exec { $cmd[0] } @cmd; }
     print STDERR "heavy: $cmd[0]: $!\n";
     POSIX::_exit(127);
 }
+close $lease_ready_r;
 setpgrp($pid, $pid);   # also from here, so a signal that arrives before the child's own call still finds the group
+my $lease_fh = make_lease($job_id, $width, $pid);
+syswrite $lease_ready_w, 'g';
+close $lease_ready_w;
 my $stopping = 0;
 my ($status, $overran);
 

@@ -83,6 +83,12 @@ arrival order),
 and its own children draw on what it took. A wrapper that starts one `heavy -w 1` per child under an outer `-w 3` job runs
 three of them at a time.
 
+The nested mark is checked, not trusted. `HEAVY_HELD` and `HEAVY_LEASE` are believed only from inside the job whose
+live lease they name (the caller is in that job's process group or has its `heavy` above it). A process that merely sets
+them, or copies them from a job that is running or finished, gets one stderr line and queues for machine units like any
+other job; it is never run bare. For one upgrade window, a call under an older `heavy` that made no leases still runs
+without units.
+
 ### Leftovers
 
 When a job ends (on its own, by its limit, or on a signal), `heavy` stops what it left behind (TERM, then KILL after

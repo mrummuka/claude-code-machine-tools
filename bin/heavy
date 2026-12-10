@@ -344,22 +344,25 @@ sub busy {
     return '';
 }
 
-# Take $width free units at once, or none: returns their handles, or undef and how many were
-# free. Only the first in line calls this. Two jobs can both see themselves first for the moment
-# a ticket takes to appear (near-simultaneous arrivals, a re-rank); then they may split the free
-# units, both fail, and the next poll sorts them out: a lost poll, never a shared unit.
-sub take_units {
+# Take $want free locks at once from the files $path->(1) .. $path->($n), or none: returns their
+# handles, or undef and how many were free. For the machine's units only the first in line calls
+# this. Two jobs can both see themselves first for the moment a ticket takes to appear
+# (near-simultaneous arrivals, a re-rank); then they may split the free units, both fail, and the
+# next poll sorts them out: a lost poll, never a shared unit.
+sub take_locks {
+    my ($path, $n, $want) = @_;
     my @got;
-    for my $i (1 .. $units) {
-        open(my $h, '+>>', unit_file($i)) or die "heavy: " . unit_file($i) . ": $!\n";
-        if (flock($h, LOCK_EX | LOCK_NB)) { push @got, $h; last if @got == $width }
+    for my $i (1 .. $n) {
+        open(my $h, '+>>', $path->($i)) or die "heavy: " . $path->($i) . ": $!\n";
+        if (flock($h, LOCK_EX | LOCK_NB)) { push @got, $h; last if @got == $want }
         else { close $h }
     }
-    return \@got if @got == $width;
+    return \@got if @got == $want;
     my $free = @got;
     close $_ for @got;
     return (undef, $free);
 }
+sub take_units { take_locks(\&unit_file, $units, $width) }
 
 require Cwd;
 my $cwd = Cwd::getcwd() // '?';

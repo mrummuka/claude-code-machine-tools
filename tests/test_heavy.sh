@@ -329,13 +329,14 @@ wait
 # A job declares its width with -w; heavy samples the CPU of the job's whole process tree and
 # compares. These cases use busy loops under a declared width of 1, never a real workload.
 export HEAVY_SAMPLE=0.4 HEAVY_OVERRUN_WINDOW=1.2 HEAVY_THROTTLE_PERIOD=0.2
-# burn N SECONDS OUT [PIDFILE]: N busy loops for SECONDS of wall time; each appends its CPU seconds to OUT
+# burn N SECONDS OUT [PIDFILE]: N busy loops (BURN_SETSID=1: each in a session of its own, outside the job's group) for SECONDS of wall time; each appends its CPU seconds to OUT
 # (and its pid to PIDFILE). The burn prints nothing itself.
 cat > "$T/burn.sh" <<'BURN'
 n=$1 secs=$2 out=$3 pids=${4:-/dev/null}
 for i in $(seq "$n"); do
   perl -MTime::HiRes=time -e '
     my ($secs, $out, $pids) = @ARGV;
+    if ($ENV{BURN_SETSID}) { require POSIX; POSIX::setsid() }
     open my $p, ">>", $pids or die; print $p "$$\n"; close $p;
     my $end = time + $secs; 1 while time < $end;
     open my $f, ">>", $out or die; printf $f "%.2f\n", (times)[0] + (times)[1]; close $f;' "$secs" "$out" "$pids" &
@@ -359,6 +360,8 @@ fresh throttle
 "$BIN" -w 1 30 sh "$T/burn.sh" 3 6 "$T/thr.cpu" 2>"$T/thr.err"; check "a throttled job keeps its exit status" $? 0
 thr=$(cpu_total "$T/thr.cpu")
 grep -q "throttl" "$T/thr.err"; check "throttling is announced" $? 0
+grep -q "the job ran throttled for" "$T/thr.err"; check "a throttled job says so when it ends" $? 0
+grep -q "ran throttled" "$T/free.err"; check "a job that was only warned about does not claim it was throttled" $? 1
 if lt "$thr" "$(perl -e 'printf "%.1f", $ARGV[0] * 0.7' "$free")"; then ok "throttling brings the tree's CPU down (free $free CPU s, throttled $thr CPU s)"
 else bad "throttling did not bring the CPU down (free $free CPU s, throttled $thr CPU s)"; fi
 
@@ -400,17 +403,41 @@ sleep 0.5
 alive=0; for p in $(cat "$T/te.pids"); do kill -0 "$p" 2>/dev/null && alive=$((alive + 1)); done
 check "a throttled job's processes are gone after the time limit" "$alive" 0
 
-# heavy killed with -9 while it holds the tree stopped: nothing stays stopped.
+# Workers that left the job's process group (a runner that starts each worker in a session of its own) are throttled too.
+fresh throttleout
+: >"$T/to.cpu"
+BURN_SETSID=1 "$BIN" -w 1 30 sh "$T/burn.sh" 3 6 "$T/to.cpu" 2>/dev/null; check "a throttled job with workers outside its group keeps its exit status" $? 0
+to=$(cpu_total "$T/to.cpu")
+if lt "$to" "$(perl -e 'printf "%.1f", $ARGV[0] * 0.7' "$free")"; then ok "throttling reaches workers outside the process group (free $free CPU s, throttled $to CPU s)"
+else bad "workers outside the group were not throttled (free $free CPU s, throttled $to CPU s)"; fi
+
+# heavy killed with -9 while it holds the tree stopped: nothing stays stopped. The workers are outside the job's group,
+# so the kernel's own "orphaned group" continue does not reach them: only the helper can.
 fresh deadman
 : >"$T/dm.pids"
-"$BIN" -w 1 30 sh "$T/burn.sh" 3 8 "$T/dm.cpu" "$T/dm.pids" 2>/dev/null &
+BURN_SETSID=1 "$BIN" -w 1 30 sh "$T/burn.sh" 3 8 "$T/dm.cpu" "$T/dm.pids" 2>/dev/null &
 hp=$!
 for _ in $(seq 60); do case $("$BIN" --status) in *"throttled to "*) break ;; esac; sleep 0.2; done
+sleep 0.3
 kill -KILL "$hp"; wait "$hp" 2>/dev/null
 sleep 1.5
 stopped=0; for p in $(cat "$T/dm.pids"); do case $(ps -o stat= -p "$p" 2>/dev/null) in T*) stopped=$((stopped + 1)) ;; esac; done
 check "after heavy dies with -9, none of its throttled tree stays stopped" "$stopped" 0
 for p in $(cat "$T/dm.pids"); do kill "$p" 2>/dev/null; done
+# ... also when heavy and its whole process group are killed together
+fresh deadman2
+: >"$T/dm2.pids"
+set -m
+BURN_SETSID=1 "$BIN" -w 1 30 sh "$T/burn.sh" 3 8 "$T/dm.cpu" "$T/dm2.pids" 2>/dev/null &
+hp=$!
+set +m
+for _ in $(seq 60); do case $("$BIN" --status) in *"throttled to "*) break ;; esac; sleep 0.2; done
+sleep 0.3
+kill -KILL -- "-$hp" 2>/dev/null; wait "$hp" 2>/dev/null
+sleep 1.5
+stopped=0; for p in $(cat "$T/dm2.pids"); do case $(ps -o stat= -p "$p" 2>/dev/null) in T*) stopped=$((stopped + 1)) ;; esac; done
+check "after heavy and its group are killed together, none of the tree stays stopped" "$stopped" 0
+for p in $(cat "$T/dm2.pids"); do kill "$p" 2>/dev/null; done
 
 # --- nested jobs are charged against the job they run in ----------------------------------------------
 export -f job; export LOG BIN
@@ -425,6 +452,17 @@ fresh nestpool2
 HEAVY_UNITS=4 "$BIN" -w 2 30 bash -c 'job "$BIN" A 1.5 -w 1 & job "$BIN" B 1.5 -w 1 & job "$BIN" C 1.5 -w 1 & wait'
 check "three nested -w 1 jobs inside a -w 2 job run two at a time" "$(overlap | cut -d' ' -f1)" max=2
 
+# Nested waiters look often: four 1 s jobs one at a time take about 4 s, not 4 polls of HEAVY_POLL.
+fresh nestfast
+t0=$(now)
+HEAVY_POLL=5 HEAVY_UNITS=4 "$BIN" -w 1 60 bash -c 'for i in 1 2 3 4; do "$BIN" -w 1 30 sleep 1 & done; wait'
+t1=$(now)
+if perl -e 'exit($ARGV[1] - $ARGV[0] < 7 ? 0 : 1)' "$t0" "$t1"; then ok "four nested 1 s jobs under a width of 1 run back to back, not at the poll interval"
+else bad "nested jobs waited for the poll interval ($t0 -> $t1)"; fi
+# A wide nested job waiting is not starved by a later narrow one.
+fresh nestfair
+HEAVY_UNITS=4 "$BIN" -w 2 30 bash -c 'job "$BIN" A 1.2 -w 1 & sleep 0.2; job "$BIN" B 0.3 -w 2 & sleep 0.2; job "$BIN" C 0.3 -w 1 & wait'
+check "a waiting wide nested job is served before a later narrow one" "$(overlap | cut -d' ' -f2)" order=A,B,C
 # A nested job's own children draw on what the nested job holds, not on the outer pool again.
 fresh nestdeep
 HEAVY_UNITS=4 "$BIN" -w 1 30 "$BIN" -w 1 20 "$BIN" -w 1 10 true 2>/dev/null; check "a heavy inside a heavy inside a heavy does not deadlock" $? 0
@@ -459,7 +497,13 @@ if [ -x "$T/msleep" ]; then
   HEAVY_SAMPLE=30 "$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec \$ARGV[0], q(30)" "$1" & echo $! >"$2"; sleep 0.2' sh "$T/msleep" "$T/sw5.pid" 2>"$T/sw5.err"
   sleep 0.3
   if kill -0 "$(cat "$T/sw5.pid")" 2>/dev/null; then bad "a detached child showing its environment outlived the job"; kill -KILL "$(cat "$T/sw5.pid")"; else ok "the HEAVY_JOB marker finds a detached child before any sample saw it"; fi
+  # An app the job opened carries the marker too (open and osascript pass the environment on): the keep list protects it.
+  HEAVY_KEEP="msleep" HEAVY_SAMPLE=30 "$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec \$ARGV[0], q(30)" "$1" & echo $! >"$2"; sleep 0.2' sh "$T/msleep" "$T/sw6.pid" 2>"$T/sw6.err"
+  sleep 0.3
+  if kill -0 "$(cat "$T/sw6.pid")" 2>/dev/null; then ok "a process matching HEAVY_KEEP is left alone when only the marker ties it to the job"; kill -KILL "$(cat "$T/sw6.pid")"; else bad "HEAVY_KEEP did not protect the process"; fi
+  check "nothing is reported for a process that was kept" "$(cat "$T/sw6.err")" ""
 fi
+HEAVY_KEEP='(' "$BIN" 5 true 2>/dev/null; check "an invalid HEAVY_KEEP is refused" $? 255
 "$BIN" 30 sh -c 'sleep 30 & echo $! >"$1"; sleep 0.2' sh "$T/sw3.pid" 2>/dev/null
 sleep 0.3
 if kill -0 "$(cat "$T/sw3.pid")" 2>/dev/null; then bad "a background child outlived a normal exit"; kill -KILL "$(cat "$T/sw3.pid")"; else ok "background work of a job that ends on its own is stopped"; fi
@@ -478,6 +522,11 @@ case $st in *"over its width"*) ok "status flags a job over its width" ;; *) bad
 case $st in *"load is above the limit"*"over their width"*) ok "status names the over-width jobs when the load is high" ;; *) bad "status load line: $st" ;; esac
 wait "$hp"
 fresh nostale
+mkdir -p "$HEAVY_DIR/measure"; echo "1 1.00 1 100 ok" >"$HEAVY_DIR/measure/999999"; echo 5 >"$HEAVY_DIR/measure/$$"
+"$BIN" 5 true
+[ -e "$HEAVY_DIR/measure/999999" ]; check "a measure file of a dead job is removed by the next heavy" $? 1
+[ -e "$HEAVY_DIR/measure/$$" ]; check "a measure file of a live process is left alone" $? 0
+rm -f "$HEAVY_DIR/measure/$$"
 check "a finished job leaves no measure file" "$(ls -A "$HEAVY_DIR/measure" 2>/dev/null | wc -l | tr -d ' ')" 0
 unset HEAVY_SAMPLE HEAVY_OVERRUN_WINDOW HEAVY_THROTTLE_PERIOD
 

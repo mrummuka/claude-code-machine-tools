@@ -57,15 +57,19 @@ is reported once on stderr, and then `HEAVY_ENFORCE` decides:
 | `off` | no measuring |
 
 A job within its width prints nothing. `heavy --status` shows `measured 2.9 cores of 1 declared` under each job, and, when
-the machine load is above the limit, names the jobs that are over their width. Sampling costs about 1% of one core while
-a job runs. The estimate misses the CPU of processes that start and end between two samples.
+the machine load is above the limit, names the jobs that are over their width. Sampling costs about 1.5% of one core
+while a job runs, and the sweep at the end adds about 55 ms to every call. A job that was throttled says so when it ends.
+
+The estimate misses the CPU of processes that start and end between two samples, so a driver that starts a short runner
+at a time reads far too low. Start those runners with `heavy -w K` (below): that holds them to the driver's width.
 
 `-w` only means something if the runner agrees with it. Settings that mean "all cores" are the usual cause of an
 overrun: `node --test --test-concurrency=0`, `pytest -n auto`, `make -j` without a number, a Playwright default,
 `--maxWorkers` left out. Give the runner the same number you give `-w`.
 
 A `heavy` called inside a heavy job takes no machine units, but it is charged against the width of the job it runs in: it
-takes `-w` of that job's units (never more than the job holds, and it waits while sibling nested jobs hold the rest),
+takes `-w` of that job's units (never more than the job holds, and it waits, first come first served among the waiters,
+while sibling nested jobs hold the rest),
 and its own children draw on what it took. A wrapper that starts one `heavy -w 1` per child under an outer `-w 3` job runs
 three of them at a time.
 
@@ -77,6 +81,10 @@ and processes that left the job's process group (a runner whose workers start th
 the sampler's memory of the tree, and a `HEAVY_JOB` marker in the job's environment find them. **macOS shows no
 environment for Apple's own binaries** (`sleep`, `perl`, `zsh`), so one of those that left the group between two samples
 is missed; `mine` has the same blind spot. `HEAVY_SWEEP=off` leaves leftovers alone, for a job that starts a daemon on purpose.
+An app the job opened (`open` passes the environment on) is left alone when only the marker ties it to the job: `HEAVY_KEEP`
+is the pattern of commands to keep, by default what runs from `/Applications`, `/System`, `/Library` and the system `bin`
+directories. Daemons the job started on purpose (an ssh ControlPersist master, a Gradle daemon) are stopped like any other
+leftover and start again at the next call.
 
 ## Install
 

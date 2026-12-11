@@ -26,7 +26,7 @@ sub main {
     unless (ref $q) { print $err "heavy log: $q\nusage: heavy log [-n N|all] [--since TIME] [--ev EVENTS] [--class CLASS] [--mine | --session KEY] [--cmd COMMAND] [--calls] [--json | --summary]\n"; return 2 }
 
     my $which = $q->{calls} ? 'calls' : 'decisions';
-    my @gen = reverse Heavy::Log::generations($which);    # newest first
+    my @gen = reverse grep { -e $_ || -l $_ } Heavy::Log::generation_paths($which);    # newest first; what is there but is not a file is said below
     unless (@gen) { print $err "heavy log: no $which log yet (" . Heavy::Log::state_dir() . ")\n"; return 0 }
 
     my @need;    # substrings a line must hold

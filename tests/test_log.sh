@@ -252,6 +252,15 @@ check "quick: ... but has the shape" "$(jf "$D" shape job.quick)" "true --token 
 HEAVY_LOG=redacted "$BIN" --quick 5 true --token s3cr3t-fake -H 'Authorization: Bearer fake-bearer-1' https://u:p4ss@host.example/x
 check "quick: in redacted mode, no secret is in the log either" "$(grep -c -e s3cr3t-fake -e fake-bearer-1 -e p4ss "$D")" 0
 case "$(jf "$D" cmd job.quick)" in "true --token <redacted> -H"*) ok "quick: ... and cmd says what ran, redacted" ;; *) bad "quick: cmd '$(jf "$D" cmd job.quick)'" ;; esac
+# a heavy under heavy --quick: the record has the shape of the command it wraps, and no word of its quoted values
+fresh q9d
+CLAUDE_CODE_SESSION_ID=sess-q9d "$BIN" --quick 20 "$BIN" 5 git -c 'user.name=Alice zorblux' --version >/dev/null 2>&1
+check "quick: a wrapped command is one record" "$(nrec "$D" job.quick)" 1
+check "quick: ... no word of its quoted value is in the log file" "$(grep -c zorblux "$D")" 0
+check "quick: ... nor in the output of heavy log" "$("$BIN" log -n all | grep -c zorblux)" 0
+check "quick: ... nor in heavy log --json" "$("$BIN" log -n all --json | grep -c zorblux)" 0
+case "$("$BIN" log -n all | head -1)" in *"  git -c --version <1>  wrapped/"*) ok "quick: ... and its shape is the wrapped command's" ;; *) bad "quick: wrapped shape: $("$BIN" log -n all | head -1)" ;; esac
+
 # the settings heavy takes out of the environment before the job still count as set
 fresh q9c
 HEAVY_TEST_QUICK_WALL=0.5 HEAVY_TEST_QUICK_CORES=9 HEAVY_TEST_NO_HELPER=1 "$BIN" --quick 5 true

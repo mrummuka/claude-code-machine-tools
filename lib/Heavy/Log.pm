@@ -103,11 +103,12 @@ sub max_size {
 }
 
 # The files of one log that exist, the oldest first: .3, .2, .1 and the current one.
-sub generations {
+sub generation_paths {
     my ($which) = @_;
     my $f = state_dir() . '/' . $FILE{$which};
-    return grep { -f $_ } ("$f.3", "$f.2", "$f.1", $f);
+    return ("$f.3", "$f.2", "$f.1", $f);
 }
+sub generations { return grep { -f $_ } generation_paths(@_) }
 
 # The session key (heavy-v2.md 4.4): claude:<id>, else tty:<name> for a person in a terminal, else none.
 sub session_key {

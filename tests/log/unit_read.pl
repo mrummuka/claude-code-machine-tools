@@ -236,5 +236,22 @@ sub shapes { my ($o) = @_; return join '|', map { /  (?:\S+)  (?:\S+)  (.*?)(?: 
     ($o) = run('--json', '-n', 'all');
     like($o, qr/\\u0000b\\u001b/, '--json keeps the record as stored');
 }
+{
+    # a decisions.jsonl that is not a file (a directory, a FIFO) is an error, not "no log yet"
+    system('rm', '-rf', $S); mkdir $S, 0700;
+    mkdir "$S/decisions.jsonl";
+    my ($o, $e, $rc) = run('-n', 'all');
+    is($rc, 1, 'a directory in place of the log: exit 1');
+    like($e, qr/^heavy log: cannot read \S*decisions\.jsonl: not a regular file$/m, '... and says so on stderr');
+    rmdir "$S/decisions.jsonl";
+    POSIX::mkfifo("$S/decisions.jsonl", 0600) or die;
+    ($o, $e, $rc) = run('-n', 'all');
+    is($rc, 1, 'a FIFO in place of the log: exit 1, without blocking');
+    like($e, qr/not a regular file/, '... and says so');
+    unlink "$S/decisions.jsonl";
+    ($o, $e, $rc) = run('-n', 'all');
+    is($rc, 0, 'nothing there at all: exit 0');
+    like($e, qr/no decisions log yet/, '... "no log yet"');
+}
 sub slurp { my $f = shift; open my $h, '<', $f or return ''; local $/; my $t = <$h>; return $t }
 done();

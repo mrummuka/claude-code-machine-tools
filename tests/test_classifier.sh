@@ -39,9 +39,9 @@ case "$(first -- 'heavy -w 3 600 mvn test')" in "wrapped  "*) ok "classify: a co
 case "$(first mvn test)" in "heavy  "*) ok "classify: words without -- are the command" ;; *) bad "classify: words without --" ;; esac
 "$BIN" classify --json -- 'mvn test' | perl -MJSON::PP -e 'my $j = decode_json(join "", <STDIN>); exit($j->{verdict} eq "heavy" && $j->{width} == 3 && @{$j->{findings}} == 1 ? 0 : 1)'
 check "classify --json: a JSON object with the verdict, width and findings" $? 0
-for c in 'mvn test' 'heavy 5 git -c "a b" status' 'cd x && npm test | tee log'; do
-  "$BIN" classify --json -- "$c" | perl -MJSON::PP -e 'my $j = decode_json(join "", <STDIN>); my $n = 0; for my $k (qw(words at)) { $n++ if exists $j->{$k}; $n += exists $_->{$k} ? 1 : 0 for @{$j->{findings}} } exit($n)'
-  check "classify --json: no internal words or at key (the log's and the guard's, not part of the output): $c" $? 0
+for c in 'mvn test' 'heavy 5 git -c "a b" status' 'cd x && npm test | tee log' 'heavy -w 3 1800 mvn test -T 3' 'heavy --quick 60 mvn test'; do
+  "$BIN" classify --json -- "$c" | perl -MJSON::PP -e 'my $j = decode_json(join "", <STDIN>); my $n = 0; for my $k (qw(words at declared_limit quick_at)) { $n++ if exists $j->{$k}; $n += exists $_->{$k} ? 1 : 0 for @{$j->{findings}} } exit($n)'
+  check "classify --json: no internal words, at, declared_limit or quick_at key (the log's and the guard's, not part of the output): $c" $? 0
 done
 case "$("$BIN" classify -- "$BIN 600 mvn test" | head -1)" in "wrapped  "*) ok "classify: the heavy that is running is the wrapper, by its own path" ;; *) bad "classify: the running heavy by path (got '$("$BIN" classify -- "$BIN 600 mvn test" | head -1)')" ;; esac
 case "$("$BIN" classify -- "$T/other/heavy 600 mvn test" | head -1)" in "unknown  "*) ok "classify: a heavy at another path is not the wrapper" ;; *) bad "classify: heavy at another path" ;; esac

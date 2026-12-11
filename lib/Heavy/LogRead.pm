@@ -211,7 +211,7 @@ sub format_line {
     for my $k (Heavy::Log::field_order(), sort keys %$r) {
         next if $skip{$k} || !exists $r->{$k};
         my $v = delete $r->{$k};
-        push @kv, "$k=" . (ref $v eq 'ARRAY' ? join(',', @$v) : ref $v ? '?' : JSON::PP::is_bool($v) ? ($v ? 'true' : 'false') : $v);
+        push @kv, "$k=" . (JSON::PP::is_bool($v) ? ($v ? 'true' : 'false') : ref $v eq 'ARRAY' ? join(',', @$v) : ref $v ? '?' : $v);
     }
     return printable(join('  ', @out) . (@kv ? '  ' . join(' ', @kv) : ''));
 }

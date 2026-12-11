@@ -207,5 +207,17 @@ sub shapes { my ($o) = @_; return join '|', map { /  (?:\S+)  (?:\S+)  (.*?)(?: 
     is($o, '', '... no output');
     like($e, qr/no decisions log yet/, '... and a line on stderr saying so');
 }
+{
+    # an unreadable log is said so, and is not "no records"
+    mkdir $S, 0700;
+    put('decisions.jsonl', rec(10, 'job.quick', 'claude:a', '"wall":1'));
+    chmod 0000, "$S/decisions.jsonl";
+    my ($o, $e, $rc) = run('-n', 'all');
+    chmod 0600, "$S/decisions.jsonl";
+    isnt($rc, 0, 'an unreadable log exits non-zero');
+    like($e, qr/^heavy log: cannot read \S*decisions\.jsonl: /m, '... and says which file on stderr');
+    ($o, $e, $rc) = run('-n', 'all');
+    is($rc, 0, 'readable again: exit 0');
+}
 sub slurp { my $f = shift; open my $h, '<', $f or return ''; local $/; my $t = <$h>; return $t }
 done();

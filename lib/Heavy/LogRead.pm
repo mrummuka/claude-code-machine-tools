@@ -43,10 +43,11 @@ sub main {
 
     my (@keep, %by_ev, %by_class, %by_sess, $count, $first, $last, $damaged);
     $damaged = 0;
+    my $unreadable = '';
     my $limit = $q->{summary} || $q->{n} eq 'all' ? undef : $q->{n};
     for my $file (@gen) {
         last if defined $since && ((stat $file)[9] // 0) < $since;    # an older file than the period: so are the rest
-        my $done = each_line_reverse($file, sub {
+        my $done = each_line_reverse($file, \$unreadable, sub {
             my ($line) = @_;
             unless ($line =~ /^\{"t":(\d+(?:\.\d+)?),"ev":"([^"]*)".*\}\z/s) { $damaged++ if $line =~ /\S/; return 1 }
             my ($t, $ev) = ($1, $2);
@@ -78,7 +79,8 @@ sub main {
         }
     }
     print $err "$damaged damaged line" . ($damaged == 1 ? '' : 's') . " skipped\n" if $damaged && !$q->{summary};
-    return 0;
+    print $err $unreadable if length $unreadable;
+    return length $unreadable ? 1 : 0;
 }
 
 sub parse {
@@ -161,11 +163,16 @@ sub ev_wanted {
     return 0;
 }
 
-# Calls $cb with the lines of a file, the last one first, until it returns false. Returns false when $cb stopped it.
+# Calls $cb with the lines of a file, the last one first, until it returns false. Returns false when $cb stopped it. A file that
+# is there but cannot be read is said so in $$unreadable (a file that is not there is no records, and no news).
 sub each_line_reverse {
-    my ($path, $cb) = @_;
-    sysopen(my $h, $path, Fcntl::O_RDONLY() | Fcntl::O_NONBLOCK()) or return 1;
-    return 1 unless -f $h;
+    my ($path, $unreadable, $cb) = @_;
+    my $h;
+    unless (sysopen($h, $path, Fcntl::O_RDONLY() | Fcntl::O_NONBLOCK())) {
+        $$unreadable .= "heavy log: cannot read $path: $!\n" unless $!{ENOENT};
+        return 1;
+    }
+    unless (-f $h) { $$unreadable .= "heavy log: cannot read $path: not a regular file\n"; return 1 }
     my $pos = -s $h;
     my $carry = '';
     while ($pos > 0) {

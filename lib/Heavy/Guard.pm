@@ -21,13 +21,17 @@ use Heavy::Log;
 use Heavy::Prefilter;
 
 our $STAGE = 'start';
+our %CTX;    # sess, cwd and tool_use_id of the call, once read: what a guard.error is filed under
 my $LIMIT = 1 << 20;    # the most of the input that is read: a hook payload is a few KiB, and a command over this is not looked at
 
 # Where the failure test hooks in: HEAVY_GUARD_FAULT=<stage> makes that stage die, for the fail-open tests. Only with HEAVY_TEST=1,
 # so that a stray variable never breaks a real guard.
 sub fault {
     my ($stage) = @_;
-    die "fault injected in $stage\n" if $ENV{HEAVY_TEST} && ($ENV{HEAVY_GUARD_FAULT} // '') eq $stage;
+    return unless $ENV{HEAVY_TEST};
+    my $want = $ENV{HEAVY_GUARD_FAULT} // '';
+    select(undef, undef, undef, 30) if $want eq 'hang';
+    die "fault injected in $stage\n" if $want eq $stage;
 }
 
 # run(root, args...): the exit code, always 0.
@@ -50,7 +54,7 @@ sub run {
     unless (eval { $out = body($root, $post); 1 }) {
         my $e = $@;
         my $code = Heavy::Guard::short_error($e);
-        eval { Heavy::Log::event('guard.error', stage => $STAGE, error => $code) };
+        eval { Heavy::Log::event('guard.error', stage => $STAGE, error => $code, %CTX) };
         warn "heavy-guard: $STAGE: $code; the call is passed\n";
         $out = undef;
     }
@@ -76,7 +80,7 @@ sub body {
     while ((my $n = sysread(STDIN, $raw, 65536, length $raw)) && length $raw < $LIMIT) { }
     return undef unless defined $raw;
     unless ($raw =~ /\A\s*\{/) {
-        Heavy::Log::event('guard.error', stage => 'input', error => length $raw ? 'not json' : 'empty input');
+        Heavy::Log::event('guard.error', stage => 'input', error => length $raw ? 'not json' : 'empty input', sess => 'none');
         warn "heavy-guard: input: " . (length $raw ? 'not json' : 'empty') . "; the call is passed\n";
         return undef;
     }
@@ -85,6 +89,7 @@ sub body {
     my ($sid) = $raw =~ /"session_id"\s*:\s*"([\w-]{1,100})"/;
     my $sess = defined $sid ? "claude:$sid" : 'none';
     my ($cwd) = $raw =~ m{"cwd"\s*:\s*"(/[^"\\]{0,500})"};
+    %CTX = (tool_use_id => $id, sess => $sess, cwd => $cwd);
     return post($root, $raw, $id, $sess, $cwd, $conf) if $post;
 
     return undef unless $raw =~ /"command"\s*:\s*"/g;

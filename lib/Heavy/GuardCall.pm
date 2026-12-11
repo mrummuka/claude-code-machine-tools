@@ -95,7 +95,6 @@ sub call {
     $fault->('classify');
     require Heavy::Classify;
     require Heavy::Shape;
-    require Heavy::Suggest;
     my $r = Heavy::Classify::classify($text, cwd => $cwd, config_dir => $ctx->{config}, units => $ENV{HEAVY_UNITS}, heavy_path => $ctx->{root} . '/bin/heavy');
 
     $Heavy::Guard::STAGE = 'decide';
@@ -103,9 +102,10 @@ sub call {
     my $d = decide($r, bg => $bg, session => $ctx->{sess});
     my $mode = $ctx->{conf}{mode};
     my ($msg, @advice);
+    $Heavy::Guard::STAGE = 'suggest';
+    $fault->('suggest');
+    require Heavy::Suggest;
     if ($d->{action} eq 'deny') {
-        $Heavy::Guard::STAGE = 'suggest';
-        $fault->('suggest');
         my ($top) = grep { $_->{code} eq $d->{code} } @{ $d->{offs} };
         $msg = Heavy::Suggest::message({ code => $d->{code}, offs => $d->{offs}, text => $text, sum => $r, bg => $bg, timeout_ms => $timeout,
                                          extra => $top->{extra}, overrides => $d->{overrides} });

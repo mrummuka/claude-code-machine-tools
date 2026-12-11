@@ -26,12 +26,12 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')";
 has() { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 (no '$3' in: $2)" ;; esac; }
 hasnt() { case "$2" in *"$3"*) bad "$1 ('$3' is in: $2)" ;; *) ok "$1" ;; esac; }
 fresh() { export HEAVY_STATE_DIR="$T/state.$1" HEAVY_CONFIG_DIR="$T/cfg.$1"; S=$HEAVY_STATE_DIR; D=$S/decisions.jsonl; C=$S/calls.jsonl; mkdir -p "$HEAVY_CONFIG_DIR"; unset HEAVY_GUARD_MODE; }
-# jf FILE FIELD [EVENT]: the FIELD of the last record (of EVENT) in FILE, "-" when it has none
+# jf FILE FIELD [EVENT]: the FIELD of the last record (of EVENT) in FILE, "-" when it has none or the record lacks the field
 jf() {
   perl -MJSON::PP -e '
     my ($file, $field, $ev) = @ARGV; my $v;
     open my $h, "<", $file or do { print "-\n"; exit };
-    while (<$h>) { my $r = eval { decode_json($_) } or next; next if defined $ev && length $ev && ($r->{ev} // "") ne $ev; $v = $r->{$field} if exists $r->{$field} }
+    while (<$h>) { my $r = eval { decode_json($_) } or next; next if defined $ev && length $ev && ($r->{ev} // "") ne $ev; $v = $r->{$field} }
     print defined $v ? (JSON::PP::is_bool($v) ? ($v ? 1 : 0) : ref $v ? join(",", @$v) : $v) : "-", "\n";' "$1" "$2" "${3:-}"
 }
 nrec() { perl -MJSON::PP -e 'my ($f, $ev) = @ARGV; $ev = undef unless defined $ev && length $ev; my $n = 0; open my $h, "<", $f or do { print "0\n"; exit }; while (<$h>) { my $r = eval { decode_json($_) } or next; $n++ if !defined $ev || ($r->{ev} // "") eq $ev } print "$n\n"' "$1" "${2:-}"; }
@@ -229,6 +229,187 @@ pay 'mvn test' bg=1 timeout=600000 id=toolu_t1; run
 check "the call's own flags are read: background" "$(jf "$D" bg guard.would_deny)" 1
 printf '%s' '{"tool_name":"Bash","tool_input":{"description":"x"},"session_id":"s","tool_use_id":"toolu_nocmd"}' >"$T/nocmd"; run "$T/nocmd"
 check "a Bash call with no command: exit 0, nothing on stdout" "$RC/$OUT" "0/"
+
+
+# --- fail-open: whatever goes wrong, the call goes on ---------------------------------------------------------------------------
+# silent MODE: the guard in MODE on `mvn test` says nothing, exits 0, leaves at most one line on stderr
+silent() {
+  local name=$1; shift
+  [ "$RC" = 0 ]; check "$name: exit 0" "$?" 0
+  check "$name: nothing on stdout" "$OUT" ""
+  check "$name: at most one line on stderr" "$([ "$(printf '%s' "$ERR" | grep -c .)" -le 1 ] && echo yes)" yes
+}
+fresh open
+printf 'mode = enforce\n' >"$HEAVY_CONFIG_DIR/guard.conf"
+pay 'mvn test' id=toolu_f0
+HEAVY_LIB="$T/no-such-lib" run
+silent "a missing library"
+has "a missing library: one line says so" "$ERR" "heavy-guard: cannot run"
+broken_lib() { mkdir -p "$T/$1"; cp -R "$ROOT/lib" "$T/$1/lib"; cp -R "$ROOT/share" "$T/$1/share"; printf '%s\n' "$3" >"$T/$1/lib/Heavy/$2.pm"; }
+broken_lib cls Classify 'package Heavy::Classify; die "classifier is broken\n";'
+HEAVY_LIB="$T/cls/lib" run
+silent "a classifier that dies"
+check "a classifier that dies: guard.error with the stage" "$(jf "$D" stage guard.error)" classify
+broken_lib log Log 'package Heavy::Log; use strict; $x = ;'
+HEAVY_LIB="$T/log/lib" run
+silent "a log module that does not compile"
+broken_lib sug Suggest 'package Heavy::Suggest; die "suggest is broken\n";'
+HEAVY_LIB="$T/sug/lib" run
+silent "a message builder that dies (enforce mode: no deny)"
+check "... guard.error says where" "$(jf "$D" stage guard.error)" suggest
+export HEAVY_TEST=1
+for stage in read prefilter log json classify decide suggest; do
+  rm -f "$D" "$C"; HEAVY_GUARD_FAULT=$stage run
+  silent "fault in stage $stage"
+  [ "$stage" = read ] || check "fault in stage $stage: guard.error names it" "$(jf "$D" stage guard.error)" "$stage"
+done
+pay 'mvn test' event=post id=toolu_f0 rc=0; rm -f "$D" "$C"; HEAVY_GUARD_FAULT=post "$GUARD" --agent claude --post <"$T/pay" >"$T/o" 2>"$T/e"; RC=$?; OUT=$(cat "$T/o"); ERR=$(cat "$T/e")
+silent "fault in the post hook"
+check "fault in the post hook: guard.error names it" "$(jf "$D" stage guard.error)" post
+unset HEAVY_TEST
+pay 'mvn test'; rm -f "$D"; HEAVY_GUARD_FAULT=classify run
+check "HEAVY_GUARD_FAULT does nothing without HEAVY_TEST: the call is guarded" "$(dec permissionDecision)" deny
+# a hang ends at the alarm
+export HEAVY_TEST=1
+start=$(date +%s); HEAVY_GUARD_FAULT=hang run; end=$(date +%s)
+silent "a hang"
+check "a hang: ends within 5 s" "$([ $((end - start)) -le 5 ] && echo yes)" yes
+unset HEAVY_TEST
+# the log cannot be written
+fresh nolog
+printf 'mode = enforce\n' >"$HEAVY_CONFIG_DIR/guard.conf"
+: >"$T/a-file"; export HEAVY_STATE_DIR="$T/a-file/state"
+pay 'mvn test'; run
+check "an unwritable log (a file in the path): the deny is still given" "$(dec permissionDecision)/$RC" "deny/0"
+check "an unwritable log: at most one line on stderr" "$([ "$(printf '%s' "$ERR" | grep -c .)" -le 1 ] && echo yes)" yes
+export HEAVY_STATE_DIR="$T/state.nolog"; mkdir -p "$HEAVY_STATE_DIR"; chmod 500 "$HEAVY_STATE_DIR"
+run
+check "a read-only state directory: the deny is still given" "$(dec permissionDecision)/$RC" "deny/0"
+check "a read-only state directory: at most one line on stderr" "$([ "$(printf '%s' "$ERR" | grep -c .)" -le 1 ] && echo yes)" yes
+printf 'mode = observe\n' >"$HEAVY_CONFIG_DIR/guard.conf"; run
+silent "a read-only state directory in observe mode"
+chmod 700 "$HEAVY_STATE_DIR"
+# the classifier's budget: a line too long to follow is unknown, which passes
+fresh budget
+printf 'mode = enforce\n' >"$HEAVY_CONFIG_DIR/guard.conf"
+long=$(perl -e 'print "echo a; " x 30000, "mvn test"')
+pay "$long"; run
+silent "a command too long for the classifier"
+check "a command too long for the classifier: logged as a pass of class unknown" "$(jf "$D" class guard.pass)" unknown
+perl -e 'print "echo ", "a" x 1100000' >"$T/huge.cmd"; pay x file="$T/huge.cmd"; run
+silent "a command over 1 MiB"
+# a symlink where a log should be is not written through
+fresh link
+mkdir -p "$S"; : >"$T/target"; ln -s "$T/target" "$C"
+pay 'ls'; run
+silent "a symlink in place of the calls log"
+check "... is not written through" "$(wc -c <"$T/target" | tr -d ' ')" 0
+
+# --- the hot path, counted --------------------------------------------------------------------------------------------------------
+fresh hot
+trace() { TRACE=$(HEAVY_TRACE=1 perl -e 'alarm shift; exec @ARGV' 20 "$GUARD" --agent claude <"$T/pay" 2>&1 >/dev/null | grep '^heavy-guard trace'); }
+pay 'ls -la'; run; trace    # the first call makes the prefilter; the second is the one that is counted
+check "hot path: a light call loads only the guard's own modules" "$TRACE" "heavy-guard trace: loaded=Heavy/Fs.pm,Heavy/Guard.pm,Heavy/GuardConf.pm,Heavy/Log.pm,Heavy/Prefilter.pm children=0"
+pay 'cat README.md | grep -n foo | wc -l'; trace
+hasnt "hot path: a pipeline of light commands loads no JSON::PP" "$TRACE" "JSON"
+hasnt "hot path: ... no POSIX" "$TRACE" "POSIX"
+hasnt "hot path: ... no Time::HiRes" "$TRACE" "Time/"
+hasnt "hot path: ... no classifier" "$TRACE" "Classify"
+has "hot path: ... and starts no child" "$TRACE" "children=0"
+check "hot path: the second run finds the prefilter made by the first (the rules were not read)" "$(ls "$HEAVY_CONFIG_DIR" | grep -c '^prefilter$')" 1
+pay 'mvn test'; trace
+has "hot path: a call the prefilter matches loads the classifier" "$TRACE" "Heavy/Classify.pm"
+has "hot path: ... and the JSON parser" "$TRACE" "JSON/PP.pm"
+has "hot path: ... and still starts no child" "$TRACE" "children=0"
+# the prefilter follows the rules
+fresh pf
+pay 'mytool run'; run
+check "prefilter: a command no rule knows is not matched" "$(jf "$C" pre call.start)" 0
+printf 'heavy -w 2 -t 300 mytool *\n' >"$HEAVY_CONFIG_DIR/rules"
+pay 'mytool run'; run
+check "prefilter: a new rule of the user's is matched at once (the prefilter is made again)" "$(jf "$C" pre call.start)/$(jf "$D" reason guard.would_deny)" "1/heavy"
+mkdir -p "$T/repo/.git" "$T/repo/.heavy" "$T/repo/sub"; printf 'heavy -w 2 -t 300 repotool *\n' >"$T/repo/.heavy/rules"
+pay 'repotool zzz' cwd="$T/repo/sub"; run
+check "prefilter: a call from a repository with its own rules file is looked at (an untrusted file may tighten)" "$(jf "$C" pre call.start)/$(jf "$D" reason guard.would_deny)" "1/heavy"
+pay 'repotool zzz' cwd="$T/work"; run
+check "prefilter: ... one from elsewhere is not" "$(jf "$C" pre call.start)" 0
+printf 'heavy -w 2 -t 300 mytool *\nbroken line here\n' >"$HEAVY_CONFIG_DIR/rules"
+pay 'mytool run'; run
+check "prefilter: a rules file with a bad line still works" "$(jf "$C" pre call.start)" 1
+
+# --- the calls log: start and end ----------------------------------------------------------------------------------------------
+fresh calls
+pay 'sleep 100' id=toolu_c1 session=sess-c; run
+now=$(date +%s)
+perl -e 'my ($f, $n) = @ARGV; local $/; open my $h, "<", $f or die; my $t = <$h>; close $h; $t =~ s/^\{"t":\d+/{"t":@{[$n - 45]}/; open $h, ">", $f or die; print $h $t' "$C" "$now"
+pay 'sleep 100' event=post id=toolu_c1 session=sess-c rc=0
+"$GUARD" --agent claude --post <"$T/pay" >"$T/o" 2>"$T/e"; RC=$?
+check "post: exit 0, nothing on stdout, nothing on stderr" "$RC/$(cat "$T/o")/$(cat "$T/e")" "0//"
+check "post: a call.end is logged" "$(nrec "$C" call.end)" 1
+check "post: ... with the call id and the session" "$(jf "$C" tool_use_id call.end)/$(jf "$C" sess call.end)" "toolu_c1/claude:sess-c"
+check "post: ... the duration since the start record (45 s, to the second)" "$(jf "$C" dur call.end)" 45
+check "post: ... the exit code the payload has" "$(jf "$C" rc call.end)" 0
+check "post: ... a call over 30 s carries the shape and class of its command" "$(jf "$C" shape call.end)/$(jf "$C" class call.end)" "sleep <1>/light"
+pay 'ls' id=toolu_c2; run
+pay 'ls' event=post id=toolu_c2
+"$GUARD" --agent claude --event post <"$T/pay" >"$T/o" 2>"$T/e"
+check "post (--event post): a short call has a duration and no command fields" "$(jf "$C" tool_use_id call.end)/$(jf "$C" dur call.end)/$(jf "$C" shape call.end)/$(jf "$C" rc call.end)" "toolu_c2/0/-/-"
+pay 'ls' event=post id=toolu_nostart
+"$GUARD" --agent claude --post <"$T/pay" >"$T/o" 2>"$T/e"
+check "post: a call with no start record has an end record with no duration" "$(jf "$C" tool_use_id call.end)/$(jf "$C" dur call.end)" "toolu_nostart/-"
+pay 'ls' event=post tool=Read
+n=$(nrec "$C"); "$GUARD" --agent claude --post <"$T/pay" >"$T/o" 2>"$T/e"
+check "post: another tool leaves no record" "$(nrec "$C")" "$n"
+printf 'mode = off\n' >"$HEAVY_CONFIG_DIR/guard.conf"; pay 'ls' event=post id=toolu_off
+"$GUARD" --agent claude --post <"$T/pay" >"$T/o" 2>"$T/e"
+check "post: mode off leaves no record" "$(nrec "$C")" "$n"
+rm "$HEAVY_CONFIG_DIR/guard.conf"
+pay 'ls' event=post id=toolu_c2; printf '%s' 'not json' | "$GUARD" --agent claude --post >"$T/o" 2>"$T/e"; check "post: garbage input: exit 0" "$?" 0
+"$GUARD" --agent nobody <"$T/pay" >"$T/o" 2>"$T/e"; check "an unknown agent: exit 0, nothing on stdout" "$?/$(cat "$T/o")" "0/"
+"$GUARD" --bogus <"$T/pay" >"$T/o" 2>"$T/e"; check "an unknown option: exit 0, nothing on stdout" "$?/$(cat "$T/o")" "0/"
+"$GUARD" <"$T/pay" >"$T/o" 2>"$T/e"; check "no arguments: exit 0" "$?" 0
+
+# --- many guards at once: no record torn, none lost --------------------------------------------------------------------------------
+fresh conc
+pids=""
+for i in $(seq 12); do
+  ( for j in $(seq 15); do perl "$ROOT/tests/guard/mkpayload.pl" 'mvn test' id="toolu_c${i}_$j" session="sess-$i" | perl -e 'alarm shift; exec @ARGV' 20 "$GUARD" --agent claude >/dev/null 2>&1; done ) & pids="$pids $!"
+done
+wait $pids
+check "12 guards x 15 calls: 180 start records, 180 decisions" "$(nrec "$C" call.start)/$(nrec "$D" guard.would_deny)" "180/180"
+check "... every line of both logs parses, none is empty" "$(perl -MJSON::PP -e 'my $bad = 0; for my $f (@ARGV) { open my $h, "<", $f or die; while (<$h>) { $bad++ unless eval { decode_json($_) } } } print $bad' "$C" "$D")" 0
+check "... every call id once" "$(perl -MJSON::PP -e 'my %s; open my $h, "<", $ARGV[0] or die; while (<$h>) { my $r = decode_json($_); $s{$r->{tool_use_id}}++ } print scalar(keys %s), "/", scalar(grep { $_ > 1 } values %s)' "$C")" "180/0"
+
+# --- nothing of a command's values reaches a log ----------------------------------------------------------------------------------
+fresh leak
+W=ZXQSECRET9
+export HEAVY_TEST=1
+leak_calls() {
+  for mode in observe enforce; do
+    printf 'mode = %s\n' "$mode" >"$HEAVY_CONFIG_DIR/guard.conf"
+    for c in "mvn test -Dpassword=$W" "API_KEY=$W mvn test" "npm run $W" "git push https://user:$W@host/repo.git" "echo '$W' && mvn test" \
+             "heavy -w 3 1800 mvn test -Dtoken=$W" "heavy -w 2 600 pytest --token=$W" "curl -H 'Authorization: Bearer $W' https://example.com" "pytest -k $W" \
+             "bash -c 'mvn test -Dsecret=$W'" "heavy --quick 60 echo $W" "cd $W && mvn test" "vitest --watch --reporter $W"; do
+      pay "$c" id="toolu_$RANDOM" session="sess-leak"; run
+      pay "$c" event=post id="$(jf "$C" tool_use_id call.start)" rc=0
+      "$GUARD" --agent claude --post <"$T/pay" >/dev/null 2>&1
+    done
+  done
+}
+leak_calls
+export HEAVY_NOW_OFFSET=0
+# make the long ones count too: an end record 40 s after the start
+perl -e 'my ($f) = @ARGV; local $/; open my $h, "<", $f or die; my $t = <$h>; close $h; $t =~ s/^\{"t":(\d+)/{"t":@{[$1 - 50]}/mg; open $h, ">", $f or die; print $h $t' "$C"
+for c in "mvn test -Dpassword=$W" "echo $W"; do pay "$c" id=toolu_long; run; perl -e 'my ($f) = @ARGV; local $/; open my $h, "<", $f or die; my $t = <$h>; close $h; $t =~ s/^\{"t":(\d+)(.*toolu_long.*)$/{"t":@{[$1 - 50]}$2/mg; open $h, ">", $f or die; print $h $t' "$C"; pay "$c" event=post id=toolu_long rc=0; "$GUARD" --agent claude --post <"$T/pay" >/dev/null 2>&1; done
+unset HEAVY_TEST
+check "leak: the logs exist and have records" "$([ "$(nrec "$D")" -gt 20 ] && [ "$(nrec "$C")" -gt 20 ] && echo yes)" yes
+check "leak: the word is in no file of the state directory" "$(grep -rlF "$W" "$S" | tr '\n' ' ')" ""
+check "leak: ... nor in the config directory" "$(grep -rlF "$W" "$HEAVY_CONFIG_DIR" | wc -l | tr -d ' ')" 0
+check "leak: heavy log shows none of it" "$("$BIN" log -n all | grep -cF "$W")" 0
+check "leak: ... nor heavy log --json" "$("$BIN" log -n all --json | grep -cF "$W")" 0
+check "leak: ... nor heavy log --calls" "$("$BIN" log -n all --calls --json | grep -cF "$W")" 0
+check "leak: ... nor the key file's directory listing" "$(ls -la "$S" | grep -cF "$W")" 0
+unset W
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

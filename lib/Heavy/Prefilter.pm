@@ -38,14 +38,15 @@ sub read_file {
     my $mtime = (stat $h)[9];
     close $h;
     return unless defined $l1 && $l1 =~ /^v1 (.*)\n\z/s;
+    my $re = $1;
     my @src = defined $l2 ? split(/\t/, $l2 =~ s/\n\z//r) : ();
-    return ($1, \@src, $mtime);
+    return ($re, \@src, $mtime);
 }
 
 sub stale {
     my ($srcs, $mtime) = @_;
     return 1 unless defined $mtime;
-    for my $f (@$srcs) { my $m = (stat $f)[9]; return 1 if defined $m && $m > $mtime }
+    for my $f (@$srcs) { my $m = (stat $f)[9]; return 1 if defined $m && $m >= $mtime }
     return 0;
 }
 
@@ -62,7 +63,9 @@ sub build {
         for my $h (keys %{ $idx->{by} }) { $head{$h} = 1 if grep { $_->{verdict} ne 'light' } @{ $idx->{by}{$h} } }    # a light head cannot start work
         $all = 1 if grep { $_->{verdict} ne 'light' } @{ $idx->{wild} };
     };
-    $take->(Heavy::Rules::builtin());
+    my $builtin = Heavy::Rules::builtin();
+    die "the built-in rules cannot be read\n" if @{ $builtin->{errors} };    # a prefilter made from nothing would clear every call
+    $take->($builtin);
     my $user = Heavy::Rules::slurp("$config/rules");
     if (defined $user) { $take->(Heavy::Rules::index_rules(Heavy::Rules::parse_text($user, 'u')->{rules})) }
     my $trusted = Heavy::Rules::slurp("$config/trusted") // '';

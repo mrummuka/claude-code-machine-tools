@@ -47,7 +47,9 @@ sub classify {
     my $r = Heavy::Classify::classify(join(' ', @a), cwd => $cwd, config_dir => cfgdir(), units => $o{units}, heavy_path => $o{self});
     if ($json) {
         require JSON::PP;
-        print JSON::PP->new->canonical->pretty->encode($r);
+        my %pub = (%$r, findings => [ map { my %f = %$_; delete $f{words}; \%f } @{ $r->{findings} || [] } ]);    # words: for the log, not part of the output
+        delete $pub{words};
+        print JSON::PP->new->canonical->pretty->encode(\%pub);
         return 0;
     }
     my @h = ($r->{verdict});

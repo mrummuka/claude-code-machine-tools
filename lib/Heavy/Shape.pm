@@ -163,7 +163,7 @@ sub fields {
     my ($text, $r, $norm) = norm($command, %o);
     my @find = $r ? @{ $r->{findings} || [] } : ();
     my $top = $r && defined $r->{cmd} && length $r->{cmd} ? $r->{cmd} : $text;
-    my $f = shape_of_words(words_of($top));
+    my $f = shape_of_words($r && $r->{words} ? @{ $r->{words} } : words_of($top));
     $f->{ncmd} = $r ? scalar @find : 1;
     $f->{class} = $r ? $r->{verdict} : 'unknown';
     $f->{rule} = $r ? $r->{reason} : 'x:log';

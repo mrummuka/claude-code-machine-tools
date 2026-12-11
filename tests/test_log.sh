@@ -248,10 +248,25 @@ CLAUDE_CODE_SESSION_ID=sess-q9 "$BIN" --quick 5 true --token s3cr3t-fake -H 'Aut
 check "quick: a command with secrets in its arguments runs" $? 0
 check "quick: ... none of them is in the log" "$(grep -c -e s3cr3t-fake -e fake-bearer-1 -e p4ss -e host.example "$D")" 0
 check "quick: ... the record has no cmd" "$(jf "$D" cmd job.quick)" -
-check "quick: ... but has the shape" "$(jf "$D" shape job.quick)" "true --token -H <5>"
+check "quick: ... but has the shape" "$(jf "$D" shape job.quick)" "true --token -H <3>"
 HEAVY_LOG=redacted "$BIN" --quick 5 true --token s3cr3t-fake -H 'Authorization: Bearer fake-bearer-1' https://u:p4ss@host.example/x
 check "quick: in redacted mode, no secret is in the log either" "$(grep -c -e s3cr3t-fake -e fake-bearer-1 -e p4ss "$D")" 0
 case "$(jf "$D" cmd job.quick)" in "true --token <redacted> -H"*) ok "quick: ... and cmd says what ran, redacted" ;; *) bad "quick: cmd '$(jf "$D" cmd job.quick)'" ;; esac
+# a quoted value with blanks in it is one value: none of its words becomes a verb or a flag in the shape
+fresh q9b
+export CLAUDE_CODE_SESSION_ID=sess-q9b
+"$BIN" --quick 5 git -c 'user.name=Alice hunter2' version >/dev/null
+"$BIN" --quick 5 git -c 'user.name=Alice Smith' --version >/dev/null
+"$BIN" --quick 5 sh -c "git -c 'http.extraHeader=Authorization: hunter2' --version" >/dev/null
+"$BIN" --quick 5 mvn -Dgpg.passphrase='correct hunter2' deploy >/dev/null 2>&1
+"$BIN" --quick 5 make 'CFLAGS=-O2 -hunt' -n >/dev/null 2>&1
+unset CLAUDE_CODE_SESSION_ID
+check "quick: quoted values with blanks: five runs are five records" "$(nrec "$D" job.quick)" 5
+check "quick: ... no word of a quoted value is in the log file" "$(grep -c -e hunter2 -e Alice -e Smith -e hunt "$D")" 0
+check "quick: ... nor in the output of heavy log" "$("$BIN" log -n all | grep -c -e hunter2 -e Alice -e Smith -e hunt)" 0
+check "quick: ... nor in heavy log --json" "$("$BIN" log -n all --json | grep -c -e hunter2 -e Alice -e Smith -e hunt)" 0
+case "$("$BIN" log -n all | head -1)" in *"  git version -c <1>  "*) ok "quick: ... the shape of the first is the one without the value" ;; *) bad "quick: first shape: $("$BIN" log -n all | head -1)" ;; esac
+
 HEAVY_LOG=redacted "$BIN" --quick 5 sh -c 'echo a
 echo b' >/dev/null
 check "quick: a newline in the command is escaped in cmd (still one line per record)" "$(jf "$D" cmd job.quick)" "sh -c 'echo a\\necho b'"

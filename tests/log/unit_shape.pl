@@ -35,7 +35,7 @@ my @shapes = (
     ['mvn test -T 2 -pl core',                            'mvn',     'test',      '-T,-pl',          2],
     ['mvn -q clean install -DskipTests',                  'mvn',     'clean',     '-q,-D',           1],
     ['mvn -Dtest=FooTest -Dpassword=hunter2x test',       'mvn',     'test',      '-D',              0],
-    ['git commit -m "fix the thing"',                     'git',     'commit',    '-m',              3],
+    ['git commit -m "fix the thing"',                     'git',     'commit',    '-m',              1],
     ['git -C /some/dir status',                           'git',     'status',    '-C',              1],
     ['git push origin main',                              'git',     'push',      '',                2],
     ['git frobnicate-xyz one',                            'git',     'frobnicate-xyz', '',           1],
@@ -54,7 +54,7 @@ my @shapes = (
     ['pytest -x tests/a.py',                              'pytest',  undef,       '-x',              1],
     ['npx vitest run --maxWorkers=3 src/a.test.ts',       'vitest',  undef,       '--maxWorkers',    2],
     ['./tools/ci/build-all.sh --foo bar',                 'build-all.sh', undef,  '--foo',           1],
-    ['curl -H "Authorization: Bearer s3cr3t-fake" https://u:p4ss@host/x', 'curl', undef, '-H',        4],
+    ['curl -H "Authorization: Bearer s3cr3t-fake" https://u:p4ss@host/x', 'curl', undef, '-H',        2],
     ['PGPASSWORD=hunter2x psql -p hunter2x -h db',        'psql',    undef,       '-p,-h',           2],
     ['mysql -phunter2x -u root',                          'mysql',   undef,       '-u',              2],
     ['mysql -pab -u root',                                'mysql',   undef,       '-u',              2],
@@ -106,7 +106,7 @@ for my $r (@shapes) {
     is($f->{ncmd}, 3, '... of the whole line');
     is($f->{prog}, 'mvn', '... while the shape is that of the one that set the verdict');
     ($f) = rec(['pytest', '-k', 'a b', 'tests/x.py']);
-    is($f->{argc}, 3, 'a command given as words: a word with a space is one argument ... through the quoting');
+    is($f->{argc}, 2, 'a command given as words: a word with a space is one argument ... through the quoting');
     ok(!exists $f->{cmd}, 'no cmd by default');
     my ($f1) = rec('mvn test -T 2');
     my ($f2) = rec('mvn test -T 2');
@@ -149,6 +149,61 @@ my @leaks = (
     ["echo 'line one' \"line two s3cr3t-fake\"\nmvn test --token s3cr3t-fake", qw(s3cr3t-fake line)],
     ['env FOO=bar-secret-val BAR=\'x y s3cr3t-fake\' mvn test', qw(bar-secret-val s3cr3t-fake)],
 );
+# Quoted values with blanks in them: the words inside the quotes are one word, a value, whatever the classifier's flat normal form
+# makes of them. Each command is also given as separate argv items, the way heavy --quick gets it.
+my @quoted = (
+    [['git', '-c', 'user.name=Alice hunter2', 'version'], qw(hunter2 Alice)],
+    [['mvn', '-Dgpg.passphrase=correct hunter2', 'deploy'], qw(hunter2 correct)],
+    [['git', '-c', 'http.extraHeader=Authorization: hunter2', 'push'], qw(hunter2)],
+    [['gradle', '-Ppw=x hunter2', 'build'], qw(hunter2)],
+    [['git', '-c', 'user.name=Alice Smith', 'commit'], qw(Smith Alice)],
+    [['make', 'CFLAGS=-O2 -hunt', 'test'], qw(hunt)],
+    [['mvn', '-pl', 'mod hunter2', 'test'], qw(hunter2)],
+    [['mvn', '-D', 'a=b hunter2', 'test'], qw(hunter2)],
+    [['gradle', '-p', 'dir hunter2', 'build'], qw(hunter2)],
+    [['make', '-C', 'dir hunter2', 'test'], qw(hunter2)],
+    [['pnpm', '--filter', 'pk hunter2', 'test'], qw(hunter2)],
+    [['yarn', '--cwd', 'd hunter2', 'test'], qw(hunter2)],
+    [['bun', '--cwd', 'd hunter2', 'test'], qw(hunter2)],
+    [['npm', '--prefix', 'p hunter2', 'test'], qw(hunter2)],
+    [['npm', '-w', 'a hunter2', 'run', 'build'], qw(hunter2)],
+    [['docker', '--context', 'ctx hunter2', 'ps'], qw(hunter2)],
+    [['docker', '-H', 'tcp://h hunter2', 'ps'], qw(hunter2)],
+    [['kubectl', '-n', 'ns hunter2', 'get', 'pods'], qw(hunter2)],
+    [['kubectl', '--context=ctx hunter2', 'get', 'pods'], qw(hunter2)],
+    [['mvn', '-Dx=a hunter2', 'test'], qw(hunter2)],
+    [['git', '-C', 'some dir hunter2', 'status'], qw(hunter2)],
+    [['cargo', '--config', 'k=v hunter2', 'test'], qw(hunter2)],
+    [['uv', '--directory', 'd hunter2', 'run', 'pytest'], qw(hunter2)],
+);
+for my $l (@quoted) {
+    my ($argv, @secrets) = @$l;
+    my $text = Heavy::Shape::argv_text($argv);
+    for my $form ($argv, $text) {
+        my ($f, $line) = rec($form);
+        my @found = grep { index($line, $_) >= 0 } @secrets;
+        is(join(',', @found), '', 'no quoted value in the record of ' . (ref $form ? 'argv: ' : '') . $text);
+    }
+}
+my @quoted_text = (
+    [q{git -c 'user.name=Alice hunter2' version}, qw(hunter2)],
+    [q{mvn -Dgpg.passphrase="correct hunter2" deploy}, qw(hunter2)],
+    [q{git -c "http.extraHeader=Authorization: hunter2" push}, qw(hunter2)],
+    [q{gradle -Ppw="x hunter2" build}, qw(hunter2)],
+    [q{make CFLAGS="-O2 -hunt" test}, qw(hunt)],
+    [q{git -c $'user.name=Alice hunter2' version}, qw(hunter2)],
+    [q{git -c user.name=Alice\ hunter2 version}, qw(hunter2)],
+    [q{mvn -pl "mod hunter2" test}, qw(hunter2)],
+    [q{cd x && env A=1 git -c 'user.name=Alice hunter2' version}, qw(hunter2)],
+    [q{sh -c "git -c 'user.name=Alice hunter2' version"}, qw(hunter2)],
+    [q{FOO=1 mvn "-Dx=a hunter2" test}, qw(hunter2)],
+);
+for my $l (@quoted_text) {
+    my ($cmd, @secrets) = @$l;
+    my ($f, $line) = rec($cmd);
+    my @found = grep { index($line, $_) >= 0 } @secrets;
+    is(join(',', @found), '', "no quoted value in the record of: $cmd");
+}
 for my $l (@leaks) {
     my ($cmd, @secrets) = @$l;
     my ($f, $line) = rec($cmd);

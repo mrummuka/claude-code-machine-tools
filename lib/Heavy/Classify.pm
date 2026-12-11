@@ -24,6 +24,7 @@ use Heavy::Tools;
 use Heavy::Resolve;
 
 our $C;    # the state of one classify() call
+our $WORDS;    # the words of the command leaf() is classifying: a finding of that command keeps them (the log reads them, see Heavy::Shape)
 my %SEV = (light => 0, unknown => 1, quick => 2, install => 3, heavy => 4, service => 5);
 my %DEF = (heavy => [2, undef, 900], install => [1, undef, 600], quick => [1, undef, 120], service => [1, undef, 3600]);
 my $MAX_DEPTH = 6;
@@ -110,6 +111,7 @@ sub seq { my @r = @_; my $w = 0; $w = $_->{w} > $w ? $_->{w} : $w for @r; return
 sub mk {
     my ($verdict, $h, $reason, $norm, $st) = @_;
     my %f = (verdict => $verdict, reason => $reason, cmd => $norm);
+    $f{words} = [@$WORDS] if $WORDS && $norm eq join(' ', @$WORDS);    # `cmd` is these words joined: the quoting is gone from it
     if (my $d = $DEF{$verdict}) {
         my $w = $h->{w} // $d->[0];
         $f{width} = $w > $C->{units} ? $C->{units} : $w;
@@ -137,6 +139,7 @@ sub summary {
     my ($top) = map { $_->[1] } sort { $SEV{$b->[1]{verdict}} <=> $SEV{$a->[1]{verdict}} || ($b->[1]{width} // 0) <=> ($a->[1]{width} // 0) || $a->[0] <=> $b->[0] }
                 map { [ $i++, $_ ] } @un;
     my %o = (verdict => $top->{verdict}, reason => $top->{reason}, cmd => $top->{cmd}, findings => \@f);
+    $o{words} = $top->{words} if $top->{words};
     if ($DEF{$top->{verdict}}) {
         my $w = $r->{w} > $C->{units} ? $C->{units} : $r->{w};
         $o{width} = $top->{width} > $w ? $top->{width} : $w;
@@ -389,6 +392,7 @@ sub leaf {
     my @args = map { $_->{s} } @$w[1 .. $#$w];
     ($nh, @args) = Heavy::Tools::normalise($nh, @args);
     my $norm = join ' ', $nh, @args;
+    local $WORDS = [$nh, @args];
     my $L = layers();
     my $own = Heavy::Rules::find($L->{repo_trusted}, $norm) // Heavy::Rules::find($L->{user}, $norm);
     charge_rules();

@@ -186,4 +186,22 @@ is(c('perl -e \'alarm 600; exec @ARGV\' mvn test')->{findings}[0]{cmd}, 'mvn tes
 }
 
 
+# --- where the guard puts `heavy`: the offset of the first word of a top-level command (guard-hook.md section 3) ---------------
+{
+    my $line = 'cd app && FOO=1 mvn test | tee log';
+    my ($mvn) = grep { $_->{verdict} eq 'heavy' } @{ c($line)->{findings} };
+    is(join(',', @{ $mvn->{at} || [] }), index($line, 'mvn') . ',mvn', 'a finding has the offset and text of its first word (after the assignments)');
+    my $q = "x && sudo  'mvn' test";
+    my ($f) = grep { $_->{verdict} eq 'heavy' } @{ c($q)->{findings} };
+    is(join(',', @{ $f->{at} || [] }), index($q, 'sudo') . ',sudo', 'the first word of the segment is the wrapper, not what it wraps');
+    ($f) = grep { $_->{verdict} eq 'heavy' } @{ c(q{sh -c 'mvn test'})->{findings} };
+    ok(!$f->{at}, 'a command inside a string given to a shell has no offset in the line');
+    ($f) = grep { $_->{verdict} eq 'heavy' } @{ c('f() { mvn test; }; f')->{findings} };
+    ok(!$f || !$f->{at}, 'nor one that runs through a function');
+    my $w = f0('heavy -w 2 600 mvn test');
+    is($w->{declared_limit}, 600, 'a wrapped finding has the limit that was given');
+    is($w->{declared_width}, 2, '... and the width');
+}
+
+
 done();

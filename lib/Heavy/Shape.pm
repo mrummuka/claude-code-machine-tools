@@ -137,7 +137,7 @@ sub argv_text {
 sub norm {
     my ($command, %o) = @_;
     my $text = ref $command ? argv_text($command) : $command;
-    my $r = eval { require Heavy::Classify; Heavy::Classify::classify($text, map { defined $o{$_} ? ($_ => $o{$_}) : () } qw(cwd config_dir units heavy_path)) };
+    my $r = $o{result} // eval { require Heavy::Classify; Heavy::Classify::classify($text, map { defined $o{$_} ? ($_ => $o{$_}) : () } qw(cwd config_dir units heavy_path)) };
     my @find = $r ? @{ $r->{findings} || [] } : ();
     return ($text, $r, @find ? join(' ; ', map { $_->{cmd} } @find) : $text);
 }

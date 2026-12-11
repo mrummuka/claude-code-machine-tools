@@ -24,6 +24,8 @@ use Heavy::Tools;
 use Heavy::Resolve;
 
 our $C;    # the state of one classify() call
+our $AT;    # [offset, raw text] of the first word of the simple command being classified, when it is in the line as given (not in a
+            # script, a function or a string passed to a shell): where the guard puts `heavy ...` in the line it suggests
 our $WORDS;    # the words of the simple command being classified (simple() and leaf() set it): every finding of it keeps them, as its
                # `words`, which the log reads (Heavy::Shape). `cmd` is these words joined by blanks: the quoting is gone from it.
 my %SEV = (light => 0, unknown => 1, quick => 2, install => 3, heavy => 4, service => 5);
@@ -68,7 +70,7 @@ sub classify {
     my $here = POSIX::getcwd() // '/';
     local $Heavy::Rules::ROOTS = {};      # what one call looks up in the file system is looked up once
     local $Heavy::Resolve::PKGDIRS = {};
-    local $WORDS;
+    local ($WORDS, $AT);
     local $C = { units => $o{units} || $ENV{HEAVY_UNITS} || 4, cfg => $o{config_dir} // Heavy::Rules::config_dir(),
                  cwd => Heavy::Resolve::abspath($here, $o{cwd} // $here), depth => 0, vars => {},
                  heavy_paths => [ grep { defined } ref $o{heavy_path} ? @{$o{heavy_path}} : $o{heavy_path} ], funcs => {}, exported => {}, seen => {}, calling => {}, lay => {}, work => 0, pkgres => {} };
@@ -114,6 +116,7 @@ sub mk {
     my ($verdict, $h, $reason, $norm, $st) = @_;
     my %f = (verdict => $verdict, reason => $reason, cmd => $norm);
     $f{words} = [@$WORDS] if $WORDS;
+    $f{at} = [@$AT] if $AT;
     if (my $d = $DEF{$verdict}) {
         my $w = $h->{w} // $d->[0];
         $f{width} = $w > $C->{units} ? $C->{units} : $w;
@@ -162,6 +165,7 @@ sub collapse {
     my $s = summary($r);
     my %f = (verdict => $s->{verdict}, reason => $reason, cmd => $norm, via => $s->{reason});
     $f{words} = [@$WORDS] if $WORDS;
+    $f{at} = [@$AT] if $AT;
     @f{qw(width mem limit advice)} = @$s{qw(width mem limit advice)} if $DEF{$s->{verdict}};
     delete @f{grep { !defined $f{$_} } keys %f};
     $f{has_limit} = 1 if $st && $st->{limit};
@@ -308,6 +312,7 @@ sub simple {
     my ($w, $st) = @_;
     charge(10);
     local $WORDS = [ map { $_->{s} } @$w ];
+    local $AT = $C->{depth} == 1 && !%{$C->{calling}} && defined $w->[0]{at} ? [ $w->[0]{at}, $w->[0]{raw} ] : undef;
     local $C->{nest} = ($C->{nest} // 0) + 1;
     charge(1e9) if $C->{nest} > $MAX_NEST;
     my $guard;
@@ -542,6 +547,7 @@ sub heavy_wrapper {
         $g{inner} = $f->{inner} // $f->{verdict};
         $g{verdict} = 'wrapped';
         $g{declared_width} = $declared // $default;
+        $g{declared_limit} = $seconds + 0;
         $g{quick} = 1 if $quick;
         $g{width_advice} = $f->{width} if !$f->{inner} && defined $f->{width} && $f->{width} > $g{declared_width} && $f->{verdict} =~ /^(?:heavy|service|install)\z/;
         push @out, \%g;

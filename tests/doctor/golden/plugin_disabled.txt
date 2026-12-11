@@ -1,0 +1,8 @@
+heavy doctor: the guard is OFF: the plugin is disabled
+  [ok]    install    all 7 links point into this checkout
+  [warn]  plugin     heavy-guard@machine-tools is installed but disabled: no hook runs (`claude plugin enable heavy-guard@machine-tools`, then a new session)
+  [ok]    guard      mode observe (default; no guard.conf)
+  [ok]    log        decisions: 1 file, 80 B, last write 9 min ago; calls: 1 file, 116 B, last write 9 min ago
+  [info]  heartbeat  not checked: the plugin is disabled
+  [info]  probes     not yet: the machine probes arrive with heavy phase 2
+needs attention: 1 of 6 checks

@@ -5,12 +5,14 @@
 #   observe_hint yes: in observe mode the guard adds its suggestion to the call as a note (additionalContext) instead of staying silent
 #   log_commands  redacted: the log also stores the command with its secrets cut out (Heavy::Log)
 #
+# `problem` is set (to what is wrong) when the file is there and the guard cannot use all of it: the doctor shows it.
 # file_only => 1 leaves the override out (what `heavy guard` changes is the file). A file that is missing, cannot be read, is not text, or says anything else for `mode` is observe: a damaged settings file can
 # never turn enforcement on. HEAVY_GUARD_MODE overrides the file for one process (the tests). Core Perl only, loaded by the guard's
-# fast path: nothing but strict here.
+# fast path: nothing but strict and Heavy::Fs (which the guard loads anyway) here.
 package Heavy::GuardConf;
 use strict;
 use warnings;
+use Heavy::Fs;
 
 our %MODE = (observe => 1, enforce => 1, off => 1);
 
@@ -18,18 +20,20 @@ our %MODE = (observe => 1, enforce => 1, off => 1);
 sub load {
     my ($config, %o) = @_;
     my %c = (mode => 'observe');
-    if (open(my $h, '<', "$config/guard.conf")) {
-        my $n = read($h, my $text, 65537);
-        close $h;
-        if (defined $n && $n <= 65536 && $text !~ /[\x00-\x08\x0e-\x1f]/) {
+    my ($text, $why) = Heavy::Fs::slurp("$config/guard.conf", 65536);
+    if (defined $text) {
+        if (length $text <= 65536 && $text !~ /[\x00-\x08\x0e-\x1f]/) {
             my %seen;
             for my $line (split /\n/, $text) {
                 $line =~ s/\r\z//;
-                next unless $line =~ /^\s*([a-z_]+)\s*=\s*([^\s#]*)\s*(?:#.*)?\z/;
+                unless ($line =~ /^\s*([a-z_]+)\s*=\s*([^\s#]*)\s*(?:#.*)?\z/) { $c{problem} //= 'unreadable mode line' if $line =~ /^\s*mode\b/; next }
                 $c{$1} = $2 unless $seen{$1}++;
             }
         }
+        else { $c{problem} = 'not a small text file' }
     }
+    elsif (-e "$config/guard.conf") { $c{problem} = 'cannot be read' }
+    if (!$c{problem} && defined $c{mode} && !$MODE{ $c{mode} }) { $c{problem} = "unknown mode word"; $c{bad_mode} = $c{mode} }
     $c{mode} = 'observe' unless defined $c{mode} && $MODE{ $c{mode} };
     my $env = $ENV{HEAVY_GUARD_MODE};
     $c{mode} = $env if !$o{file_only} && defined $env && $MODE{$env};

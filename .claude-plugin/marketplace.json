@@ -1,0 +1,3 @@
+{"name": "machine-tools", "owner": {"name": "machine-tools maintainers"},
+ "plugins": [{"name": "heavy-guard", "source": "./plugin",
+              "description": "Observe (and optionally deny) heavy commands that bypass heavy"}]}

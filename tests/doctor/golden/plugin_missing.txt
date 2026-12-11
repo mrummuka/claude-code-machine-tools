@@ -1,0 +1,8 @@
+heavy doctor: the guard is OFF: the plugin is not installed
+  [ok]    install    all 7 links point into this checkout
+  [info]  plugin     not installed (opt-in; see the README): Claude Code has no plugins file yet
+  [ok]    guard      mode observe (default; no guard.conf)
+  [ok]    log        decisions: 1 file, 80 B, last write 9 min ago; calls: 1 file, 116 B, last write 9 min ago
+  [info]  heartbeat  not checked: the plugin is not installed
+  [info]  probes     not yet: the machine probes arrive with heavy phase 2
+nothing needs attention

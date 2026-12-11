@@ -5,6 +5,7 @@
 package Heavy::Fs;
 use strict;
 use warnings;
+use Fcntl ();
 
 # What an older version created is tightened on first use, what is ours only: a path someone else owns stays as it is.
 sub tighten {
@@ -19,6 +20,34 @@ sub one_line {
     my $s = shift;
     $s =~ s/([\x00-\x1f\x7f])/{ "\n" => '\n', "\t" => '\t', "\r" => '\r' }->{$1} \/\/ sprintf('\x%02x', ord $1)/ge;
     return $s;
+}
+
+# Text from a record or a transcript is one printable line on the terminal: control characters through one_line, and every other
+# character that is not printable ASCII (a C1 control such as CSI is one, too) as \uXXXX.
+sub printable {
+    my ($s) = @_;
+    $s = one_line($s);
+    $s =~ s/([^\x20-\x7e])/sprintf('\\u%04x', ord $1)/ge;
+    return $s;
+}
+
+# A file of ours or somebody else's opened for reading so that it can never block: a FIFO where a settings file should be would hang
+# a plain open. Returns the handle, or undef and why.
+sub open_regular {
+    my ($path) = @_;
+    sysopen(my $h, $path, Fcntl::O_RDONLY() | Fcntl::O_NONBLOCK()) or return (undef, $!{ENOENT} ? 'it is not there' : "cannot read it: $!");
+    return (undef, 'it is not a regular file') unless -f $h;
+    return $h;
+}
+
+# The text of a regular file, at most $max bytes + 1 (so that a caller can tell it is longer), or undef and why.
+sub slurp {
+    my ($path, $max) = @_;
+    my ($h, $why) = open_regular($path);
+    return (undef, $why) unless $h;
+    my $n = read($h, my $text, $max + 1);
+    close $h;
+    return defined $n ? ($text, undef) : (undef, "cannot read it: $!");
 }
 
 # Where the decisions and calls logs live: HEAVY_STATE_DIR, else $XDG_STATE_HOME/heavy, else ~/.local/state/heavy.

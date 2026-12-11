@@ -1,0 +1,8 @@
+heavy doctor: the guard is OFF: guard.conf says mode off
+  [ok]    install    all 7 links point into this checkout
+  [ok]    plugin     heavy-guard@machine-tools 0.1.0 is installed and enabled (user scope); a session started before this has not loaded it
+  [warn]  guard      mode off; the guard does nothing and records nothing, switched 2 h ago
+  [ok]    log        decisions: 1 file, 187 B, last write 9 min ago; calls: 1 file, 116 B, last write 9 min ago
+  [info]  heartbeat  not checked: the guard is off
+  [info]  probes     not yet: the machine probes arrive with heavy phase 2
+needs attention: 1 of 6 checks

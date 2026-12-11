@@ -1,0 +1,12 @@
+#!/bin/sh
+# Wiring only: hands a hook call to the heavy-guard that install.sh linked into ~/.local/bin (the guard's logic is not here: one
+# copy of the classifier). Fails open: a guard that is missing, not executable, crashes, exits non-zero or prints anything but a
+# hook decision leaves the call alone (exit 0, no output of its own). Never blocks, never writes. Used as: run-guard claude [--post]
+g=${HEAVY_GUARD_BIN:-$HOME/.local/bin/heavy-guard}
+[ -f "$g" ] && [ -x "$g" ] || exit 0
+out=$("$g" --agent "$@") || exit 0
+case " $* " in *" --post "*) exit 0 ;; esac    # the post hook only records; it has nothing to say
+case $out in
+  '{"hookSpecificOutput":{'*'}}') printf '%s' "$out" ;;
+esac
+exit 0

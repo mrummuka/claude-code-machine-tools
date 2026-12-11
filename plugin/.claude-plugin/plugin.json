@@ -1,0 +1,7 @@
+{
+  "name": "heavy-guard",
+  "version": "0.1.0",
+  "description": "Wiring for the heavy-guard hook: logs (observe mode) or denies (enforce mode) heavy shell commands that bypass heavy. Needs the tools from install.sh; does nothing without them.",
+  "author": {"name": "machine-tools maintainers"},
+  "license": "MIT"
+}

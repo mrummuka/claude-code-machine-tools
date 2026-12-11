@@ -231,6 +231,7 @@ printf 'mod\000e = enforce\n' >"$HEAVY_CONFIG_DIR/guard.conf"; check "conf: a fi
 head -c 3000 /dev/urandom >"$HEAVY_CONFIG_DIR/guard.conf"; check "conf: a file of random bytes is observe" "$(mode_of)" observe
 perl -e 'print "mode = enforce\n" . ("# x\n" x 40000)' >"$HEAVY_CONFIG_DIR/guard.conf"; check "conf: a file over 64 KiB is observe" "$(mode_of)" observe
 rm "$HEAVY_CONFIG_DIR/guard.conf"; mkdir "$HEAVY_CONFIG_DIR/guard.conf"; check "conf: a directory where the file should be is observe" "$(mode_of)" observe; rmdir "$HEAVY_CONFIG_DIR/guard.conf"
+mkfifo "$HEAVY_CONFIG_DIR/guard.conf"; start=$(date +%s); m=$(mode_of); end=$(date +%s); check "conf: a FIFO where the file should be is observe, and does not block" "$m/$([ $((end - start)) -le 2 ] && echo fast)" observe/fast; rm "$HEAVY_CONFIG_DIR/guard.conf"
 printf 'mode = observe\n' >"$HEAVY_CONFIG_DIR/guard.conf"; export HEAVY_GUARD_MODE=enforce; check "conf: HEAVY_GUARD_MODE overrides the file" "$(mode_of)" enforce; unset HEAVY_GUARD_MODE
 printf 'mode = enforce\n' >"$HEAVY_CONFIG_DIR/guard.conf"; export HEAVY_GUARD_MODE=banana; check "conf: ... an unknown override does not turn anything off or on" "$(mode_of)" enforce; unset HEAVY_GUARD_MODE
 fresh off; printf 'mode = off\n' >"$HEAVY_CONFIG_DIR/guard.conf"; pay 'mvn test'; run

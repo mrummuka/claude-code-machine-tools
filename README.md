@@ -179,14 +179,8 @@ reads the call as JSON on stdin, classifies the command with the classifier abov
 [`docs/design/guard-hook.md`](docs/design/guard-hook.md) section 3: a `heavy`, `install` or `service` command that is not
 queued, or a `quick` one with no time limit, is one the guard would refuse, with the command to run instead.
 
-```
-"hooks": {
-  "PreToolUse":  [{"matcher": "Bash", "hooks": [{"type": "command", "command": "/path/to/claude-code-machine-tools/bin/heavy-guard --agent claude", "timeout": 5}]}],
-  "PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "/path/to/claude-code-machine-tools/bin/heavy-guard --agent claude --post", "timeout": 5, "async": true}]}]
-}
-```
-
-(`install.sh` and a plugin that wire this come later; for now the two entries above are the install.)
+Wire it with the opt-in plugin ([The guard plugin](#the-guard-plugin) below), or by hand with the two entries at the end of
+[Install](#install).
 
 **It starts in observe mode: it denies nothing but two things (below) and never says a word to the agent.** For every call the prefilter matches it logs
 `guard.would_deny` (or `guard.pass`) to the decisions log: the verdict, the rule, the reason code, the shape of the command, and
@@ -230,6 +224,117 @@ in `prefilter` in the config directory and made again when a rules file or the c
 its own `.heavy/rules` always goes on to the classifier, since an untrusted file may tighten. `tests/bench_guard.sh` measures
 the latency against a bare `perl -e1`.
 
+### The guard plugin
+
+The guard is an add-on: nothing here installs it, and `heavy`, `mine` and `awake` work without it. The plugin (`plugin/`,
+listed by `.claude-plugin/marketplace.json`, so this repository is the marketplace) is wiring only: a `PreToolUse` and an
+async `PostToolUse` hook on the `Bash` tool, each running `plugin/hooks/run-guard`, a short `sh` script that runs the
+`heavy-guard` that `install.sh` linked into `~/.local/bin`. The classifier exists once, in this checkout. The shim does nothing
+and exits 0 when the guard is missing or not executable, when it crashes or exits non-zero, and when it prints anything but a
+hook decision; it never writes and makes no connection. A guard that hangs is bounded by its own 3 s alarm and by the hook's
+`timeout` (5 s), not by the shim: a replacement guard (`HEAVY_GUARD_BIN`) must bound itself. The plugin has no skills, agents, MCP
+servers or `bin/`: it adds no context to a session (`claude plugin details heavy-guard@machine-tools` lists two hooks and about 0 tokens).
+
+```
+./install.sh                                                  # the tools, heavy-guard included (the plugin needs it)
+claude plugin marketplace add ~/gits/claude-code-machine-tools
+claude plugin install heavy-guard@machine-tools               # user scope; a session started afterwards has the hooks
+heavy doctor                                                  # is the guard on? one report, read-only
+```
+
+- **Check**: `heavy doctor` (below). In a new session, any shell call is recorded: `heavy log --calls -n 3`.
+- **Disable for a while**: `claude plugin disable heavy-guard@machine-tools`, then `/reload-plugins` or a new session
+  (`claude plugin enable ...` undoes it). To stop recording but keep the hooks: `heavy guard off`.
+- **What the commands write** (Claude Code does this, not `install.sh`): `marketplace add` and `install` put `extraKnownMarketplaces`
+  and `enabledPlugins` entries into the `settings.json` of Claude Code's configuration directory (user scope), and write its
+  plugin state files and a backup of `.claude.json`.
+- **Remove**: `claude plugin uninstall heavy-guard@machine-tools`, and `claude plugin marketplace remove machine-tools`. They take
+  the entries out of `settings.json` and the plugin and marketplace files (an empty `enabledPlugins` and `extraKnownMarketplaces`
+  stay), but **the cache directory `plugins/cache/machine-tools` stays** (seen in 2.1.345). As an optional last step, delete it:
+  `rm -r ~/.claude/plugins/cache/machine-tools` (the configuration directory is `CLAUDE_CONFIG_DIR` when that is set). The logs
+  and `guard.conf` are heavy's own and stay.
+- **Update**: what Claude Code does with a plugin from a local checkout is not settled here. In the version tried (2.1.345)
+  `claude plugin install` makes a copy under its cache, `claude plugin list --json` lists that copy (`installPath`) and the
+  folder in the checkout (`readFromFolder`, `folderVersion`), and `claude plugin update heavy-guard@machine-tools` answers
+  "heavy-guard is read from its folder ...: nothing to update. Edits there take effect at the next session start or
+  /reload-plugins". A change to the plugin's own files (`plugin/`) reaches a session after a new session or `/reload-plugins`
+  if it loads the folder, and only after a version bump if it loads the copy; which one a live session loads cannot be told
+  without a signed-in session (see the table below for the check). The guard and the classifier behind the shim are live from
+  this checkout through the link either way. `heavy doctor` warns when the installed copy's version differs from the
+  folder's, and says that it may or may not matter. Auto-update is off for a marketplace you added yourself.
+- **A repository can switch it off.** Its committed `.claude/settings.json` may set `disableAllHooks` or `enabledPlugins` to
+  false for the plugin, and only managed settings (an administrator's) prevent that. The threat model is a forgetful agent, not
+  a hostile one, so this is accepted and detected: `heavy doctor` lists the sessions that ran shell calls and left no guard
+  record, and the settings file that explains it, when one does.
+
+**What observe means.** The default mode records and says nothing: no denial (but the two self-protection refusals above), no
+note to the agent, no change to what runs. It is how you find out, over a week or more, what the guard would have refused.
+`heavy guard report` shows it: the calls the guard saw, the would-denies by rule, the ones that look wrong (`--fp`, commands it
+would have refused that finished in under 10 s: each with a rule line to consider), the long calls it called light
+(false negatives), and the checklist of evidence for switching. **Read the checklist, not the totals**: it asks for 7 days of
+data on 3 working days, 200 matching calls and 30 would-denies, at most 5% false positives, no guard error in 3 days, and
+that the suggested commands were taken. **Switching to enforce is deliberate**: `heavy guard enforce` (refused, with the
+unmet items, until the checklist is met; `--force` overrides, the person decides) and `heavy guard observe` takes it back at
+the next call. Enforce denies a `heavy`, `install` or `service` call that is not queued, with the command to run in the message.
+Even then the guard is a speed bump, not a security boundary: a person's own shell is not covered, file writes are not
+inspected, Claude's Write and Edit tools never reach a Bash hook, and anything that can edit `guard.conf` or the
+plugin's settings can switch it off.
+
+**What was checked, and what was not.** Checked with a throwaway `CLAUDE_CONFIG_DIR` and `HOME`, never the real ones:
+`claude plugin validate` passes for the plugin and the marketplace, also with `--strict`; the marketplace adds from a local
+path, the plugin installs (user scope) with its two hooks, `claude plugin list --json` shows it with `enabled`, and `disable`
+sets `enabledPlugins` to false in `settings.json`; the install keeps the shim's execute bit; `claude plugin update` says the
+plugin is read from its folder (see Update above). Not checked, because it needs a
+live, signed-in session that this repository's tests do not have; each has a check you can run (in a scratch directory, not in
+a repository you care about):
+
+| Not verified | The check |
+|---|---|
+| The hooks fire at all, with the exec form (`command` plus `args`) | start a new session, run `ls`; `heavy log --calls -n 2` shows a `call.start`. Without one, `heavy doctor` reports the gap after the first session |
+| A subagent's Bash calls reach the hook | ask for a subagent that runs `echo hi`; the calls log gets a start record with an `agent_type` |
+| `claude -p` runs fire them | `claude -p "run echo hi with the Bash tool"`, then the same `heavy log --calls` |
+| A project's `disableAllHooks: true` also stops the plugin's hooks | in a scratch project with `.claude/settings.json` `{"disableAllHooks": true}`, run a shell call; no record appears, and `heavy doctor` names the settings file |
+| `--bare` runs load no plugins | `claude --bare -p "run echo hi"`: no record means unguarded, as assumed |
+| The hook's `session_id` is the `CLAUDE_CODE_SESSION_ID` of the shell calls | `heavy log --calls` shows `claude:<id>`; the session's `echo $CLAUDE_CODE_SESSION_ID` is the same id |
+
+`heavy doctor` itself reads Claude Code's own files (`plugins/installed_plugins.json`, `settings.json`, the session transcripts
+under `projects/`), which are internal to it: a shape it does not know shows as `unknown` with the reason, never as a guess.
+
+### `heavy doctor`
+
+```
+heavy doctor [--json] [--since 24h]
+```
+
+One read-only report (it starts no process, makes no connection and changes nothing, not even a permission) with an overall
+line, "the guard is ON (observe mode)" or "OFF: why" (the plugin not installed or disabled, `heavy-guard` not linked or
+dangling, mode off in `guard.conf` or in the environment), and one line per check: `ok`, `info` (not a fault, for example the
+opt-in plugin not being installed), `unknown` (it could not tell, and why), `warn` or `fail`. Exit 0 when nothing needs attention
+(no `warn`, no `fail`), 1 when something does, 2 for a bad argument.
+
+- **install**: the seven links `install.sh` makes (compared by the file they lead to, so a symlinked checkout path or HOME is the same
+  link), and where each points when it is not into this checkout; a dangling link is `broken`.
+- **plugin**: installed and enabled, from Claude Code's files, with the installed version against the folder's (or this
+  checkout's): a difference is a `warn` that says it may or may not matter. A stale version does not turn the verdict to OFF.
+- **guard**: the mode and `guard.conf` (a mode it does not know, which the guard treats as observe), `off` and when it was
+  switched, and `HEAVY_GUARD_MODE`, `HEAVY_LIB` or `HEAVY_GUARD_BIN` set in the environment of the doctor (a process that inherits them runs the
+  guard differently).
+- **log**: size, files, last write and permissions of both logs, whether the state directory is writable, and the guard errors of
+  the last 3 days (stage and count: the text is `heavy log --ev guard.error`).
+- **heartbeat**: the sessions of the last 24 hours (`--since`) that ran shell calls, from the agent's own transcripts
+  (best effort) and from `heavy`'s job records, and left no guard record: the plugin is installed and its hook is not firing
+  there. Each is listed with its working directory and the settings file that disables the plugin or all hooks, when one does.
+  Sessions that began before the plugin was installed are not counted (a session loads its hooks at its start), and that also
+  hides an old session that was resumed after the install: it is not checked until it has guard records or is new. A transcript
+  is read by pattern, for `{"type":"tool_use", ... "name":"Bash"` in the order Claude Code writes it (spaces around the colons are
+  fine); another order, an object between the two, or an id longer than 200 characters is not seen: the check then undercounts
+  (it can miss a gap, never invent one).
+- **probes**: not yet; the machine probes come with the next phase.
+
+The report holds codes, counts, times and working directories, never the text of a command. Doctor reads every file without
+blocking (a FIFO where a settings file should be is "not a regular file"), and has an alarm of its own (20 s,
+`HEAVY_DOCTOR_TIMEOUT`): it then prints what it has, says what it was reading and exits 1.
+
 ### Leftovers
 
 When a job ends (on its own, by its limit, or on a signal), `heavy` stops what it left behind (TERM, then KILL after
@@ -263,7 +368,17 @@ Make sure `~/.local/bin` is on your `PATH`. An existing, different regular file 
 `<name>.bak-<date>` first. The links point into the checkout, so develop in a `git worktree` rather than switching
 branches in it.
 
-To wire the hook, add this to `~/.claude/settings.json` (it needs `jq`):
+The install links `heavy-guard` too and prints the three plugin commands (above); it does not install the plugin and does not
+touch any Claude settings file. Without plugin support, wire the guard by hand in `~/.claude/settings.json` (replace the path):
+
+```json
+"hooks": {
+  "PreToolUse":  [{"matcher": "Bash", "hooks": [{"type": "command", "command": "/path/to/claude-code-machine-tools/bin/heavy-guard --agent claude", "timeout": 5}]}],
+  "PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "/path/to/claude-code-machine-tools/bin/heavy-guard --agent claude --post", "timeout": 5, "async": true}]}]
+}
+```
+
+To wire the identity hook, add this to `~/.claude/settings.json` (it needs `jq`):
 
 ```json
 "hooks": {
@@ -288,7 +403,14 @@ fail-open cases, a corpus of fake secrets that must not reach a record, and `--q
 enforce mode, the settings file, malformed input and every fail-open path, the hot path counted (modules loaded, children
 started), the calls log, 12 guards writing at once, a corpus of fake secrets that must not reach either log or any report, and
 `heavy guard`; `tests/guard/unit_report.pl` checks the reports against golden files (`GOLDEN=update` rewrites them).
-`tests/test_mine.sh` needs `node`.
+`tests/test_plugin.sh` (about 8 s) tests the shim (a guard that is missing, not executable, crashes, exits 2, prints garbage
+or half a decision: the shim stays silent and exits 0; the real guard told to hang ends at its own alarm; 1 MB of stdin reaches the
+guard intact under sh, bash, zsh, dash and ksh) and `claude plugin validate` of the plugin and the marketplace (skipped
+with a notice when there is no `claude`). `tests/test_doctor.sh` (about 6 s) runs `heavy doctor` on fixture homes (healthy,
+guard not linked, plugin missing, disabled or stale, a heartbeat gap and its cause, mode off, an unwritable log, an
+environment override) against golden output in `tests/doctor/golden/` (`GOLDEN=update` rewrites them), and checks that it changes
+nothing and leaks no command text; `tests/doctor/unit_transcript.pl` holds the transcript scan to what a full JSON decode gives
+and to a speed budget. `tests/test_mine.sh` needs `node`.
 
 ## Known limits
 
@@ -299,6 +421,9 @@ started), the calls log, 12 guards writing at once, a corpus of fake secrets tha
   by `open` or `osascript` from a session inherits the session's id, so the id alone does not prove a leftover. Such
   processes are listed under "kept". `MINE_KEEP` overrides the pattern (an extended regex matched against the command).
 - The push guard recognises a `git push` written as a command of its own, not one hidden in `bash -c "..."` or after a global option other than `-c` and `-C` (`git --no-pager push`). Without `jq` it says so and exits 1.
+- The guard plugin has the limits listed under [The guard plugin](#the-guard-plugin): a repository's own settings can switch
+  it off (detected by `heavy doctor`, not prevented), and six points about Claude Code's behaviour are not verified, each with
+  a check you can run.
 - A live browser shows helper processes with parent 1 while it runs: run `mine --kill` only after the job has finished.
 
 ## License

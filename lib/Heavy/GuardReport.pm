@@ -7,6 +7,7 @@ package Heavy::GuardReport;
 use strict;
 use warnings;
 use Heavy::GuardConf;
+use Heavy::Fs;
 use Heavy::Log;
 use Heavy::LogRead;
 
@@ -160,7 +161,7 @@ sub readiness {
 }
 
 sub when { my ($t) = @_; require POSIX; return POSIX::strftime('%Y-%m-%d %H:%M', localtime int $t) }
-sub p { return Heavy::LogRead::printable(defined $_[0] ? $_[0] : '') }
+sub p { return Heavy::Fs::printable(defined $_[0] ? $_[0] : '') }
 sub secs { my ($s) = @_; return defined $s ? sprintf('%d s', $s) : '-' }
 
 # Counts by a key of the would-denies: rows of { key, n, median, last }, the most first.

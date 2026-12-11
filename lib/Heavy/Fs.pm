@@ -50,6 +50,43 @@ sub slurp {
     return defined $n ? ($text, undef) : (undef, "cannot read it: $!");
 }
 
+# A state file of ours (the probe cache, the gate state) read back: its text, or undef when it is not a regular file of ours (a link,
+# someone else's, writable by others), larger than $max bytes, or empty. Never believed on sight: the caller still checks the form.
+sub read_private {
+    my ($path, $max) = @_;
+    my @st = lstat $path or return undef;
+    return undef unless -f _ && !-l _ && $st[4] == $< && !($st[2] & 022) && $st[7] <= $max;
+    my ($text) = slurp($path, $max);
+    return defined $text && length $text && length $text <= $max ? $text : undef;
+}
+
+# A state file written whole: to a temporary file of its own (0600, never through a link), then renamed into place, so that a reader
+# sees the old text or the new and two writers leave one of the two. Nothing when the directory is not there (it is not made).
+sub write_private {
+    my ($path, $text) = @_;
+    return 0 unless -d ($path =~ s{/[^/]*\z}{}r);
+    my $tmp = "$path.new.$$";
+    sysopen(my $h, $tmp, Fcntl::O_WRONLY() | Fcntl::O_CREAT() | Fcntl::O_EXCL() | Fcntl::O_NOFOLLOW(), 0600) or return 0;
+    my $ok = print {$h} $text;
+    $ok = close($h) && $ok;
+    return 1 if $ok && rename $tmp, $path;
+    unlink $tmp;
+    return 0;
+}
+
+# The clock a test sets (HEAVY_TEST=1 and HEAVY_TEST_NOW=EPOCH), so that fixture logs and probe sequences have the times the test
+# wants; undef otherwise.
+sub test_now { return $ENV{HEAVY_TEST} && ($ENV{HEAVY_TEST_NOW} // '') =~ /^\d+(?:\.\d+)?\z/ ? $ENV{HEAVY_TEST_NOW} : undef }
+
+# Where the queue's state lives (the units, the line, the leases, the probe snapshot and the gate state): HEAVY_DIR, else
+# ~/.cache/heavy-slots.
+sub queue_dir {
+    my ($env) = @_;
+    $env ||= \%ENV;
+    return $env->{HEAVY_DIR} if defined $env->{HEAVY_DIR};
+    return ($env->{HOME} // '') . '/.cache/heavy-slots';
+}
+
 # Where the decisions and calls logs live: HEAVY_STATE_DIR, else $XDG_STATE_HOME/heavy, else ~/.local/state/heavy.
 sub state_dir {
     my ($env) = @_;

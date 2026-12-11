@@ -1,0 +1,1 @@
+sysctl: unknown oid 'machdep.xcpm.cpu_thermal_level'

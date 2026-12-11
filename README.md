@@ -37,16 +37,38 @@ heavy -w 1 120 python -m pytest tests/test_one_module.py
 
 Exit 142 means the time limit fired (a hang to fix, never a pass); exit 75 means the machine stayed busy for
 `HEAVY_MAX_WAIT` seconds (default 900); exit 76 means the job overran its width under `HEAVY_ENFORCE=kill`. Settings:
-`HEAVY_UNITS`, `HEAVY_DEFAULT_WIDTH`, `HEAVY_MAX_LOAD`, `HEAVY_MAX_MEM`, `HEAVY_MAX_WAIT`, `HEAVY_GRACE`, `HEAVY_DIR`, and the
-ones for the measuring below; the header of [`bin/heavy`](bin/heavy) documents each and the design (flock-based, so a
+`HEAVY_UNITS`, `HEAVY_DEFAULT_WIDTH`, `HEAVY_MAX_LOAD`, `HEAVY_MAX_MEM`, `HEAVY_MAX_WAIT`, `HEAVY_GRACE`, `HEAVY_DIR`, the
+ones for the gates below, and the ones for the measuring; the header of [`bin/heavy`](bin/heavy) documents each and the design (flock-based, so a
 killed job never leaves a stale unit).
 
 A pre-push hook that runs a test suite is a heavy job too: `heavy -w 3 600 git push`.
 
-A gate poll reads the machine with one batched `sysctl` call. A probe that fails (a missing `sysctl` key, `vm_stat` in a
-form nobody expected) is reported once per run on stderr, and `heavy --status` names it in its first line. Its gate is off
-for that run; if the load, memory pressure and memory probes all fail, heavy cannot say the machine has room, so the
-job waits and gives up with exit 75, saying why.
+### The gates
+
+A job waits while the machine is busy. Each gate has a default and an environment override; `heavy --status` shows the
+probe values and which gate holds.
+
+| Gate | Holds when | Setting |
+|---|---|---|
+| load | 1-minute load above 46% of the cores | `HEAVY_MAX_LOAD` |
+| memory | memory in use above 85% (counted as Activity Monitor does) | `HEAVY_MAX_MEM` |
+| memory pressure | the kernel says "warn" or worse | |
+| swap | swap-outs at 50 a second or more (calm again below a fifth of that) | `HEAVY_MAX_SWAPOUT` |
+| thermal | thermal pressure at level 2 ("heavy") or more; released after 120 s below it | `HEAVY_MAX_THERMAL`, `HEAVY_THERMAL_CALM` |
+| battery | on battery or in low power mode: the usable units are halved; below 20% on battery no job starts until AC returns | `HEAVY_ON_BATTERY` (`ignore`, `halve` (default), `wait`), `HEAVY_MIN_BATTERY` |
+
+A job that asks for more than the usable units takes them all, as `-w` above the machine's units does. Running jobs are never
+stopped by a gate. `HEAVY_ON_BATTERY=wait` holds every job while on battery.
+
+One snapshot of the machine is read per poll (`lib/Heavy/Probe.pm`) and kept in `HEAVY_DIR/probe` for `HEAVY_PROBE_TTL`
+seconds (5; the power state 60), so a start while a snapshot is young runs no probe. The swap-out rate is the difference of the
+swap-out counter between this snapshot and the last, so there is no sampling sleep; only a start with no snapshot from the last two
+minutes reads the counter a second time, `HEAVY_SWAP_SAMPLE` seconds (default 0.5) after the first. A probe command that hangs
+is cut off after `HEAVY_PROBE_TIMEOUT` seconds (2). A probe that fails (a `sysctl` key missing, `vm_stat` in a form nobody
+expected, no battery line) is reported once per run on stderr, and `heavy --status` names it. Only its own gate is off for that
+run; if the load, memory pressure and memory probes all fail, heavy cannot say the machine has room, so the job waits and gives
+up with exit 75, saying why. The decisions log gets a `gate.busy` record when a gate starts to hold and a `gate.calm` when it
+lets go (once per change of the machine, not per job), and a `probe.error` record, at most one per source an hour.
 
 The state in `HEAVY_DIR` (default `~/.cache/heavy-slots`) holds each job's command line, which can carry a token, so it
 is private: directories 0700, files 0600, and what an older version left world-readable is tightened at the first
@@ -306,7 +328,7 @@ under `projects/`), which are internal to it: a shape it does not know shows as 
 heavy doctor [--json] [--since 24h]
 ```
 
-One read-only report (it starts no process, makes no connection and changes nothing, not even a permission) with an overall
+One read-only report (it makes no connection and changes nothing, not even a permission; the only processes it starts are the probe commands, each under a time limit) with an overall
 line, "the guard is ON (observe mode)" or "OFF: why" (the plugin not installed or disabled, `heavy-guard` not linked or
 dangling, mode off in `guard.conf` or in the environment), and one line per check: `ok`, `info` (not a fault, for example the
 opt-in plugin not being installed), `unknown` (it could not tell, and why), `warn` or `fail`. Exit 0 when nothing needs attention
@@ -329,7 +351,11 @@ opt-in plugin not being installed), `unknown` (it could not tell, and why), `war
   is read by pattern, for `{"type":"tool_use", ... "name":"Bash"` in the order Claude Code writes it (spaces around the colons are
   fine); another order, an object between the two, or an id longer than 200 characters is not seen: the check then undercounts
   (it can miss a gap, never invent one).
-- **probes**: not yet; the machine probes come with the next phase.
+- **probes**: which probes read (load, memory pressure, memory, swap, thermal, power, low power mode), their figures, the gates
+  that hold new jobs now (not a fault), and the thermal level checked against macOS's own (`NSProcessInfo`, one short
+  `osascript` call): serious in macOS and nominal in `notifyutil` means the name `notifyutil` reads has changed and the
+  thermal gate is blind (`warn`). A failing probe is a `warn` that names what is off. Each command runs under a time limit; nothing is
+  written, not even the probe snapshot.
 
 The report holds codes, counts, times and working directories, never the text of a command. Doctor reads every file without
 blocking (a FIFO where a settings file should be is "not a regular file"), and has an alarm of its own (20 s,
@@ -410,7 +436,10 @@ with a notice when there is no `claude`). `tests/test_doctor.sh` (about 6 s) run
 guard not linked, plugin missing, disabled or stale, a heartbeat gap and its cause, mode off, an unwritable log, an
 environment override) against golden output in `tests/doctor/golden/` (`GOLDEN=update` rewrites them), and checks that it changes
 nothing and leaks no command text; `tests/doctor/unit_transcript.pl` holds the transcript scan to what a full JSON decode gives
-and to a speed budget. `tests/test_mine.sh` needs `node`.
+and to a speed budget. `tests/test_probe.sh` (about 1.5 minutes) runs the unit tests of the probe parsers and the gate decisions (`tests/probe/`, against
+real recorded output of `pmset`, `notifyutil`, `vm_stat` and `sysctl` in `tests/probe/fixtures/` and synthetic variants of it),
+counts the commands a start runs, walks the hysteresis and battery sequences, checks the failure of each probe (one warning, the
+other gates still work) and the `--status` and doctor lines, and reads the live machine once. `tests/test_mine.sh` needs `node`.
 
 ## Known limits
 

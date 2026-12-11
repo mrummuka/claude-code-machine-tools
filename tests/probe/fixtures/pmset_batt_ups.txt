@@ -1,0 +1,2 @@
+Now drawing from 'UPS Power'
+ -CyberPower (id=1000001)	100%; discharging; 1:30 remaining present: true

@@ -17,6 +17,8 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/heavy-doctor.XXXXXX" | sed "s#//*#/#g")
 T=$(cd "$T" && pwd -P)
 trap 'chmod -R u+rwx "$T" 2>/dev/null; rm -rf "$T"' EXIT
 unset HEAVY_HELD HEAVY_LEASE HEAVY_JOB HEAVY_GUARD_MODE HEAVY_GUARD_FAULT HEAVY_LIB HEAVY_DIR HEAVY_LOG_MAX CLAUDE_CODE_SESSION_ID PERL5OPT
+# The probes line reads the machine: the tests give it a fixed snapshot (tests/doctor/probe_snapshot.txt: calm, on AC at 80%).
+export HEAVY_PROBE_FILE="$ROOT/tests/doctor/probe_snapshot.txt"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_STATE_HOME="$T/xdg-must-stay-empty" XDG_CONFIG_HOME="$T/xdg-must-stay-empty" HEAVY_UNITS=4
 NOW=1790000000
 pass=0 fail=0
@@ -73,7 +75,7 @@ fix healthy; d
 check "healthy: exit 0" "$RC/$ERR" "0/"
 has "healthy: the guard is ON" "$OUT" "the guard is ON (observe mode)"
 has "healthy: nothing needs attention" "$OUT" "nothing needs attention"
-has "healthy: the probes line says not yet" "$OUT" "[info]  probes"
+has "healthy: the probes line reads the snapshot" "$OUT" "[ok]    probes     load, memory pressure, memory, swap, thermal, power and low power mode all read; no gate is holding new jobs"
 golden healthy
 d --json
 check "healthy --json: valid, ok true, guard_on true, 6 checks" "$(printf '%s' "$OUT" | perl -MJSON::PP -e 'local $/; my $j = decode_json(<STDIN>); print join ",", $j->{ok} ? "ok" : "bad", $j->{guard_on} ? "on" : "off", scalar @{ $j->{checks} }, $j->{checks}[0]{id}')" "ok,on,6,install"

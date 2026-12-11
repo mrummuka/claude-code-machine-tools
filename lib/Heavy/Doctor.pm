@@ -1,5 +1,5 @@
 # Heavy::Doctor: `heavy doctor`, one report that answers "is the guard actually on?" (docs/design/packaging.md section 6,
-# docs/design/heavy-v2.md item 16). Read-only: it reads links, settings and logs, starts no process, makes no connection and
+# docs/design/heavy-v2.md item 16). Read-only: it reads links, settings and logs, starts no process but the probe commands (each under a time limit), makes no connection and
 # changes nothing (not even a permission). Loaded by bin/heavy only for `heavy doctor`; core Perl only.
 #
 #   heavy doctor [--json] [--since 24h]
@@ -12,7 +12,9 @@
 #   log        size, generations, last write and permissions of the two logs, and the guard errors of the last 3 days
 #   heartbeat  sessions that ran shell calls (read from the agent's own session transcripts, and from heavy's own records) but left
 #              no guard record: the plugin is installed and the hook is not firing there. A cause is named when a settings file says so
-#   probes     not yet (phase 2)
+#   probes     the machine probes (lib/Heavy/Probe.pm): which of them read, the values, which gate holds new jobs now, and the thermal
+#              level cross-checked against NSProcessInfo. It reads the live machine (the commands `heavy` reads, each under a time limit),
+#              compares the swap-out counter to the one in the queue's snapshot, and writes nothing: no snapshot, no gate state, no log
 # Exit 0 when nothing needs attention, 1 when something does, 2 for a bad argument. Output holds codes, counts, times and
 # working directories (as ~/...), never the text of a command.
 package Heavy::Doctor;
@@ -23,6 +25,8 @@ use Heavy::Fs;
 use Heavy::GuardConf;
 use Heavy::Log;
 use Heavy::LogRead;
+use Heavy::Probe ();
+use Heavy::Gate ();
 
 my $ERR_DAYS = 3;
 my $USAGE = "usage: heavy doctor [--json] [--since 24h]\n";
@@ -41,11 +45,11 @@ sub main {
         elsif ($s =~ /^--since=(.+)\z/) { $since = $1 }
         else { print $err "heavy doctor: unexpected argument $s\n$USAGE"; return 2 }
     }
-    my $now = Heavy::Log::test_now() // time;
+    my $now = Heavy::Fs::test_now() // time;
     my $from = Heavy::LogRead::since_time($since, $now);
     unless (defined $from) { print $err "heavy doctor: --since $since: not a time (90s, 30m, 2h, 7d)\n$USAGE"; return 2 }
     my $home = $o{home} // $ENV{HOME} // '';
-    my %p = (root => $o{root}, home => $home, now => $now, from => $from, claude => claude_dir($home), config => Heavy::Fs::config_dir(), state => Heavy::Fs::state_dir());
+    my %p = (root => $o{root}, sysctl => $o{sysctl}, max_load => $o{max_load}, max_mem => $o{max_mem}, home => $home, now => $now, from => $from, claude => claude_dir($home), config => Heavy::Fs::config_dir(), state => Heavy::Fs::state_dir());
     my $secs = ($ENV{HEAVY_DOCTOR_TIMEOUT} // '') =~ /^[1-9]\d*\z/ ? $ENV{HEAVY_DOCTOR_TIMEOUT} : 20;
     my (@checks, $plugin, $guard);
     my $done = do {
@@ -56,7 +60,7 @@ sub main {
             $plugin = check_plugin(\%p);
             push @checks, $plugin;
             $guard = check_guard(\%p, $plugin);
-            push @checks, $guard, check_log(\%p), check_heartbeat(\%p, $plugin, $guard), { id => 'probes', status => 'info', text => 'not yet: the machine probes arrive with heavy phase 2' };
+            push @checks, $guard, check_log(\%p), check_heartbeat(\%p, $plugin, $guard), check_probes(\%p);
             1;
         };
         my $e = $@;
@@ -307,6 +311,63 @@ sub check_log {
     $j{guard_errors} = $n;
     $j{damaged} = $damaged // 0;
     return { id => 'log', status => $status, text => join('; ', @summary) . (@bad ? '; ' . join('; ', @bad) : ''), state_dir => tilde($dir), %j };
+}
+
+# --- probes -----------------------------------------------------------------------------------------------------------------------
+# The machine probes, read live (HEAVY_PROBE_FILE and the stub variables apply, as for heavy): which of them read, the figures, the
+# gates that hold new jobs now. A probe that fails is a warning (its gate is off); a gate that holds is not a fault. Nothing is
+# written: the snapshot is not cached, the gates' state is looked at, not changed. The thermal level is checked against
+# NSProcessInfo's own (one 30 ms osascript call, under the same time limit as every probe): serious or worse there while notifyutil
+# says nominal means the name notifyutil reads has changed and the thermal gate is blind (machine-probes.md section 3).
+my %PROBE_LABEL = (load => 'load', pressure => 'memory pressure', memory => 'memory', swap => 'swap', thermal => 'thermal', power => 'power', lowpower => 'low power mode');
+my %PROBE_OFF = (load => 'the load gate is off', pressure => 'the pressure gate is off', memory => 'the memory gate is off', swap => 'the swap gate is off',
+    thermal => 'the thermal gate is off', power => 'the battery policy is off', lowpower => 'low power mode is ignored');
+sub check_probes {
+    my ($p) = @_;
+    $READING = 'the machine probes';
+    Heavy::Probe::take_env(\%ENV, $p->{sysctl});    # heavy took HEAVY_SYSCTL out of the environment, and hands it over
+    my @now = Heavy::Probe::clock();
+    my $dir = Heavy::Fs::queue_dir({ %ENV, HOME => $p->{home} });
+    my $s = Heavy::Probe::snapshot(dir => $dir, now => \@now, force => 1, write => 0);
+    my $cfg = eval { Heavy::Gate::config(units => 1, max_load => $p->{max_load}, max_mem => $p->{max_mem},    # the limits heavy itself judges by (bin/heavy)
+         env => \%ENV) };
+    my %r = (id => 'probes');
+    unless ($cfg) { my $e = $@ =~ s/^heavy: //r =~ s/\s+\z//r; return { %r, status => 'warn', text => "a setting is not valid: $e" } }
+    my $d = Heavy::Gate::decide($s, Heavy::Gate::read_state($dir), $cfg, \@now);
+    my @bad = @{ $s->{errors} };
+    my %bad = map { $_ => 1 } @bad;
+    my @read = map { $PROBE_LABEL{$_} } grep { !$bad{$_} } qw(load pressure memory swap thermal power lowpower);
+    my $text = !@bad ? join(', ', @read[0 .. $#read - 1]) . " and $read[-1] all read"
+        : 'failing: ' . join(', ', map { "$_ ($PROBE_OFF{$_})" } @bad) . (@read ? '; read: ' . join(', ', @read) : '; none reads, the machine is treated as busy');
+    $text .= $d->{busy} ? "; holding new jobs now: $d->{why}" : '; no gate is holding new jobs';
+    my $f = sub { defined $_[0] ? $_[0] : '?' };
+    my @more = (
+        sprintf('load %s; memory in use %s (kernel free level %s, %s available); swap %s, swap-outs %s',
+            defined $s->{load1} ? join(' ', map { $f->($s->{$_}) } qw(load1 load5 load15)) : '?',
+            defined $s->{mem_pct} ? sprintf('%.1f%%', $s->{mem_pct}) : '?', defined $s->{mem_level} ? "$s->{mem_level}%" : '?',
+            defined $s->{mem_available} ? sprintf('%.1f GB', $s->{mem_available} / 2**30) : '?',
+            defined $s->{swap_used} ? sprintf('%.2f GB', $s->{swap_used} / 1024) : '?',
+            defined $s->{swap_rate} ? "$s->{swap_rate} a second" : 'no rate (it needs two readings; the snapshot of a running heavy has one)'),
+        sprintf('thermal %s; power %s%s, low power mode %s', defined $s->{thermal} ? Heavy::Probe::thermal_name($s->{thermal}) . " ($s->{thermal})" : '?',
+            $f->($s->{power}), defined $s->{battery_pct} ? " $s->{battery_pct}%" : '', defined $s->{low_power} ? ($s->{low_power} ? 'on' : 'off') : '?'),
+    );
+    my $status = @bad ? 'warn' : 'ok';
+    # the thermal cross-check, of a live reading only (a snapshot injected from a file has no machine behind it)
+    my ($cross, %j);
+    if ($s->{from} eq 'live' && defined $s->{thermal} && !$bad{thermal}) {
+        my ($t) = Heavy::Probe::capture(Heavy::Probe::binary('osascript'), '-l', 'JavaScript', '-e', 'ObjC.import("Foundation"); $.NSProcessInfo.processInfo.thermalState');
+        my ($js) = defined $t ? $t =~ /^\s*([0-3])\s*\z/ : ();
+        if (!defined $js) { $cross = 'thermal cross-check: NSProcessInfo gave no answer (not a fault: notifyutil is the probe)' }
+        elsif ($js >= 2 && $s->{thermal} == 0) {
+            $status = 'warn';
+            $cross = "thermal MISMATCH: NSProcessInfo says " . (qw(nominal fair serious critical))[$js] . " and notifyutil says nominal: the name notifyutil reads may have changed, and the thermal gate cannot see";
+        }
+        else { $cross = 'thermal cross-check: NSProcessInfo says ' . (qw(nominal fair serious critical))[$js] . ", notifyutil says $s->{thermal} (" . Heavy::Probe::thermal_name($s->{thermal}) . ')' }
+        $j{thermal_crosscheck} = defined $js ? $js : undef;
+    }
+    push @more, $cross if defined $cross;
+    return { %r, status => $status, text => $text, more => \@more, failing => \@bad, holding => $d->{busy} ? 1 : 0, holds => $d->{holds}, %j,
+        values => { map { $_ => $s->{$_} } qw(load1 load5 load15 pressure swap_used swap_rate swapouts mem_pct mem_level mem_available thermal power battery_pct low_power) } };
 }
 
 # --- heartbeat --------------------------------------------------------------------------------------------------------------------

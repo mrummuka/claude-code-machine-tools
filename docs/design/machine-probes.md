@@ -389,3 +389,40 @@ dropping the hysteresis window fails the sequence test; counting full reservatio
 the unused part fails the admission arithmetic test; a probe failure that defaults to "normal"
 fails the loud-failure test; a default reservation creeping back in fails the memory-monitoring
 test; a battery policy that stops running jobs fails the battery sequence.
+
+## 9. As built in phase 2a (where it differs from the text above)
+
+Built differently (8 points):
+
+1. **Files and stubs:** `lib/Heavy/Probe.pm` (snapshot, parsers, cache), `lib/Heavy/Gate.pm` (the decision, hysteresis state in
+   `HEAVY_DIR/gate`), the stubs `HEAVY_SYSCTL`, `HEAVY_VM_STAT`, `HEAVY_NOTIFYUTIL`, `HEAVY_PMSET`, `HEAVY_OSASCRIPT` and
+   `HEAVY_PROBE_FILE` (a whole snapshot, read-only). The fixtures (real captures and synthetic variants) are in
+   `tests/probe/fixtures/`, described in its README.
+2. **Battery setting:** `HEAVY_ON_BATTERY=ignore|halve|wait` (default `halve`), `HEAVY_MIN_BATTERY` (20), not `HEAVY_BATTERY`.
+3. **Swap-out rate:** the delta of the counter over a valid span of 0.4 to 120 s (not 1 s, which would make a poll a second apart
+   read as unknown). A start with no usable snapshot reads the counter a second time after `HEAVY_SWAP_SAMPLE` (default 0.5 s,
+   was 2 s; 0 = at once, no rate). A counter reset, wrap or negative delta gives "no rate", not a failure. Where sysctl lacks
+   `vm.compressor.swapper.swapouts_total` the `Swapouts` line of `vm_stat` is the counter.
+4. **Cache:** a stubbed command is never cached unless `HEAVY_PROBE_TTL` is given, so the tests that count calls stay valid.
+5. **Gates run before the units are taken**, so a job waiting for room holds no unit. A job asking for more than the usable units
+   takes them all.
+6. **Events:** `gate.busy`/`gate.calm` carry a `gate` field, `why`, the probe values, `units` (and `waited` on calm, left out when
+   the busy record is stale); one per change of the machine, with the state in `HEAVY_DIR/gate`. `probe.error` at most once per
+   source per hour. The state is stamped and ages out: after about 130 s (the thermal calm period and the stamp) it is not used, nor
+   after a reboot. A state that cannot be written is kept in memory for the run, so the change is logged once.
+7. **Doctor:** the probes line reads live (through the same stubs, judging the load by heavy's own limit) and writes nothing; thermal
+   is cross-checked against NSProcessInfo, once per `heavy doctor`.
+8. **A `lowpowermode` value other than 0 or 1** fails the low power probe (it is not guessed at); a probe command that closes its
+   output and keeps running is cut off at the time limit (`HEAVY_PROBE_TIMEOUT`), like one that hangs.
+
+Not built in phase 2a:
+
+- The hourly NSProcessInfo cross-check from a waiting job, and the `probe.mismatch` record (section 3): only `heavy doctor` does the
+  cross-check, and it reports on screen.
+- The `online` probe (section 1 table; only `install` messages would use it).
+- The power fields in `job.start`, `job.wait` and the launch records: there are no `job.*` records in this phase (part 2b).
+- A rate limit on `gate.busy`/`gate.calm` for a load that hovers at the limit (the load gate has no hysteresis, so each flip logs a
+  record); the pair is one per change, which can be many per wait.
+
+One consequence of the battery policy: units are a count, not a reservation, so jobs already running in units 3 and 4 plus new jobs
+in units 1 and 2 can mean 4 units in use on battery, when the usable count has just been halved to 2.

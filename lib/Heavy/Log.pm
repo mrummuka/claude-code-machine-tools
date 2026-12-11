@@ -38,7 +38,7 @@ my @FIELDS = (
     [waited => 'n'], [units => 'n'], [agent => 's'], [tool_use_id => 's'], [mode => 's'], [prev => 's'], [dur_ms => 'n'], [dur => 'n'],
     [overrides => 'a'], [power => 's'], [battery_pct => 'n'], [low_power => 'b'], [rank => 'n'], [cores => 'n'], [action => 's'],
     [state => 's'], [signal => 's'], [pre => 'b'], [suggestion_shape => 's'], [stage => 's'], [error => 's'], [agent_type => 's'],
-    [nested => 'b'], [load => 'n'], [mem_used => 'n'], [pressure => 's'], [swapout_rate => 'n'], [thermal => 's'], [units_used => 'n'],
+    [nested => 'b'], [gate => 's'], [load => 'n'], [mem_used => 'n'], [pressure => 's'], [swapout_rate => 'n'], [thermal => 's'], [units_used => 'n'],
     [waiting => 'n'], [busy => 'b'], [busy_why => 's'], [decision => 's'], [held_s => 'n'], [source => 's'], [lease => 's'], [pool => 'n'],
     [outer => 'n'], [reason => 's'], [until => 'n'], [ids => 'a'], [project => 's'], [path => 's'], [sha => 's'],
     [advice => 'a'], [bg => 'b'],
@@ -63,7 +63,11 @@ our %EVENTS;
         'guard.rewrite' => [1, @$guard], 'guard.rewrite_denied' => [1, @$guard], 'guard.mode' => [0, qw(mode prev why)],
         'guard.error' => [0, qw(stage error tool_use_id)],
         'launch' => [0, qw(agent_type nested load mem_used pressure swapout_rate thermal power battery_pct low_power units_used waiting busy busy_why)],
-        'gate.launch' => [0, qw(decision held_s why agent_type)], 'gate.busy' => [0, 'why'], 'gate.calm' => [0, 'why'],
+        'gate.launch' => [0, qw(decision held_s why agent_type)],
+        # a change of the machine between calm and busy (heavy-v2.md, decisions-log.md section 3): the gate that holds (or held), why, the
+        # probe values (mem_used is a percentage of the memory), the power state and the units a job may take; calm adds how long it was busy
+        'gate.busy' => [0, qw(gate why load mem_used pressure swapout_rate thermal power battery_pct low_power units)],
+        'gate.calm' => [0, qw(gate why load mem_used pressure swapout_rate thermal power battery_pct low_power units waited)],
         'probe.error' => [0, qw(source error)], 'probe.mismatch' => [0, qw(source error)],
         'job.queued' => [1, qw(width mem limit rank overrides)], 'job.wait' => [0, qw(why waited power battery_pct low_power)],
         'job.start' => [0, qw(waited units mem enforce power battery_pct low_power)], 'job.overrun' => [0, qw(cores width action)],
@@ -139,8 +143,7 @@ sub event {
     return $ok ? 1 : 0;
 }
 
-# The clock a test sets (HEAVY_TEST=1 and HEAVY_TEST_NOW=EPOCH), so that fixture logs have the times the test wants; undef otherwise.
-sub test_now { return $ENV{HEAVY_TEST} && ($ENV{HEAVY_TEST_NOW} // '') =~ /^\d+(?:\.\d+)?\z/ ? $ENV{HEAVY_TEST_NOW} : undef }
+sub test_now { return Heavy::Fs::test_now() }    # the clock a test sets (Heavy::Fs), so that fixture logs have the times the test wants
 
 sub write_event {
     my ($ev, %f) = @_;

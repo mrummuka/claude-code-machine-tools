@@ -4,5 +4,7 @@ heavy doctor: the guard is ON (enforce mode)
   [warn]  guard      mode enforce; HEAVY_GUARD_MODE is set in this environment and overrides the file (observe) with enforce: a process that inherits it runs the guard in that mode
   [ok]    log        decisions: 1 file, 80 B, last write 9 min ago; calls: 1 file, 116 B, last write 9 min ago
   [ok]    heartbeat  1 session with shell calls since 24 h ago, every one has guard records
-  [info]  probes     not yet: the machine probes arrive with heavy phase 2
+  [ok]    probes     load, memory pressure, memory, swap, thermal, power and low power mode all read; no gate is holding new jobs
+            load 1.0 1.0 1.0; memory in use 50.0% (kernel free level 50%, 0.0 GB available); swap 0.01 GB, swap-outs 0 a second
+            thermal nominal (0); power ac 80%, low power mode off
 needs attention: 1 of 6 checks

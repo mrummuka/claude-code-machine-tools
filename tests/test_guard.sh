@@ -16,7 +16,7 @@ T=$(cd "$T" && pwd -P)
 trap 'rm -rf "$T"' EXIT
 unset HEAVY_HELD HEAVY_LEASE HEAVY_JOB HEAVY_DEFAULT_WIDTH CLAUDE_CODE_SESSION_ID HEAVY_LOG HEAVY_LOG_MAX HEAVY_ENFORCE HEAVY_QUICK_MAX \
       HEAVY_QUICK_PER_HOUR HEAVY_GUARD_MODE HEAVY_GUARD_FAULT HEAVY_TEST HEAVY_TRACE HEAVY_LIB HEAVY_DIR HEAVY_NOW PERL5OPT
-export HOME="$T/home" HEAVY_UNITS=4 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_STATE_HOME="$T/xdg-must-stay-empty" XDG_CONFIG_HOME="$T/xdg-must-stay-empty"
+export HOME="$T/home" HEAVY_UNITS=4 HEAVY_ON_BATTERY=ignore HEAVY_MAX_THERMAL=5 HEAVY_MAX_SWAPOUT=1000000000 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_STATE_HOME="$T/xdg-must-stay-empty" XDG_CONFIG_HOME="$T/xdg-must-stay-empty"
 mkdir -p "$HOME" "$T/work"
 cd "$T/work" || exit 1
 pass=0 fail=0
@@ -727,7 +727,7 @@ PM
 fresh probe
 export HEAVY_DIR="$T/dir.probe" HEAVY_MAX_LOAD=1000 HEAVY_MAX_MEM=101 HEAVY_POLL=0.1 HEAVY_SWAP_SAMPLE=0
 PROBE_OUT="$T/probe.queue" PERL5OPT="-I$T/probe -MProbe" perl -e 'alarm shift; exec @ARGV' 60 "$BIN" 5 true
-check "the queue path loads no Heavy module but Heavy::Fs" "$(tr -d '\n' <"$T/probe.queue")" "Heavy/Fs.pm"
+check "the queue path loads no Heavy module but Heavy::Fs and the gates (Heavy::Gate, Heavy::Probe)" "$(tr -d '\n' <"$T/probe.queue")" "Heavy/Fs.pm,Heavy/Gate.pm,Heavy/Probe.pm"
 PROBE_OUT="$T/probe.guard" PERL5OPT="-I$T/probe -MProbe" perl -e 'alarm shift; exec @ARGV' 60 "$BIN" guard status >/dev/null
 has "heavy guard status loads the guard's code" "$(cat "$T/probe.guard")" "Heavy/GuardCli.pm"
 hasnt "heavy guard status loads neither the classifier nor a JSON parser" "$(cat "$T/probe.guard")" "Classify"

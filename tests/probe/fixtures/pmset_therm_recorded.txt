@@ -1,0 +1,4 @@
+Note: Thermal warning level 1 recorded
+CPU_Scheduler_Limit = 75
+CPU_Available_CPUs = 4
+CPU_Speed_Limit = 75

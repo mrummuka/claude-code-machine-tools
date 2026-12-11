@@ -104,12 +104,12 @@ package Probe;
 END { open my $f, '>>', $ENV{PROBE_OUT} or exit; print $f join(',', sort grep { m{^Heavy/} } keys %INC), "\n"; close $f }
 1;
 PM
-export HEAVY_MAX_LOAD=1000 HEAVY_MAX_MEM=101 HEAVY_POLL=0.1 HEAVY_SWAP_SAMPLE=0
+export HEAVY_MAX_LOAD=1000 HEAVY_MAX_MEM=101 HEAVY_POLL=0.1 HEAVY_SWAP_SAMPLE=0 HEAVY_ON_BATTERY=ignore HEAVY_MAX_THERMAL=5 HEAVY_MAX_SWAPOUT=1000000000
 PROBE_OUT="$T/probe.queue" PERL5OPT="-I$T/probe -MProbe" "$BIN" 5 true; check "a job still runs" $? 0
 PROBE_OUT="$T/probe.classify" PERL5OPT="-I$T/probe -MProbe" "$BIN" classify -- 'mvn test' >/dev/null
 [ -f "$T/probe.queue" ]; check "the probe ran on the queue path (its file exists)" $? 0
 [ -f "$T/probe.classify" ]; check "the probe ran on the classify path (its file exists)" $? 0
-check "the queue path loads no Heavy module but Heavy::Fs (the file modes)" "$(cat "$T/probe.queue" 2>/dev/null | tr -d '\n')" "Heavy/Fs.pm"
+check "the queue path loads no Heavy module but Heavy::Fs (the file modes) and the gates (Heavy::Gate, Heavy::Probe)" "$(cat "$T/probe.queue" 2>/dev/null | tr -d '\n')" "Heavy/Fs.pm,Heavy/Gate.pm,Heavy/Probe.pm"
 case "$(cat "$T/probe.classify" 2>/dev/null)" in *Heavy/Classify.pm*) ok "classify loads the classifier" ;; *) bad "classify loads the classifier" ;; esac
 
 echo "$pass passed, $fail failed"

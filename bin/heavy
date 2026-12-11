@@ -1,7 +1,7 @@
 #!/usr/bin/perl
 # heavy — run one heavy job (a full test suite, an E2E gate, a build, a mutation sweep, a long
 # script) only when the machine has room for it, at low priority, with a hard time limit.
-# macOS only (it reads sysctl, vm_stat, top and lsof).
+# macOS only (it reads sysctl, vm_stat, notifyutil, pmset, top and lsof).
 #
 #   heavy [-w N] <seconds> <command> [args...]
 #   heavy --status          what is running now: load, memory, units, the line, top processes by session
@@ -55,13 +55,23 @@
 #   order among themselves. The flag expires by itself (default 2 h, at most 12 h), so a forgotten
 #   one cannot put a session first for good. Urgent changes the order of the line only: it never
 #   passes the load and memory gates below and never stops a running job.
-# - A job also waits while the machine is already busy: the 1-minute load average above
-#   HEAVY_MAX_LOAD (default 46% of the cores), memory in use above HEAVY_MAX_MEM percent (default 85, counted as
-#   Activity Monitor does), memory pressure at "warn" or worse, or swap that is growing right now. A poll
-#   reads the machine with one batched sysctl call (and a second, for the swap reading after HEAVY_SWAP_SAMPLE).
-#   A probe that fails (a sysctl key missing, vm_stat in a form nobody expected) is reported once per run on
-#   stderr and `heavy --status` names it; its gate is off for the run. With the load, memory pressure and memory
-#   probes all failed heavy cannot say the machine has room, so the job waits (and gives up with 75, saying why).
+# - A job also waits while the machine is already busy (lib/Heavy/Gate.pm, docs/design/machine-probes.md): the 1-minute load average
+#   above HEAVY_MAX_LOAD (default 46% of the cores), memory in use above HEAVY_MAX_MEM percent (default 85, counted as Activity Monitor
+#   does), memory pressure at "warn" or worse, swap-outs at HEAVY_MAX_SWAPOUT a second or more (default 50: a machine that is paging
+#   out right now has no room; it is calm again below a fifth of that), thermal pressure at level HEAVY_MAX_THERMAL or above (default
+#   2, "heavy"; held until it has been lower for HEAVY_THERMAL_CALM seconds, default 120), or the battery: HEAVY_ON_BATTERY (default
+#   halve) halves the units on battery and in low power mode, wait holds every job while on battery, ignore treats the battery like AC;
+#   below HEAVY_MIN_BATTERY percent (default 20) on battery no job starts until AC returns. A job asking for more than the usable
+#   units takes them all, as -w above the machine's units does. Running jobs are never stopped by any of these. The power state
+#   (power, battery_pct, low_power) is recorded with every change of the machine's state (the decisions log's gate.busy and gate.calm).
+#   One probe snapshot (lib/Heavy/Probe.pm) per poll, kept in HEAVY_DIR/probe for HEAVY_PROBE_TTL seconds (5; the power state 60): a
+#   start while a snapshot is young runs no probe at all. The swap-out rate is the difference of the swap-out counter between this
+#   snapshot and the last, so there is no sampling sleep; only a start with no snapshot from the last two minutes reads the counter a
+#   second time, HEAVY_SWAP_SAMPLE seconds (default 0.5) after the first (0: at once, which gives no rate).
+#   A probe that fails (a sysctl key missing, vm_stat in a form nobody expected, no battery line) is reported once per run on stderr
+#   and `heavy --status` names it; its gate is off for the run, the others still work. A probe command that hangs is cut off after
+#   HEAVY_PROBE_TIMEOUT seconds (default 2). With the load, memory pressure and memory probes all failed heavy cannot say the machine
+#   has room, so the job waits (and gives up with 75, saying why).
 # - While it waits it prints why, who holds the units and the top processes by session, once
 #   a minute. Waiting longer than HEAVY_MAX_WAIT seconds (default 900) gives up with exit 75:
 #   the machine is busy. Retry later or report it; never bypass the wait by running bare.
@@ -135,7 +145,9 @@ use POSIX ();
 use Time::HiRes ();
 
 my $sysctl_bin = $ENV{HEAVY_SYSCTL} // '/usr/sbin/sysctl';    # overridable for the tests
-# The settings taken out of the environment below are not passed on to the jobs, but the log still lists their names as set.
+my $sysctl_given = $ENV{HEAVY_SYSCTL};
+# The settings taken out of the environment below are not passed on to the jobs, but the log still lists their names as set (the
+# stubs of the probes, HEAVY_VM_STAT, HEAVY_NOTIFYUTIL, HEAVY_PMSET, HEAVY_PROBE_FILE ..., are taken by Heavy::Probe and added).
 my @taken = grep { exists $ENV{$_} } qw(HEAVY_SYSCTL HEAVY_TEST_NO_HELPER HEAVY_TEST_QUICK_WALL HEAVY_TEST_QUICK_CORES);
 delete $ENV{HEAVY_SYSCTL};                                      # and not passed on to the jobs
 # Test only: HEAVY_TEST_NO_HELPER=1 makes the throttle's helper unforkable, so the job is warned about instead of throttled
@@ -151,9 +163,8 @@ my $units    = $ENV{HEAVY_UNITS}    // default_units();
 my $max_wait = $ENV{HEAVY_MAX_WAIT} // 900;
 my $max_load = $ENV{HEAVY_MAX_LOAD} // 0.46 * $ncpu;
 my $max_mem  = $ENV{HEAVY_MAX_MEM}  // 85;    # % of RAM in use, counted as Activity Monitor does
-my $dir      = $ENV{HEAVY_DIR}      // "$ENV{HOME}/.cache/heavy-slots";
 my $poll     = $ENV{HEAVY_POLL}     // 5;     # seconds between tries while waiting
-my $swap_dt  = $ENV{HEAVY_SWAP_SAMPLE} // 2;  # seconds over which swap growth is measured
+my $swap_dt  = $ENV{HEAVY_SWAP_SAMPLE} // 0.5;  # seconds to the second reading of the swap-out counter, when there is no snapshot to compare to
 die "heavy: HEAVY_UNITS must be a positive whole number\n" unless $units =~ /^[1-9]\d*$/;
 # lib/ beside bin/, found from the resolved path of this file (the installed link points into the checkout).
 my $lib_set;
@@ -163,6 +174,9 @@ sub use_lib {
     (my $lib = Cwd::abs_path($0)) =~ s{/bin/[^/]*\z}{/lib};
     unshift @INC, $lib;
 }
+use_lib();
+require Heavy::Fs;
+my $dir = Heavy::Fs::queue_dir();    # the queue's state: units, line, leases, the probe snapshot and the gates' state
 # The subcommands that read rules and classify commands: their code lives in lib/Heavy and is loaded only here, before
 # the queue's state directory is touched.
 if (@ARGV && $ARGV[0] =~ /^(?:classify|check-rules|trust)\z/) {
@@ -191,7 +205,7 @@ if (@ARGV && $ARGV[0] eq 'doctor') {
     require Heavy::Doctor;
     shift @ARGV;
     (my $root = Cwd::abs_path($0)) =~ s{/bin/[^/]*\z}{};
-    exit Heavy::Doctor::main(\@ARGV, root => $root);
+    exit Heavy::Doctor::main(\@ARGV, root => $root, sysctl => $sysctl_given, max_load => $max_load, max_mem => $max_mem);
 }
 my $default_width = $ENV{HEAVY_DEFAULT_WIDTH} // ($units >= 2 ? int($units / 2) : 1);
 die "heavy: HEAVY_DEFAULT_WIDTH must be a whole number from 1 to $units\n"
@@ -239,8 +253,10 @@ my $measure_dir = "$dir/measure";    # one file per running job: what the sample
 my $orig_umask = umask 077;
 for my $d ("$ENV{HOME}/.cache", $dir, $line_dir, $urgent_dir, $lease_dir, $measure_dir) { mkdir $d unless -d $d }
 # What an older version created is tightened on first use, what is ours only: a HEAVY_DIR someone else owns stays as it is.
-use_lib();
-require Heavy::Fs;
+require Heavy::Probe;
+require Heavy::Gate;
+push @taken, Heavy::Probe::take_env(\%ENV, $sysctl_given);
+my $gate_cfg = Heavy::Gate::config(units => $units, max_load => $max_load, max_mem => $max_mem, env => \%ENV);
 for my $d ($dir, $line_dir, $urgent_dir, $lease_dir, $measure_dir) {
     Heavy::Fs::tighten($d, 0700);
     next unless opendir(my $dh, $d);
@@ -264,40 +280,6 @@ sub sysctl {
     chomp $v;
     return $v;
 }
-# Several keys in one call (a spawn costs more than the read): key => value, and a key the machine does not
-# have, or prints in a form nobody expected, is simply missing. The gate polls with this.
-my @gate_keys = qw(vm.loadavg kern.memorystatus_vm_pressure_level vm.swapusage hw.memsize);
-sub sysctl_many {
-    local $ENV{LC_ALL} = 'C';
-    my %v;
-    for (`$sysctl_bin @_ 2>/dev/null`) { $v{$1} = $2 if /^([\w.]+): (.*?)\s*\z/ }
-    return \%v;
-}
-# The readings below take what sysctl_many returned, and are undef when their probe failed.
-sub load1 { my ($l) = ($_[0]{'vm.loadavg'} // '') =~ /([\d.]+)/; return $l }
-sub pressure {    # the kernel's own judgement: 1 normal, 2 warn, 4 critical
-    my $p = $_[0]{'kern.memorystatus_vm_pressure_level'};
-    return undef unless defined $p && $p =~ /^\d+\z/;
-    return { 1 => 'normal', 2 => 'warn', 4 => 'critical' }->{$p} // "level $p";
-}
-# Memory as Activity Monitor counts it, from vm_stat:
-#   used   = (anonymous - purgeable) + wired + occupied by the compressor
-#   cached = file-backed + purgeable (reclaimable, so NOT used)
-# memory_pressure's "free %" counts the cache as free and reads far rosier than this.
-sub mem {
-    my $vm = `/usr/bin/vm_stat 2>/dev/null`;
-    my ($page) = $vm =~ /page size of (\d+) bytes/;
-    my %n;
-    $n{$1} = $2 while $vm =~ /^"?([^:"]+)"?:\s+(\d+)\.$/mg;
-    my $total = $_[0]{'hw.memsize'} // 0;
-    return undef unless $page && $total =~ /^\d+\z/ && $total && exists $n{'Anonymous pages'};
-    my $p = sub { ($n{ $_[0] } // 0) * $page };
-    my $used = $p->('Anonymous pages') - $p->('Pages purgeable') + $p->('Pages wired down')
-        + $p->('Pages occupied by compressor');
-    my $cached = $p->('File-backed pages') + $p->('Pages purgeable');
-    return { used => $used, cached => $cached, total => $total, pct => 100 * $used / $total };
-}
-sub swap_mb { my ($u) = ($_[0]{'vm.swapusage'} // '') =~ /used = ([\d.]+)M/; return $u }
 sub gb { sprintf '%.1f GB', $_[0] / 2**30 }
 sub unit_file { "$dir/slot$_[0]" }
 
@@ -527,7 +509,7 @@ sub measure_line {
 # The units in use, and one line per job holding them, as the holders wrote it. A job writes
 # the same line into each of its units, so its lines group into one with the count.
 sub holders {
-    my ($load) = @_;
+    my ($load, $d) = @_;
     my (%count, @order);
     for my $i (1 .. $units) {
         my $who = holder_of(unit_file($i)) // next;
@@ -535,7 +517,13 @@ sub holders {
     }
     my $used = 0;
     $used += $_ for values %count;
-    my $out = "heavy units: $used of $units in use (a job without -w takes $default_width)\n";
+    my $out = "heavy units: $used of $units in use (a job without -w takes $default_width)";
+    if ($d && $d->{units} != $units) {    # the battery or low power mode takes units away (Heavy::Gate)
+        my @why = (($d->{power}{power} // '') eq 'battery' && $gate_cfg->{on_battery} eq 'halve' ? 'on battery' : (), $d->{power}{low_power} && $gate_cfg->{on_battery} ne 'ignore' ? 'low power mode' : ());
+        @why = ('the battery holds new jobs') unless $d->{units};
+        $out .= sprintf '; %d of %d units usable now (%s)', $d->{units}, $units, join(', ', @why);
+    }
+    $out .= "\n";
     my @over;
     for (@order) {
         $out .= sprintf "  %d unit%s: %s\n", $count{$_}, $count{$_} == 1 ? '' : 's', $_;
@@ -618,23 +606,42 @@ sub top_processes {
     return $out;
 }
 
+# One reading of the machine for `--status`: every probe, the gates' view of it, and nothing written but the snapshot (the next
+# run's baseline for the swap-out rate). The state of the gates is looked at, not changed.
 sub status {
-    my $v = sysctl_many(@gate_keys);
-    my $l = $v->{'vm.loadavg'} // '?';
-    $l =~ s/[{}]//g;
-    $l =~ s/^\s+|\s+$//g;
-    my ($load, $pressure, $m, $swap) = (load1($v), pressure($v), mem($v), swap_mb($v));
-    my $memline = $m
+    my @now = Heavy::Probe::clock();
+    my $s = Heavy::Probe::snapshot(dir => $dir, now => \@now, force => 1);
+    my $d = Heavy::Gate::decide($s, Heavy::Gate::read_state($dir), $gate_cfg, \@now);
+    my $l = defined $s->{load1} ? join(' ', map { $s->{$_} // '?' } qw(load1 load5 load15)) : '?';
+    my $load = $s->{load1};
+    my $memline = defined $s->{mem_pct}
         ? sprintf("memory %s used of %s (%.0f%%; heavy waits above %d%%), %s cached files",
-            gb($m->{used}), gb($m->{total}), $m->{pct}, $max_mem, gb($m->{cached}))
+            gb($s->{mem_used}), gb($s->{memsize}), $s->{mem_pct}, $max_mem, gb($s->{mem_cached}))
         : 'memory ?';
-    my @down = grep { $_->[1] } (['load', !defined $load], ['pressure', !defined $pressure], ['memory', !defined $m], ['swap', !defined $swap]);
-    return (@down ? 'heavy: probes failing: ' . join(', ', map { $_->[0] } @down) . "; their gates are off\n" : '')
+    my @down = @{ $s->{errors} };
+    my $rate = $s->{swap_rate};
+    my $pct = $s->{battery_pct};
+    my $out = (@down ? 'heavy: probes failing: ' . join(', ', @down) . "; their gates are off\n" : '')
         . "load $l on $ncpu cores (heavy waits above " . sprintf('%.1f', $max_load) . ")\n"
         . "$memline\n"
-        . sprintf("swap %s used; memory pressure %s\n", defined $swap ? sprintf('%.2f GB', $swap / 1024) : '?', $pressure // '?')
-        . holders($load)
+        . sprintf("swap %s used; memory pressure %s\n", defined $s->{swap_used} ? sprintf('%.2f GB', $s->{swap_used} / 1024) : '?',
+            defined $s->{pressure} ? Heavy::Probe::pressure_name($s->{pressure}) : '?')
+        . (defined $rate ? sprintf("swap-outs %g a second (heavy holds new jobs from %g)\n", $rate, $gate_cfg->{max_swapout})
+            : defined $s->{swapouts} ? "swap-outs: no rate yet (it takes two readings; the next heavy has them)\n" : "swap-outs ?\n")
+        . (defined $s->{thermal} ? sprintf("thermal pressure %s (level %d; heavy holds new jobs from level %d up)\n", Heavy::Probe::thermal_name($s->{thermal}), $s->{thermal}, $gate_cfg->{max_thermal})
+            : "thermal pressure ?\n")
+        . (defined $s->{power}
+            ? sprintf("power %s%s, low power mode %s%s\n", $s->{power}, defined $pct ? " $pct%" : '', $s->{low_power} ? 'on' : 'off',
+                $s->{power} eq 'battery' ? sprintf(" (HEAVY_ON_BATTERY=%s%s)", $gate_cfg->{on_battery}, $gate_cfg->{on_battery} eq 'halve' ? ", new jobs wait below $gate_cfg->{min_battery}%" : '') : '')
+            : "power ?\n")
+        . sprintf("memory in use %s (Activity Monitor), free pages %s, kernel free level %s; %s available\n",
+            defined $s->{mem_pct} ? sprintf('%.1f%%', $s->{mem_pct}) : '?',
+            defined $s->{mem_free} && $s->{memsize} ? sprintf('%.1f%%', 100 * $s->{mem_free} / $s->{memsize}) : '?',
+            defined $s->{mem_level} ? "$s->{mem_level}%" : '?', defined $s->{mem_available} ? gb($s->{mem_available}) : '?')
+        . ($d->{busy} ? "heavy is holding new jobs: $d->{why}\n" : "no gate is holding new jobs\n")
+        . holders($load, $d)
         . "top processes:\n" . top_processes(10);
+    return $out;
 }
 
 if (@ARGV == 1 && $ARGV[0] eq '--status') { print status(); exit 0 }
@@ -848,34 +855,38 @@ if ($nested eq 'nested') {
 }
 my $units_word = $width == 1 ? 'unit' : 'units';
 
-# A probe that failed: say so once per run on stderr (the gate it feeds is then off; see busy), never silently.
+# A probe that failed: say so once per run on stderr (the gate it feeds is then off; see Heavy::Gate), never silently.
 my %probe_warned;
+my $gate_state_mem;    # the gates' state of this run, while HEAVY_DIR/gate cannot be written
+my %probe_gate = (load => 'load gate', pressure => 'pressure gate', memory => 'memory gate', swap => 'swap gate', thermal => 'thermal gate',
+    power => 'battery policy', lowpower => 'low power mode is ignored');
 sub probe_failed {
-    print STDERR "heavy: the $_[0] probe failed; the $_[0] gate is off for this run\n" unless $probe_warned{ $_[0] }++;
+    print STDERR "heavy: the $_[0] probe failed; ", ($_[0] eq 'lowpower' ? 'low power mode is ignored' : "the $probe_gate{ $_[0] } is off"), " for this run\n" unless $probe_warned{ $_[0] }++;
 }
-# Why the machine has no room for one more heavy job, or '' when it has.
-sub busy {
-    my $v = sysctl_many(@gate_keys);
-    my ($l, $p) = (load1($v), pressure($v));
-    probe_failed('load') unless defined $l;
-    probe_failed('pressure') unless defined $p;
-    return sprintf('load %.2f is above %.1f', $l, $max_load) if defined $l && $l > $max_load;
-    return "memory pressure is $p" if defined $p && $p ne 'normal';
-    my $m = mem($v);
-    probe_failed('memory') unless defined $m;
-    # With nothing to go on heavy cannot say the machine has room: it waits, and says why.
-    return 'no machine probe works (load, memory pressure and memory all failed); treating the machine as busy'
-        unless defined $l || defined $p || defined $m;
-    return sprintf('memory in use is %.0f%%, above %d%%', $m->{pct}, $max_mem) if $m && $m->{pct} > $max_mem;
-    # No swapping is tolerated: a machine that is paging out right now has no room.
-    my $s0 = swap_mb($v);
-    if (!defined $s0) { probe_failed('swap'); return '' }
-    Time::HiRes::sleep($swap_dt);
-    my $s1 = swap_mb(sysctl_many('vm.swapusage'));
-    if (!defined $s1) { probe_failed('swap'); return '' }
-    my $grew = $s1 - $s0;
-    return sprintf('swap grew by %.0f MB in %g s', $grew, $swap_dt) if $grew > 16;
-    return '';
+# One poll of the gates: a snapshot of the machine (from the cache while it is young), the decision on it, the state the decision
+# leaves behind, and the log records of a change (only then is the log written, and loaded). The decision says why not, when there is
+# no room for one more job, and how many units a job may take now.
+sub gate_check {
+    my @now = Heavy::Probe::clock();
+    my $snap = Heavy::Probe::snapshot(dir => $dir, (defined Heavy::Fs::test_now() ? (now => \@now) : ()), cold_wait => $swap_dt);
+    @now = Heavy::Probe::clock();    # after the reading, which may have slept
+    my $old = $gate_state_mem || Heavy::Gate::read_state($dir);
+    my $d = Heavy::Gate::decide($snap, $old, $gate_cfg, \@now);
+    probe_failed($_) for @{ $d->{failed} };
+    my $new = $d->{state};
+    if (join("\n", map { "$_=$new->{$_}" } sort keys %$new) ne join("\n", map { "$_=$old->{$_}" } sort keys %$old)) {
+        # a state that cannot be written is kept in memory for the rest of this run, so that a change is logged once, not at every poll
+        $gate_state_mem = Heavy::Gate::write_state($dir, $new) ? undef : $new;
+    }
+    if (defined $d->{event} || @{ $d->{probe_errors} }) {
+        eval {
+            require Heavy::Log;
+            Heavy::Log::event($d->{event}, %{ $d->{fields} }) if defined $d->{event};
+            Heavy::Log::event('probe.error', source => $_, error => "the $_ probe failed; " . ($_ eq 'lowpower' ? 'low power mode is ignored' : "the $probe_gate{$_} is off")) for @{ $d->{probe_errors} };
+            1;
+        } or print STDERR "heavy: log: $@";
+    }
+    return $d;
 }
 
 # Take $want free locks at once from the files $path->(1) .. $path->($n), or none: returns their
@@ -896,7 +907,6 @@ sub take_locks {
     close $_ for @got;
     return (undef, $free);
 }
-sub take_units { take_locks(\&unit_file, $units, $width) }
 
 require Cwd;
 my $cwd = Heavy::Fs::one_line(Cwd::getcwd() // '?');
@@ -938,13 +948,23 @@ unless ($quick) {
             $why = sprintf '%d %s ahead in line, first %s%s', scalar @ahead, @ahead == 1 ? 'job' : 'jobs',
                 $ahead[0][0] =~ /^0/ ? '(urgent) ' : '', $ahead[0][1];
         } else {
-            my ($got, $free) = take_units();
-            if ($got) {
-                $why = busy();
-                if ($why eq '') { @held = @$got; last }
-                close $_ for @$got;    # the machine is busy: do not sit on units while waiting for room
-            } else {
-                $why = "this job needs $width $units_word and $free of $units are free";
+            # The gates first: a job that has no room does not sit on units while it waits for it. The units a job may take are
+            # the usable ones (fewer on battery); asking for more takes them all, as -w above the machine's units does.
+            my $gate = gate_check();
+            if ($gate->{why} ne '') { $why = $gate->{why} }
+            else {
+                my $usable = $gate->{units};
+                my $want = $width > $usable ? $usable : $width;
+                my ($got, $free) = take_locks(\&unit_file, $usable, $want);
+                if ($got) {
+                    if ($want < $width) {
+                        print STDERR "heavy: -w $width is more than the $usable usable unit", ($usable == 1 ? '' : 's'), " (", ($gate->{power}{power} // '') eq 'battery' ? 'on battery' : 'low power mode', "); taking $usable\n" if $explicit_width;
+                        ($width, $units_word) = ($want, $want == 1 ? 'unit' : 'units');
+                    }
+                    @held = @$got;
+                    last;
+                }
+                $why = "this job needs $want " . ($want == 1 ? 'unit' : 'units') . " and $free of $usable are free";
             }
         }
         $had_to_wait = 1;

@@ -1,0 +1,6 @@
+vm.loadavg: { 4.60 4.79 4.42 }
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 2048.00M  used = 1219.44M  free = 828.56M  (encrypted)
+vm.compressor.swapper.swapouts_total: 13372566
+hw.memsize: 34359738368
+kern.memorystatus_level: 75

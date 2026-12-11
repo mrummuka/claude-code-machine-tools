@@ -170,8 +170,13 @@ sub fields {
     $f->{ncmd} = $r ? scalar @find : 1;
     $f->{class} = $r ? $r->{verdict} : 'unknown';
     $f->{rule} = $r ? $r->{reason} : 'x:log';
+    require Heavy::Tools;
     my $h = Heavy::Log::keyed_hash($norm);
     $f->{h} = $h if defined $h;
+    # The command without a wrapper's options and without the worker flag the guard suggests: the same for a call and for the
+    # wrapped call that took the suggestion, so the guard report can join them (their `h` differ).
+    my $hi = Heavy::Log::keyed_hash(join ' ; ', @find ? map { join ' ', Heavy::Tools::without_advice(ref $_->{words} eq 'ARRAY' && @{ $_->{words} } ? @{ $_->{words} } : split ' ', $_->{cmd} // '') } @find : $text);
+    $f->{hi} = $hi if defined $hi;
     if (Heavy::Log::redacted_mode()) {
         require Heavy::Redact;
         @$f{qw(cmd redacted)} = (Heavy::Redact::redact($text), 1);

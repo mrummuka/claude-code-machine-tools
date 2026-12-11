@@ -74,6 +74,8 @@
          "light" : 4,
          "unknown" : 2
       },
+      "self_guard" : 0,
+      "self_trust" : 0,
       "since" : 1794308000,
       "would_deny" : 4,
       "would_deny_wrapped_later" : 0

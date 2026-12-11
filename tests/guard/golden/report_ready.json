@@ -3,27 +3,27 @@
    "false_negatives" : [
       {
          "class" : "light",
-         "corpus" : "heavy\t-\t-\tbash",
-         "last" : 1796640809,
+         "corpus" : "heavy\t-\t-\tgit log",
+         "last" : 1796642000,
          "max_s" : 300,
          "n" : 1,
-         "prog" : "bash",
-         "proposal" : "heavy -w 1 -t 900 bash *",
-         "rule" : "x:script",
-         "shape" : "bash <1>",
-         "sub" : null
+         "prog" : "git",
+         "proposal" : "heavy -w 1 -t 900 git log *",
+         "rule" : "b:basics",
+         "shape" : "git log --stat <0>",
+         "sub" : "log"
       },
       {
          "class" : "unknown",
-         "corpus" : "heavy\t-\t-\tmake slow-target",
-         "last" : 1796640803,
+         "corpus" : "heavy\t-\t-\tbash",
+         "last" : 1796641143,
          "max_s" : 43,
          "n" : 3,
-         "prog" : "make",
-         "proposal" : "heavy -w 1 -t 900 make slow-target *",
-         "rule" : "x:none",
-         "shape" : "make slow-target <0>",
-         "sub" : "slow-target"
+         "prog" : "bash",
+         "proposal" : "heavy -w 1 -t 900 bash *",
+         "rule" : "x:local-script",
+         "shape" : "bash <1>",
+         "sub" : null
       }
    ],
    "false_positives" : [
@@ -71,7 +71,7 @@
          "title" : "at least 7 days of data, on at least 3 different days"
       },
       {
-         "detail" : "316 matching calls, 40 would-denies",
+         "detail" : "321 matching calls, 40 would-denies",
          "met" : true,
          "n" : 2,
          "title" : "at least 200 matching calls and 30 would-denies"
@@ -96,20 +96,22 @@
       }
    ],
    "summary" : {
-      "calls" : 316,
+      "calls" : 321,
       "damaged" : 0,
       "deny" : 0,
       "errors" : 1,
       "first" : 1796036000,
       "last" : 1796892815,
-      "matched" : 316,
+      "matched" : 321,
       "now" : 1796900000,
-      "passes" : 276,
+      "passes" : 281,
       "passes_by_class" : {
-         "light" : 164,
-         "unknown" : 48,
-         "wrapped" : 64
+         "light" : 165,
+         "unknown" : 51,
+         "wrapped" : 65
       },
+      "self_guard" : 0,
+      "self_trust" : 0,
       "since" : 1794308000,
       "would_deny" : 40,
       "would_deny_wrapped_later" : 36

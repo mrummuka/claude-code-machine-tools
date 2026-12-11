@@ -44,7 +44,7 @@ sub collect {
     my $now = $o{now} // time;
     my $since = $o{since} // 0;
     my %d = (now => $now, since => $since, damaged => 0, passes => [], denials => [], errors => [], modes => [], lat => [], ends => {}, long => [],
-             starts => 0, matched_starts => 0, job_end => 0, job_overrun => 0, first => undef, last => undef, days => {}, wrapped => {});
+             self => {}, starts => 0, matched_starts => 0, job_end => 0, job_overrun => 0, first => undef, last => undef, days => {}, wrapped => {});
     my $damaged = 0;
     scan('decisions', $since, ['"ev":"guard.', '"ev":"job.overrun"', '"ev":"job.end"'], sub {
         my ($r) = @_;
@@ -55,8 +55,9 @@ sub collect {
         push @{ $d{lat} }, $r->{dur_ms} if defined $r->{dur_ms} && $ev ne 'guard.mode' && $ev ne 'guard.error';
         if ($ev eq 'guard.pass') {
             push @{ $d{passes} }, $r;
-            push @{ $d{wrapped}{ ($r->{sess} // '') . "\0" . ($r->{h} // '') } }, $r if ($r->{class} // '') eq 'wrapped' && defined $r->{h};
+            push @{ $d{wrapped}{ ($r->{sess} // '') . "\0" . ($r->{hi} // '') } }, $r if ($r->{class} // '') eq 'wrapped' && defined $r->{hi};
         }
+        elsif (($r->{reason} // '') =~ /^self-/) { $d{self}{ $r->{reason} }++ }    # a person's own commands refused in every mode: real denials, but not what the checklist is about
         elsif ($ev eq 'guard.would_deny' || $ev eq 'guard.deny') { push @{ $d{denials} }, $r }
         elsif ($ev eq 'guard.error') { push @{ $d{errors} }, $r }
         elsif ($ev eq 'guard.mode') { push @{ $d{modes} }, $r }
@@ -100,7 +101,7 @@ sub annotate {
     my ($d) = @_;
     for my $r (@{ $d->{denials} }) {
         $r->{_dur} = $d->{ends}{ $r->{tool_use_id} // '' };
-        my $later = $d->{wrapped}{ ($r->{sess} // '') . "\0" . ($r->{h} // '') } // [];
+        my $later = $d->{wrapped}{ ($r->{sess} // '') . "\0" . ($r->{hi} // '') } // [];
         my ($w) = sort { $a->{t} <=> $b->{t} } grep { $_->{t} >= $r->{t} && $_->{t} <= $r->{t} + $WINDOW } @$later;
         next unless $w;
         $r->{_wrapped} = 1;
@@ -245,7 +246,7 @@ sub report {
     my %sum = (since => $since, now => $now, first => $d->{first}, last => $d->{last}, calls => $d->{starts}, matched => $d->{matched_starts},
                passes => scalar @{ $d->{passes} }, passes_by_class => \%by_class, would_deny => scalar(grep { $_->{ev} eq 'guard.would_deny' } @dn),
                deny => scalar(grep { $_->{ev} eq 'guard.deny' } @dn), would_deny_wrapped_later => $wrapped_later, errors => scalar @{ $d->{errors} },
-               damaged => $d->{damaged});
+               damaged => $d->{damaged}, self_trust => $d->{self}{'self-trust'} // 0, self_guard => $d->{self}{'self-guard'} // 0);
     my $fps = $fp ? false_positives($d) : undef;
     my $fns = $fp ? false_negatives($d) : undef;
     if ($json) {
@@ -265,6 +266,7 @@ sub report {
         printf $out "  %-34s %d%s\n", 'passed', $sum{passes}, %by_class ? ' (' . join(', ', map { "$_ $by_class{$_}" } sort keys %by_class) . ')' : '';
         printf $out "  %-34s %d\n", 'would-denies (observe)', $sum{would_deny};
         printf $out "  %-34s %d\n", 'denies (enforce)', $sum{deny};
+        printf $out "  %-34s %d (self-trust %d, self-guard %d)\n", 'refused (only a person)', $sum{self_trust} + $sum{self_guard}, $sum{self_trust}, $sum{self_guard} if $sum{self_trust} + $sum{self_guard};
         printf $out "  %-34s %d of %d\n", 'ran the wrapped form later', $wrapped_later, scalar @dn if @dn;
         printf $out "  %-34s %d\n", 'guard errors', $sum{errors};
         if (@$rows) {

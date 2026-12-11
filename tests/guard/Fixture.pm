@@ -1,78 +1,135 @@
-# Fixture.pm: logs for the guard report's tests, made without a clock or a random number: the same bytes every time.
+# Fixture.pm: logs for the guard report's tests, made by running the real guard (Heavy::Guard::run, in this process) on hook payloads
+# at times the test chooses (HEAVY_TEST=1 and HEAVY_TEST_NOW make the log's clock the test's), so that the records are the ones the
+# guard writes: the hash of a wrapped call and of the call it wraps are what the classifier makes of them, not what a test gave them.
+# What the guard does not write yet (job.end, job.overrun) and a fault (guard.error) are written by hand. The guard's own time
+# (dur_ms) is replaced by a fixed figure, so the report's numbers are the same every time.
 #   Fixture::make($state_dir, $kind, $now)   kind: ready (every item of the checklist met), young (three days of data, little of it),
 #                                            ready-fp (ready, but 15% false positives), ready-overrun (ready, but a quarter of the jobs overran)
 package Fixture;
 use strict;
 use warnings;
 use JSON::PP ();
+use File::Temp ();
 use Heavy::Log;
+use Heavy::Guard;
+use Heavy::Classify;
+use Heavy::GuardCall;
+use Heavy::Suggest;
+
+my $ROOT = do { require Cwd; Cwd::abs_path(__FILE__ . '/../../..') };
 
 sub rec {
     my ($t, $ev, %f) = @_;
     return Heavy::Log::encode({ t => $t, ev => $ev, v => 2, pid => 1, %f }) . "\n";
 }
 
+# The command the guard would suggest for $cmd, from the guard's own code (the report's tests need the exact line).
+sub suggestion {
+    my ($cmd, $cwd) = @_;
+    my $r = Heavy::Classify::classify($cmd, cwd => $cwd, config_dir => Heavy::Fs::config_dir(), units => 4, heavy_path => "$ROOT/bin/heavy");
+    my $d = Heavy::GuardCall::decide($r, bg => 0, session => 'fixture', cwd => $cwd, root => $ROOT);
+    die "fixture: '$cmd' is not denied (" . ($d->{action}) . ")\n" unless $d->{action} eq 'deny';
+    my $m = Heavy::Suggest::message({ code => $d->{code}, offs => $d->{offs}, text => $cmd, sum => $r, bg => 0, timeout_ms => 120000, overrides => $d->{overrides} });
+    return $m->{command};
+}
+
+# One hook call, run through the guard at time $t: the payload goes to its stdin.
+sub guard {
+    my ($t, $post, $cmd, %o) = @_;
+    my %in = (command => $cmd, description => 'a fixture call');
+    my %p = (session_id => $o{sess}, tool_name => 'Bash', tool_use_id => $o{id}, cwd => $o{cwd}, tool_input => \%in,
+             hook_event_name => $post ? 'PostToolUse' : 'PreToolUse');
+    $p{tool_response} = { stdout => '', stderr => '', interrupted => JSON::PP::false } if $post;
+    my $tmp = File::Temp->new;
+    print $tmp JSON::PP->new->canonical->encode(\%p);
+    close $tmp;
+    local $ENV{HEAVY_TEST_NOW} = $t;
+    local *STDIN;
+    open STDIN, '<', $tmp->filename or die "fixture: $!";
+    my $out = '';
+    open my $cap, '>', \$out or die;
+    my $old = select $cap;
+    Heavy::Guard::run($ROOT, '--agent', 'claude', $post ? '--post' : ());
+    select $old;
+    close STDIN;
+    die "fixture: the guard answered: $out\n" if length $out;
+}
+
 sub make {
     my ($dir, $kind, $now) = @_;
     mkdir $dir;
-    my (@dec, @calls);
+    local $ENV{HEAVY_STATE_DIR} = $dir;
+    local $ENV{HEAVY_TEST} = 1;
+    Heavy::Log::reset();
+    my $home = $ENV{HOME};
     my $day = 86400;
     my $n = 0;
-    my @sess = map { "claude:s$_" } 1 .. 3;
-    # one call: a start record, an end record, and the decision
-    my $call = sub {
-        my ($t, $sess, $cwd, $dur, $ev, %f) = @_;
+    my @sess = map { "s$_" } 1 .. 3;
+    my @plan;    # [time, sub]: the calls, run in the order of their times
+    my $call = sub {    # one call: its start at $t, its end $dur later
+        my ($t, $sess, $cwd, $dur, $cmd) = @_;
         my $id = sprintf 'toolu_%04d', ++$n;
-        push @calls, rec($t, 'call.start', sess => $sess, cwd => $cwd, tool_use_id => $id, pre => $ev ? 1 : 0, prog => $f{prog} // 'ls');
-        push @calls, rec($t + $dur, 'call.end', sess => $sess, cwd => $cwd, tool_use_id => $id, dur => $dur);
-        push @dec, rec($t, $ev, sess => $sess, cwd => $cwd, tool_use_id => $id, dur_ms => 6 + $n % 20, %f) if $ev;
+        push @plan, [ $t, sub { guard($t, 0, $cmd, sess => $sess, id => $id, cwd => $cwd) } ];
+        push @plan, [ $t + $dur, sub { guard($t + $dur, 1, $cmd, sess => $sess, id => $id, cwd => $cwd) } ];
         return $id;
     };
+    my @dirs = map { "$home/work/app$_" } 0, 1;
+    system('mkdir', '-p', @dirs);
     # ready-fp: 6 would-denies of 40 finished in 3 s (15%); ready-overrun: 5 of the 20 jobs overran their width (25%)
     my $ready = $kind =~ /^ready/ ? 1 : 0;
     my %fp = map { $_ => 1 } $kind eq 'ready-fp' ? (5, 13, 21, 25, 29, 33) : $ready ? (5, 13) : ();
     my $days = $ready ? 10 : 3;
     my $passes = $ready ? 240 : 6;
     my $denies = $ready ? 40 : 4;
-    my @shapes = (['mvn', 'test', 'b:mvn', 'mvn test <0>', 3, 1800, 60], ['pytest', undef, 'b:pytest', 'pytest <1>', 1, 900, 45],
-                  ['npm', 'ci', 'b:npm-install', 'npm ci <0>', 1, 600, 80], ['cargo', 'build', 'b:cargo', 'cargo build <0>', 3, 1800, 120]);
+    my @cmds = ('mvn test', 'pytest tests', 'npm ci', 'cargo build');    # the long they ran for, in seconds
+    my @took = (60, 45, 80, 120);
+    my %want;    # the suggestion for each command: what a person who takes it runs
+    $want{$_} = suggestion($_, $dirs[0]) for @cmds;
     for my $i (0 .. $passes - 1) {
         my $t = $now - ($days * $day) + ($i * (($days * $day - 3600) / $passes));
-        my $class = $i % 5 == 0 ? 'unknown' : $i % 7 == 0 ? 'wrapped' : 'light';
-        $call->($t, $sess[$i % 3], '~/work/app' . ($i % 2), $i % 4, 'guard.pass', prog => 'git', shape => 'git status <0>', class => $class, rule => $class eq 'light' ? 'b:basics' : $class eq 'unknown' ? 'x:none' : 'b:mvn', ncmd => 1, bg => JSON::PP::false());
+        my $cmd = $i % 5 == 0 ? 'bash deploy.sh' : $i % 7 == 0 ? 'heavy -w 2 900 gradle build' : 'git status';
+        $call->($t, $sess[$i % 3], $dirs[$i % 2], $i % 4, $cmd);
     }
     for my $i (0 .. $denies - 1) {
-        my $s = $shapes[$i % @shapes];
+        my $k = $i % @cmds;
         my $t = $now - ($days * $day) + 7200 + ($i * (($days * $day - 14400) / $denies));
         my $sess = $sess[$i % 3];
-        my $dur = $fp{$i} ? 3 : $s->[6];
-        my $h = sprintf '%016x', 0x1000 + $i;
-        my %cmd = (prog => $s->[0], (defined $s->[1] ? (sub => $s->[1]) : ()), shape => $s->[3], class => 'heavy', rule => $s->[2], ncmd => 1, h => $h);
-        $call->($t, $sess, '~/work/app' . ($i % 2), $dur, 'guard.would_deny', %cmd, reason => 'heavy', width => $s->[4], limit => $s->[5],
-                suggestion_shape => "heavy -w $s->[4] $s->[5] $s->[3]", bg => JSON::PP::false());
+        my $dur = $fp{$i} ? 3 : $took[$k];
+        $call->($t, $sess, $dirs[$i % 2], $dur, $cmds[$k]);
         # the agent ran the wrapped form 2 minutes later, as suggested, but for two of them with a smaller width
         if ($ready && $i < 36) {
-            my $w = $i == 3 || $i == 9 ? 1 : $s->[4];
-            $call->($t + 120, $sess, '~/work/app' . ($i % 2), $dur, 'guard.pass', %cmd, class => 'wrapped', width => $w, limit => $s->[5], bg => JSON::PP::false());
+            my $w = $want{ $cmds[$k] };
+            $w =~ s/^heavy -w \d+ /heavy -w 1 / if $i == 3 || $i == 9;
+            $call->($t + 120, $sess, $dirs[$i % 2], $dur, $w);
         }
     }
     if ($ready) {
-        push @dec, rec($now - 5 * $day, 'guard.error', sess => 'claude:s1', stage => 'classify', error => 'fault injected');
-        push @dec, rec($now - 2 * $day + $_, 'job.end', sess => 'claude:s1', rc => 0, wall => 60) for 1 .. 20;
-        push @dec, rec($now - 2 * $day + 100 + $_, 'job.overrun', sess => 'claude:s1', cores => 4.5, width => 3, action => 'throttle') for 1 .. ($kind eq 'ready-overrun' ? 5 : 1);
-        # calls that ran long and were called light, and one that ran long and was heavy-wrapped
+        # calls that ran long and were called light or unknown, and one that ran long and was heavy-wrapped
         my $t = $now - 3 * $day;
-        for my $k (1 .. 3) { push @calls, rec($t + $k, 'call.end', sess => 'claude:s2', cwd => '~/work/app1', tool_use_id => "toolu_fn$k", dur => 40 + $k, prog => 'make', sub => 'slow-target', shape => 'make slow-target <0>', ncmd => 1, class => 'unknown', rule => 'x:none', h => 'aaaabbbbccccdddd') }
-        push @calls, rec($t + 9, 'call.end', sess => 'claude:s2', tool_use_id => 'toolu_fn9', dur => 300, prog => 'bash', shape => 'bash <1>', ncmd => 1, class => 'light', rule => 'x:script', h => 'eeeeffff00001111');
-        push @calls, rec($t + 10, 'call.end', sess => 'claude:s2', tool_use_id => 'toolu_fn10', dur => 500, prog => 'mvn', sub => 'test', shape => 'mvn test <0>', ncmd => 1, class => 'wrapped', rule => 'b:mvn', h => '1111222233334444');
+        $call->($t + $_ * 100, 's2', $dirs[1], 40 + $_, 'bash deploy.sh') for 1 .. 3;
+        $call->($t + 900, 's2', $dirs[1], 300, 'git log --stat');
+        $call->($t + 1200, 's2', $dirs[1], 500, $want{'mvn test'});
     }
-    my %out = (decisions => \@dec, calls => \@calls);
-    for my $f (keys %out) {
-        my @sorted = sort { ($a =~ /^\{"t":([\d.]+)/)[0] <=> ($b =~ /^\{"t":([\d.]+)/)[0] } @{ $out{$f} };
-        open my $h, '>', "$dir/$f.jsonl" or die "$dir/$f.jsonl: $!";
-        print $h @sorted;
-        close $h;
+    $_->[1]->() for sort { $a->[0] <=> $b->[0] } @plan;
+    # the pieces the guard does not write yet or only writes when it fails
+    my @extra;
+    if ($ready) {
+        push @extra, rec($now - 5 * $day, 'guard.error', sess => 'claude:s1', stage => 'classify', error => 'fault injected');
+        push @extra, rec($now - 2 * $day + $_, 'job.end', sess => 'claude:s1', rc => 0, wall => 60) for 1 .. 20;
+        push @extra, rec($now - 2 * $day + 100 + $_, 'job.overrun', sess => 'claude:s1', cores => 4.5, width => 3, action => 'throttle') for 1 .. ($kind eq 'ready-overrun' ? 5 : 1);
     }
+    # the guard's own time is a figure of the machine: a fixed one, so the report is the same on every run
+    my $file = "$dir/decisions.jsonl";
+    open my $in, '<', $file or die "$file: $!";
+    my @lines = <$in>;
+    close $in;
+    my $k = 0;
+    for (@lines) { $k++; s/"dur_ms":(?:"[\d.]+"|[\d.]+)/'"dur_ms":' . (6 + $k % 20)/e }
+    my @all = sort { ($a =~ /^\{"t":([\d.]+)/)[0] <=> ($b =~ /^\{"t":([\d.]+)/)[0] } @lines, @extra;
+    open my $out, '>', $file or die "$file: $!";
+    print $out @all;
+    close $out;
+    Heavy::Log::reset();
 }
 
 1;

@@ -481,6 +481,53 @@ check "unit_report.pl: $(echo "$out" | tail -1)" "$rc" 0
 # --- heavy guard status | enforce | observe | off ----------------------------------------------------------------------------------
 fresh cli
 H() { OUT=$(perl -e 'alarm shift; exec @ARGV' 60 "$BIN" "$@" 2>"$T/err"); RC=$?; ERR=$(cat "$T/err"); }
+
+# the report's join: a would-denied call, then the suggestion as given (taken from the guard's own deny) in the same session, is
+# "ran the wrapped form later", with real records made by the guard and not by hand (the hash of the wrapped line differs from the
+# would-denied one: the join is on the command without the wrapper and the worker flag)
+mkdir -p "$T/work/app" "$T/work/npmapp"
+printf '{"scripts":{"test":"vitest run"},"devDependencies":{"vitest":"1"}}\n' >"$T/work/npmapp/package.json"
+joined() {   # joined NAME CWD COMMAND [WANT_COMMAND]: the exact suggestion, run after the call, in the session of the call
+  local name=$1 cwd=$2 cmd=$3 want=${4:-}
+  fresh "j$name"; printf 'mode = enforce\n' >"$HEAVY_CONFIG_DIR/guard.conf"
+  pay "$cmd" session=jn cwd="$cwd" id=toolu_j0; run
+  local sug; sug=$(dec permissionDecisionReason | sed -n 3p | sed 's/^  //')
+  [ -n "$want" ] && check "join: the suggestion for '$cmd'" "$sug" "$want"
+  printf 'mode = observe\n' >"$HEAVY_CONFIG_DIR/guard.conf"
+  rm -f "$D" "$C"
+  pay "$cmd" session=jn cwd="$cwd" id=toolu_j1; run
+  pay "$sug" session=jn cwd="$cwd" id=toolu_j2; run
+  check "join: the suggestion for '$cmd' passes as wrapped" "$(jf "$D" class guard.pass)" wrapped
+  H guard report --json
+  check "join: '$cmd' then its suggestion: ran wrapped later 1 of 1" "$(printf '%s' "$OUT" | perl -MJSON::PP -e 'local $/; my $j = decode_json(<STDIN>); print $j->{summary}{would_deny_wrapped_later}, "/", $j->{summary}{would_deny}')" "1/1"
+  H guard report
+  check "join: ... the text of the report" "$(printf '%s' "$OUT" | grep -cE 'ran the wrapped form later +1 of 1')" 1
+  check "join: ... accepted as suggested" "$(H guard report --json; printf '%s' "$OUT" | perl -MJSON::PP -e 'local $/; my $j = decode_json(<STDIN>); print((grep { $_->{n} == 5 } @{ $j->{readiness} })[0]{detail} =~ /^(\d+ of \d+) would-denies later run wrapped took the suggestion as it was/ ? $1 : "no")')" "1 of 1"
+}
+joined mvn "$T/work/app" 'mvn test' 'heavy -w 3 1800 mvn test -T 3'
+joined cmp "$T/work/app" 'cd app && mvn test | tee log' 'cd app && heavy -w 3 1800 mvn test -T 3 | tee log'
+joined cargo "$T/work/app" 'cargo test' 'heavy -w 3 1800 cargo test -j 3'
+joined npm "$T/work/npmapp" 'npm test'
+# a different width or limit than the suggestion is joined, but not accepted as given
+fresh jw; printf 'mode = observe\n' >"$HEAVY_CONFIG_DIR/guard.conf"
+pay 'mvn test' session=jn cwd="$T/work/app" id=toolu_w1; run
+pay 'heavy -w 1 1800 mvn test -T 1' session=jn cwd="$T/work/app" id=toolu_w2; run
+H guard report --json
+check "join: a smaller width is still the wrapped form later" "$(printf '%s' "$OUT" | perl -MJSON::PP -e 'local $/; my $j = decode_json(<STDIN>); print $j->{summary}{would_deny_wrapped_later}')" 1
+pay 'heavy -w 3 1800 mvn test -T 3' session=other cwd="$T/work/app" id=toolu_w3; run
+H guard report --json
+check "join: another session's wrapped call is not the same agent's" "$(printf '%s' "$OUT" | perl -MJSON::PP -e 'local $/; my $j = decode_json(<STDIN>); print $j->{summary}{would_deny_wrapped_later}')" 1
+# the two refusals are real denials: counted as such by reason, and apart from the would-denies the checklist is about
+fresh selfr; printf 'mode = observe\n' >"$HEAVY_CONFIG_DIR/guard.conf"
+pay 'heavy trust' session=sr id=toolu_sr1; run
+pay 'env X=1 heavy guard off' session=sr id=toolu_sr2; run
+pay 'heavy guard enforce' session=sr id=toolu_sr3; run
+pay 'mvn test' session=sr id=toolu_sr4; run
+H guard report --json
+check "report: the refusals by reason, the would-denies without them" "$(printf '%s' "$OUT" | perl -MJSON::PP -e 'local $/; my $j = decode_json(<STDIN>); my $s = $j->{summary}; print join "/", map { $s->{$_} // "-" } qw(self_trust self_guard would_deny deny)')" "1/2/1/0"
+H guard report
+check "report: ... and a line of the text about them" "$(printf '%s' "$OUT" | grep -cE 'refused \(only a person\) +3 \(self-trust 1, self-guard 2\)')" 1
+fresh cli
 H guard status
 check "guard status: no settings file: observe, exit 0" "$RC/$OUT" "$(printf '0/heavy guard: mode observe\n  settings: %s/guard.conf (not there: the default, observe)' "$HEAVY_CONFIG_DIR")"
 H guard enforce
@@ -538,7 +585,7 @@ H guard enforce
 check "guard enforce with the checklist met: exit 0, no --force needed" "$RC" 0
 check "... logged with the reason: checklist met" "$(jf "$D" why guard.mode)" "checklist met"
 H report fn
-has "report fn: lists a long call that was called light" "$OUT" "make slow-target"
+has "report fn: lists a long call that was called light" "$OUT" "git log --stat"
 H report fn --json
 check "report fn --json: is JSON with the candidates" "$(printf '%s' "$OUT" | perl -MJSON::PP -e 'local $/; my $j = decode_json(<STDIN>); print scalar @{ $j->{false_negatives} }')" 2
 

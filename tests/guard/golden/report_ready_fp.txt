@@ -2,9 +2,9 @@ heavy guard report: since 2026-11-10 10:53, mode observe
   records from 2026-11-30 10:53 to 2026-12-10 08:53 (11 days)
 
 Summary
-  Bash calls seen                    316
-  matched by the prefilter           316
-  passed                             276 (light 164, unknown 48, wrapped 64)
+  Bash calls seen                    321
+  matched by the prefilter           321
+  passed                             281 (light 165, unknown 51, wrapped 65)
   would-denies (observe)             40
   denies (enforce)                   0
   ran the wrapped form later         36 of 40
@@ -22,16 +22,16 @@ False-positive review: would-denied commands that finished in under 10 s
         rule to consider: quick pytest *
 
 False-negative candidates: calls that ran 30 s or more and were classified light or unknown (heavy report fn)
-    1 x bash <1>                             longest 300 s (light, x:script)
+    1 x git log --stat <0>                   longest 300 s (light, b:basics)
+        rule to consider: heavy -w 1 -t 900 git log *
+    3 x bash <1>                             longest 43 s (unknown, x:local-script)
         rule to consider: heavy -w 1 -t 900 bash *
-    3 x make slow-target <0>                 longest 43 s (unknown, x:none)
-        rule to consider: heavy -w 1 -t 900 make slow-target *
 
 Readiness for `heavy guard enforce`
   [x] 1. at least 7 days of data, on at least 3 different days
         9.9 days of records, on 11 different days
   [x] 2. at least 200 matching calls and 30 would-denies
-        316 matching calls, 40 would-denies
+        321 matching calls, 40 would-denies
   [x] 3. false-positive share at most 5%
         2 of 40 would-denies (5.0%) finished in under 10 s (the limit is 5%)
   [x] 4. no guard.error in the last 3 days, guard latency within budget at p95

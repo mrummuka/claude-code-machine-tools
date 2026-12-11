@@ -123,6 +123,30 @@ my $INSTALL_LIGHT = qr/^(?:--dry-run|--dryrun|--help|-h|--version)$/;
 my $OFFLINE = qr/^(?:--offline|--prefer-offline|--frozen-lockfile|--frozen|--locked)$/;
 my $TESTFILE = qr/\.(?:[cm]?[jt]sx?|py)$|::/;
 
+# The worker flag each tool is advised to add when the command has none (the `advice` of its finding, which the guard suggests).
+my %ADVICE = (mvn => '-T 3', gradle => '--no-daemon', vitest => '--maxWorkers=3', playwright => '--workers=2', cargo => '-j 3');
+
+# The words of a command without the worker flags advised above (and the `--` an npm script's flag came after, when nothing follows it):
+# the command as it was before the flag was added, so that a call and the wrapped, flagged call that took its suggestion are the
+# same command to the report.
+sub without_advice {
+    my @w = @_;
+    my %seen;
+    for my $adv (grep { !$seen{$_}++ } values %ADVICE) {
+        my ($name, $val) = $adv =~ /^(\S+?)(?:=(\S+)|\s+(\S+))?\z/ ? ($1, $2 // $3) : ($adv, undef);
+        my @o;
+        while (@w) {
+            my $x = shift @w;
+            if ($x eq $name) { shift @w if defined $val && @w && $w[0] =~ /^\d+\z/; next }
+            next if $x =~ /^\Q$name\E=/ || (length $name == 2 && $x =~ /^\Q$name\E\d+\z/);
+            push @o, $x;
+        }
+        @w = @o;
+    }
+    pop @w if @w && $w[-1] eq '--';
+    return @w;
+}
+
 my %REFINE;
 # The programs this file refines or normalises: the words the classifier does something with beyond the rules table.
 sub heads { return (keys %REFINE, qw(cargo go java node docker podman docker-compose podman-compose)) }
@@ -155,7 +179,7 @@ $REFINE{mvn} = sub {
     return set($f, 'quick', 1, 2 * $GIB, 300) if @phases == 1 && $phases[0] eq 'test' && defined $dtest && $dtest =~ /^[\w.\$#-]+\z/;
     my $t = opt($a, '-T', '--threads');
     width($f, workers($t));
-    $f->{advice} = '-T 3' unless defined $t;
+    $f->{advice} = $ADVICE{mvn} unless defined $t;
 };
 
 $REFINE{gradle} = sub {
@@ -166,7 +190,7 @@ $REFINE{gradle} = sub {
     my @work = grep { !/^(?:tasks|help|projects|properties|dependencies|dependencyInsight|clean|wrapper|components|model|outgoingVariants|buildEnvironment|javaToolchains)$/ } @tasks;
     if (!@work) { return has($a, qr/^--refresh-dependencies$/) ? set($f, 'install', 1, undef, 600) : to_light($f) }
     width($f, workers(opt($a, '--max-workers')));
-    $f->{advice} = '--no-daemon';
+    $f->{advice} = $ADVICE{gradle};
 };
 
 $REFINE{node} = sub {
@@ -182,7 +206,7 @@ $REFINE{vitest} = sub {
     return set($f, 'service', 1, $GIB, 3600) if has($a, qr/^(?:watch|dev|--watch|-w|--ui)$/);    # a bare `vitest` without a TTY runs once and exits
     my $w = opt($a, '--maxWorkers', '--max-workers');
     width($f, workers($w));
-    $f->{advice} = '--maxWorkers=3' unless defined $w;
+    $f->{advice} = $ADVICE{vitest} unless defined $w;
     my @t = grep { $_ ne 'run' } targets($a, qr/^(?:--reporter|--config|-c|--root|-r|--project|--outputFile|-t|--testNamePattern|--pool)$/);
     set($f, 'quick', 1, $GIB, 120) if @t == 1 && $t[0] =~ $TESTFILE;
 };
@@ -202,7 +226,7 @@ $REFINE{playwright} = sub {
     my ($f, $a) = @_;
     my $w = opt($a, '--workers', '-j');
     width($f, $w + 1) if defined $w && $w =~ /^[1-9]\d*\z/;    # the browser is a unit besides the workers
-    $f->{advice} = '--workers=2' unless defined $w;
+    $f->{advice} = $ADVICE{playwright} unless defined $w;
 };
 
 $REFINE{pytest} = sub {
@@ -224,7 +248,7 @@ $REFINE{unittest} = sub {
 $REFINE{ctest} = sub { my ($f, $a) = @_; width($f, workers(opt($a, '-j', '--parallel'))) };
 $REFINE{make} = sub { my ($f, $a) = @_; width($f, workers(opt($a, '-j', '--jobs', '--parallel'))) };
 $REFINE{ninja} = $REFINE{cmake} = $REFINE{make};
-$REFINE{cargo} = sub { my ($f, $a) = @_; my $j = opt($a, '-j', '--jobs'); width($f, workers($j)); $f->{advice} = '-j 3' unless defined $j };
+$REFINE{cargo} = sub { my ($f, $a) = @_; my $j = opt($a, '-j', '--jobs'); width($f, workers($j)); $f->{advice} = $ADVICE{cargo} unless defined $j };
 $REFINE{go} = sub { my ($f, $a) = @_; width($f, workers(opt($a, '-p'))) };
 
 1;

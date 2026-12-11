@@ -31,7 +31,7 @@ my @FIELDS = (
     # common (section 2)
     [t => 'n'], [ev => 's'], [v => 'n'], [sess => 's'], [pid => 'n'], [job => 's'], [cwd => 's'],
     # the command (section 5)
-    [prog => 's'], [sub => 's'], [flags => 'a'], [argc => 'n'], [shape => 's'], [ncmd => 'n'], [class => 's'], [rule => 's'], [h => 's'], [cmd => 's'],
+    [prog => 's'], [sub => 's'], [flags => 'a'], [argc => 'n'], [shape => 's'], [ncmd => 'n'], [class => 's'], [rule => 's'], [h => 's'], [hi => 's'], [cmd => 's'],
     # event-specific, flat
     [width => 'n'], [mem => 'n'], [limit => 'n'], [rc => 'n'], [wall => 'n'], [cpu => 'n'], [peak_rss => 'n'],
     [cores_avg => 'n'], [cores_p90 => 'n'], [throttled_s => 'n'], [why => 's'], [leftovers => 'n'], [measured => 'b'], [enforce => 's'], [duty => 'n'],
@@ -47,7 +47,7 @@ my %TYPE  = map { $_->[0] => $_->[1] } @FIELDS;
 my @ORDER = map { $_->[0] } @FIELDS;
 my %CUT   = (why => 1024, error => 1024, cmd => 512, shape => 300, path => 300);    # the most characters a text field keeps (default 200)
 my @COMMON  = qw(t ev v sess pid job cwd);
-my @COMMAND = qw(prog sub flags argc shape ncmd class rule h cmd);
+my @COMMAND = qw(prog sub flags argc shape ncmd class rule h hi cmd);
 
 # The events (section 3): the log each goes to, whether it carries command fields, and its own fields. Later phases add their
 # own rows (job.* lifecycle events, held.*, probes ...) when their emitters exist.
@@ -139,6 +139,9 @@ sub event {
     return $ok ? 1 : 0;
 }
 
+# The clock a test sets (HEAVY_TEST=1 and HEAVY_TEST_NOW=EPOCH), so that fixture logs have the times the test wants; undef otherwise.
+sub test_now { return $ENV{HEAVY_TEST} && ($ENV{HEAVY_TEST_NOW} // '') =~ /^\d+(?:\.\d+)?\z/ ? $ENV{HEAVY_TEST_NOW} : undef }
+
 sub write_event {
     my ($ev, %f) = @_;
     my $def = $EVENTS{$ev} or die "no such event: $ev\n";
@@ -146,7 +149,8 @@ sub write_event {
     $ok{cmd} = 1 if delete $f{redacted} && $def->{cmd};    # Heavy::Shape sets it, only in redacted mode (section 5)
     delete $f{redacted};
     delete $f{$_} for grep { !$ok{$_} } keys %f;
-    $f{t}    = !exists $f{t} ? (defined &Time::HiRes::time ? sprintf('%.3f', Time::HiRes::time()) : time) : $f{t};
+    my $tn = test_now();
+    $f{t}    = !exists $f{t} ? (defined $tn ? $tn : defined &Time::HiRes::time ? sprintf('%.3f', Time::HiRes::time()) : time) : $f{t};
     $f{ev}   = $ev;
     $f{v}    = 2;
     $f{sess} //= session_key();
@@ -408,7 +412,7 @@ sub call_duration {
         my $e = index($buf, "\n", $at);
         my $line = substr($buf, $s, ($e < 0 ? length $buf : $e) - $s);
         if ($line =~ /^\{"t":(\d+(?:\.\d+)?),"ev":"call\.start"/) {
-            my $d = ($o{now} // time) - $1;
+            my $d = ($o{now} // test_now() // time) - $1;
             return $d < 0 ? 0 : int($d);
         }
         $at = $at > 0 ? rindex($buf, $needle, $at - 1) : -1;

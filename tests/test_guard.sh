@@ -340,6 +340,26 @@ printf 'heavy -w 2 -t 300 mytool *\nbroken line here\n' >"$HEAVY_CONFIG_DIR/rule
 pay 'mytool run'; run
 check "prefilter: a rules file with a bad line still works" "$(jf "$C" pre call.start)" 1
 
+for c in 'watch ls' 'docker-compose build' 'podman-compose up -d' 'run-s lint build' 'run-p a b' 'npm-run-all x' 'm""vn test' "'mvn' test"; do
+  pay "$c"; run
+  check "prefilter: '$c' is matched" "$(jf "$C" pre call.start)" 1
+done
+out=$(perl -e 'alarm shift; exec @ARGV' 120 perl "$ROOT/tests/guard/unit_prefilter.pl" 2>&1); rc=$?
+echo "$out" | grep -E '^(FAIL|Can.t|syntax error)'
+check "unit_prefilter.pl (every non-light row of the classifier's corpus is matched): $(echo "$out" | tail -1)" "$rc" 0
+# the prefilter belongs to the code that made it: another tree with another head list makes it again
+for t in t1 t2; do mkdir -p "$T/$t"; cp -R "$ROOT/lib" "$ROOT/share" "$ROOT/bin" "$T/$t/"; done
+sed -i.bak 's/qw(cargo go java node docker podman docker-compose podman-compose)/qw(cargo go java node docker podman docker-compose podman-compose zzhead)/' "$T/t2/lib/Heavy/Tools.pm"
+find "$T/t1" "$T/t2" -type f -exec touch -t 202001010000 {} +    # older than any prefilter: only the tree can tell them apart
+fresh trees
+pay 'ls'
+"$T/t2/bin/heavy-guard" --agent claude <"$T/pay" >/dev/null 2>&1
+check "prefilter: made by tree 2 it has tree 2's head" "$(grep -c zzhead "$HEAVY_CONFIG_DIR/prefilter")" 1
+"$T/t1/bin/heavy-guard" --agent claude <"$T/pay" >/dev/null 2>&1
+check "prefilter: tree 1 finds it made by another tree and makes it again" "$(grep -c zzhead "$HEAVY_CONFIG_DIR/prefilter")" 0
+"$T/t2/bin/heavy-guard" --agent claude <"$T/pay" >/dev/null 2>&1
+check "prefilter: ... and so does tree 2 after it" "$(grep -c zzhead "$HEAVY_CONFIG_DIR/prefilter")" 1
+
 # --- the calls log: start and end ----------------------------------------------------------------------------------------------
 fresh calls
 pay 'sleep 100' id=toolu_c1 session=sess-c; run

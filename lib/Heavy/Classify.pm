@@ -215,11 +215,15 @@ sub known_head {
     return $heads->{$b};
 }
 
-# The runners and aliases that are not in the rules table but start work the classifier resolves (the guard's prefilter is made
-# of them and of the heads of the non-light rules): package managers, which read package.json, and the names `mvnw`, `pip3` ... that
-# normalise to a head with rules.
+# Every word the classifier gives a meaning to before it looks at the rules table: the guard's prefilter is made of them and of the
+# heads of the non-light rules. They come from the classifier's own tables (the commands with a handler, the wrappers, the runners,
+# the aliases and path aliases, the tools that are refined or normalised), so a command added to one of them is in the prefilter
+# without a second list to keep. Left out: the commands that only change the shell's own state (`cd`, `export` ...): they are
+# light, and what follows them is matched on its own words.
+my %STATE_ONLY = map { $_ => 1 } qw(cd pushd popd shift export declare typeset set);
 sub all_heads {
-    return (qw(npm pnpm yarn bun npx bunx uvx python), keys %ALIAS, keys %PATH_ALIAS);
+    return ((grep { !$STATE_ONLY{$_} } keys %STRUCT), keys %WRAP, keys %RUN, keys %ALIAS, keys %PATH_ALIAS, Heavy::Tools::heads(),
+            qw(npm pnpm yarn bun npx bunx uvx python));
 }
 
 # --- the tree ------------------------------------------------------------------------------------------------------------

@@ -4,23 +4,24 @@
 # first word of every user rule and trusted repository rule), and kept in `prefilter` in the config directory so that the fast path
 # reads one small file. A call it does not match is never parsed: that is most of them.
 #
-# The file has two lines: `v1 REGEX` (an empty REGEX matches everything: a rule with a wildcard head, or a build that failed) and the
-# files the regex was made from, separated by tabs. The regex is made again when any of those files, or the code that knows the
-# heads, is newer than the file. Core Perl only; the classifier is loaded only to make the regex.
+# The file has three lines: `v1 REGEX` (an empty REGEX matches everything: a rule with a wildcard head), the files the regex was made
+# from, separated by tabs, and the lib directory of the code that made it. The regex is made again when any of those files, or the
+# code that knows the heads, is newer than the file, or when another tree's code (another lib directory) made it. Core Perl only; the classifier is loaded only to make the regex.
 package Heavy::Prefilter;
 use strict;
 use warnings;
 
-# The words that are not heads but start something the classifier resolves: a script, a shell, a string run by a shell, a HEAVY_ setting.
-my @TRIGGERS = ('heavy', 'bash', 'zsh', 'sh', 'dash', 'ksh', 'source', 'eval', 'exec', 'xargs', 'find', 'trap', 'git', 'make');
+# What starts work and is not a word of the classifier's tables (those are Heavy::Classify::all_heads): the `heavy` wrapper itself, a
+# script, a string run by a shell, a HEAVY_ setting.
+my @TRIGGERS = ('heavy');
 my @RAW = ('\./', '\.sh\b', '\.bash\b', '(?<![\w-])-c\b', 'HEAVY_');
 
 # The regex of the prefilter, compiled, or undef when every call must go on (no file, or a file that is not ours, or nothing to say).
 # $config: the config directory; $lib: the lib directory of this checkout (its parent has share/heavy/rules.default).
 sub load {
     my ($config, $lib) = @_;
-    my ($re, $srcs, $mtime) = read_file("$config/prefilter");
-    if (!defined $re || stale($srcs, $mtime)) {
+    my ($re, $srcs, $mtime, $made_by) = read_file("$config/prefilter");
+    if (!defined $re || !defined $made_by || $made_by ne $lib || stale($srcs, $mtime)) {
         my $built = eval { build($config, $lib) };
         ($re, $srcs) = ($built->{regex}, $built->{sources}) if $built;
         return undef unless defined $re;
@@ -29,18 +30,20 @@ sub load {
     return eval { qr/$re/ };           # a regex that does not compile: match everything
 }
 
-# (regex source, [source files], mtime) of the prefilter file, or nothing.
+# (regex source, [source files], mtime, lib directory) of the prefilter file, or nothing.
 sub read_file {
     my ($path) = @_;
     open(my $h, '<', $path) or return;
     my $l1 = <$h>;
     my $l2 = <$h>;
+    my $l3 = <$h>;
     my $mtime = (stat $h)[9];
     close $h;
     return unless defined $l1 && $l1 =~ /^v1 (.*)\n\z/s;
     my $re = $1;
     my @src = defined $l2 ? split(/\t/, $l2 =~ s/\n\z//r) : ();
-    return ($re, \@src, $mtime);
+    my ($lib) = defined $l3 && $l3 =~ /^(.*)\n\z/s ? $1 : undef;
+    return ($re, \@src, $mtime, $lib);
 }
 
 sub stale {
@@ -81,7 +84,7 @@ sub build {
         my @w = map { /^python\z/ ? 'python[\d.]*' : quotemeta } sort grep { length } keys %head;
         $re = '(?:(?<![\w.-])|(?<=\\\\[nrt]))(?:' . join('|', @w) . ')(?![\w-])|' . join('|', @RAW);
     }
-    write_file("$config/prefilter", "v1 $re\n" . join("\t", @src) . "\n");
+    write_file("$config/prefilter", "v1 $re\n" . join("\t", @src) . "\n$lib\n");
     return { regex => $re, sources => \@src };
 }
 

@@ -101,7 +101,7 @@ sub body {
     $STAGE = 'prefilter';
     fault('prefilter');
     my $re = Heavy::Prefilter::load($config, $root . '/lib');
-    my $pre = !$re || substr($raw, $at) =~ $re || repo_rules($cwd) ? 1 : 0;
+    my $pre = !$re || prefilter_hit($re, $raw, $at) || repo_rules($cwd) ? 1 : 0;
 
     $STAGE = 'log';
     fault('log');
@@ -110,6 +110,16 @@ sub body {
 
     require Heavy::GuardCall;
     return Heavy::GuardCall::call({ raw => $raw, conf => $conf, config => $config, root => $root, id => $id, sess => $sess, cwd => $cwd, agent_type => $atype, fault => \&fault });
+}
+
+# Does the command in the raw payload (from offset $at, the text after `"command":"`) hold a word the prefilter knows? The quotes and
+# escaped backslashes are taken out first, so that a shell's own spelling of a word (`m""vn`, `'mvn'`, `m\vn`) does not hide it;
+# the text of the other fields after the command can only cost a classification, never a miss.
+sub prefilter_hit {
+    my ($re, $raw, $at) = @_;
+    my $t = substr($raw, $at);
+    $t =~ s/\\["\\]|'//g;
+    return $t =~ $re ? 1 : 0;
 }
 
 # A repository's own rules can tighten a command whose head no other rule names, and the prefilter cannot know which repository

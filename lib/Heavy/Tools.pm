@@ -124,6 +124,8 @@ my $OFFLINE = qr/^(?:--offline|--prefer-offline|--frozen-lockfile|--frozen|--loc
 my $TESTFILE = qr/\.(?:[cm]?[jt]sx?|py)$|::/;
 
 my %REFINE;
+# The programs this file refines or normalises: the words the classifier does something with beyond the rules table.
+sub heads { return (keys %REFINE, qw(cargo go java node docker podman docker-compose podman-compose)) }
 
 # refine($f, $head, \@args, $units): $f is the finding the rule gave; $head the normalised head.
 sub refine {

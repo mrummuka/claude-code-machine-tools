@@ -48,14 +48,18 @@ sub command {
     return undef unless @edit && @edit == @$offs;
     my $inplace = !grep { my $at = $_->{f}{at}; !(ref $at eq 'ARRAY' && defined $at->[2] && substr($text, $at->[0], length $at->[1]) eq $at->[1]) } @edit;
     if ($inplace) {
-        my (@ins, @added);
+        my (@edits, @added);
         for my $o (@edit) {
             my ($f, $at) = ($o->{f}, $o->{f}{at});
-            push @ins, [ $at->[0], 'heavy ' . opts($f, $o->{code}) . ' ' ];
-            if (my $flag = $o->{code} eq 'quick-nolimit' ? undef : flag_for($f)) { push @ins, [ $at->[2], " $flag" ]; push @added, $flag }
+            my $qa = $f->{quick_at};    # a `heavy --quick N` the call had: the suggestion takes its place
+            if (ref $qa eq 'ARRAY' && defined $qa->[1] && $qa->[1] == $at->[0] && $qa->[0] < $at->[0] && substr($text, $qa->[0], $at->[0] - $qa->[0]) =~ /^\S*heavy\S*\s/) {
+                push @edits, [ $qa->[0], $at->[0] - $qa->[0], 'heavy ' . opts($f, $o->{code}) . ' ' ];
+            }
+            else { push @edits, [ $at->[0], 0, 'heavy ' . opts($f, $o->{code}) . ' ' ] }
+            if (my $flag = $o->{code} eq 'quick-nolimit' ? undef : flag_for($f)) { push @edits, [ $at->[2], 0, " $flag" ]; push @added, $flag }
         }
         my $out = $text;
-        substr($out, $_->[0], 0) = $_->[1] for sort { $b->[0] <=> $a->[0] } @ins;
+        substr($out, $_->[0], $_->[1]) = $_->[2] for sort { $b->[0] <=> $a->[0] } @edits;    # [offset, length replaced, text]: from the end, so the offsets hold
         return ($out, @added);
     }
     my $f = $edit[0]{f};

@@ -550,7 +550,10 @@ sub heavy_wrapper {
     if ($quick) {
         my $ok = !grep { my $v = $_->{verdict}; !($v =~ /^(?:light|unknown|quick|wrapped)\z/ || ($v eq 'heavy' && ($_->{width} // 1) <= 1)) } @{$inner->{f}};
         unless ($ok) {
-            $_->{note} = '--quick is not accepted for this verdict' for @{$inner->{f}};
+            for (@{$inner->{f}}) {
+                $_->{note} = '--quick is not accepted for this verdict';
+                $_->{quick_at} = [ $w->[0]{at}, $a[0]{at} ] if defined $w->[0]{at} && defined $a[0]{at};    # the span of `heavy --quick N `, for a suggestion that replaces it
+            }
             return $inner;
         }
     }

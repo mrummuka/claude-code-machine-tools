@@ -144,6 +144,11 @@ check "enforce: heavy --quick of a wider job is denied" "$(dec permissionDecisio
 has "enforce: ... with the message that it is not quick" "$(dec permissionDecisionReason)" "is not quick"
 has "enforce: ... and the queue form" "$(dec permissionDecisionReason)" "heavy -w 3 1800"
 check "enforce: ... reason quick-width" "$(jf "$D" reason guard.deny)" quick-width
+check "enforce: ... the suggestion replaces the quick wrapper, it does not nest in it" "$(dec permissionDecisionReason | sed -n 3p | sed 's/^  //')" "heavy -w 3 1800 mvn test -T 3"
+pay 'cd app && heavy --quick 60 mvn test | tee log'; run
+check "enforce: ... in a line of other commands too" "$(dec permissionDecisionReason | sed -n 3p | sed 's/^  //')" "cd app && heavy -w 3 1800 mvn test -T 3 | tee log"
+pay 'heavy  --quick   60  mvn   test'; run
+check "enforce: ... with the agent's own spacing" "$(dec permissionDecisionReason | sed -n 3p | sed 's/^  //')" "heavy -w 3 1800 mvn   test -T 3"
 rm "$HEAVY_CONFIG_DIR/rules"
 
 # the HEAVY_* settings that take a call out of the queue

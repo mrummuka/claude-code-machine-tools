@@ -92,7 +92,7 @@ sub command {
     my $f = $edit[0]{f};
     if (@{ $sum->{findings} } == 1 && ref $f->{words} eq 'ARRAY' && @{ $f->{words} }) {
         my ($text_for, $flag) = flag_for($f);
-        my $cmd = 'heavy ' . opts($f, $edit[0]{code}) . ' ' . Heavy::Shape::argv_text([ grep { !/^HEAVY_\w*=/ } @{ $f->{words} } ]);
+        my $cmd = 'heavy ' . opts($f, $edit[0]{code}) . ' ' . Heavy::Shape::argv_text($f->{words});
         return defined $flag ? ("$cmd $text_for", $flag) : $cmd;
     }
     my $o = { %{ $edit[0]{f} }, width => $sum->{width}, limit => $sum->{limit} };

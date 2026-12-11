@@ -521,6 +521,7 @@ joined() {   # joined NAME CWD COMMAND [WANT_COMMAND]: the exact suggestion, run
   check "join: ... accepted as suggested" "$(H guard report --json; printf '%s' "$OUT" | perl -MJSON::PP -e 'local $/; my $j = decode_json(<STDIN>); print((grep { $_->{n} == 5 } @{ $j->{readiness} })[0]{detail} =~ /^(\d+ of \d+) would-denies later run wrapped took the suggestion as it was/ ? $1 : "no")')" "1 of 1"
 }
 joined mvn "$T/work/app" 'mvn test' 'heavy -w 3 1800 mvn test -T 3'
+joined mvn2 "$T/work/app" 'mvn test -T 2' 'heavy -w 2 1800 mvn test -T 2'    # the call had its own flag: its hash is not the wrapped line's
 joined cmp "$T/work/app" 'cd app && mvn test | tee log' 'cd app && heavy -w 3 1800 mvn test -T 3 | tee log'
 joined cargo "$T/work/app" 'cargo test' 'heavy -w 3 1800 cargo test -j 3'
 joined npm "$T/work/npmapp" 'npm test' 'heavy -w 3 900 npm test -- --maxWorkers=3'
@@ -556,6 +557,9 @@ env HEAVY_UNITS=2 mvn test	heavy -w 3 1800 env mvn test -T 3
 cd x && HEAVY_DIR=y mvn test | tee log	cd x && heavy -w 3 1800 mvn test -T 3 | tee log
 HEAVY_QUIET=1 mvn test	heavy -w 3 1800 mvn test -T 3
 LIST
+sugg "$T/work/app" "sh -c 'cd x; env HEAVY_UNITS=2 mvn test'"
+has "suggestion: a setting inside a string run by a shell is named too" "$(dec permissionDecisionReason)" "HEAVY_UNITS"
+sugg "$T/work/app" "bash -c 'HEAVY_UNITS=2 mvn test'"; check "suggestion: a command inside a string run by a shell, without its setting" "$SUG" "heavy -w 3 1800 mvn test -T 3"
 sugg "$T/work/app" 'export HEAVY_UNITS=2; mvn test'
 has "suggestion: a setting that cannot be left out of the line is named, not suggested around" "$(dec permissionDecisionReason)" "HEAVY_UNITS"
 hasnt "suggestion: ... and the retry is not a command that forges" "$(dec permissionDecisionReason)" "heavy -w 3 1800 mvn"

@@ -112,6 +112,20 @@ for my $kind (qw(ready young)) {
     close $h;
     my $d = Heavy::GuardReport::collect(since => $NOW - 30 * 86400, now => $NOW);
     is(scalar @{ $d->{denials} }, 50, 'an old record in the middle of the log: all 50 would-denies before it are read, not the 24 after it');
+    # the scan, newest first, ends after a long run of old records (200), not after a few runs that add up to it
+    $ENV{HEAVY_STATE_DIR} = "$T/state.runs"; Heavy::Log::reset();
+    mkdir $ENV{HEAVY_STATE_DIR};
+    @l = ();
+    my $k = 0;
+    for my $block ([ 5, 100 ], [ 150, 0 ], [ 20, 100 ], [ 150, 0 ], [ 5, 100 ]) {    # oldest first: a few new, 150 old, 20 new, 150 old, 5 new
+        my ($n, $new) = @$block;
+        push @l, Fixture::rec($new ? $NOW - 86400 + $k++ : $NOW - 100 * 86400, 'guard.would_deny', sess => 'claude:a', class => 'heavy', rule => 'b:mvn', shape => 'mvn test <0>', reason => 'heavy') for 1 .. $n;
+    }
+    open $h, '>', "$ENV{HEAVY_STATE_DIR}/decisions.jsonl" or die;
+    print $h @l;
+    close $h;
+    $d = Heavy::GuardReport::collect(since => $NOW - 30 * 86400, now => $NOW);
+    is(scalar @{ $d->{denials} }, 30, 'two runs of 150 old records between new ones (300 old in all) do not end the scan: 30 read');
     # a future-dated record must not make a young log look 7 days long
     $ENV{HEAVY_STATE_DIR} = "$T/state.fut"; Heavy::Log::reset();
     mkdir $ENV{HEAVY_STATE_DIR};

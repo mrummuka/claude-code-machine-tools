@@ -395,6 +395,16 @@ rm "$HEAVY_CONFIG_DIR/rules"; ln -s "$T/rules.b" "$HEAVY_CONFIG_DIR/rules"
 pay 'toolb x'; run
 check "prefilter (link): the link moved to another file (same date): its rule is matched" "$(jf "$C" pre call.start)" 1
 
+# an edit in the second the cache was made, same size, same mtime, same inode: nothing but "as new as the cache" tells
+fresh pfs
+printf 'heavy -n toola -w 2 -t 600 toola *\n' >"$HEAVY_CONFIG_DIR/rules"
+pay 'toola x'; run
+touch -r "$HEAVY_CONFIG_DIR/rules" "$T/ref"
+printf 'heavy -n toolb -w 2 -t 600 toolb *\n' >"$HEAVY_CONFIG_DIR/rules"    # in place: the same inode, as long as the name is the same
+touch -r "$T/ref" "$HEAVY_CONFIG_DIR/rules"; touch -r "$T/ref" "$HEAVY_CONFIG_DIR/prefilter"
+pay 'toolb x'; run
+check "prefilter (same second): an edit as new as the cache is seen" "$(jf "$C" pre call.start)" 1
+
 for c in 'watch ls' 'docker-compose build' 'podman-compose up -d' 'run-s lint build' 'run-p a b' 'npm-run-all x' 'm""vn test' "'mvn' test"; do
   pay "$c"; run
   check "prefilter: '$c' is matched" "$(jf "$C" pre call.start)" 1

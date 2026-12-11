@@ -214,7 +214,7 @@ turn enforcement on. `observe_hint = yes` adds the suggestion to the call as a n
 ...` is logged as `guard.mode` with the mode before. The guard also refuses, in every mode
 including observe (these are the only denials observe ever makes), a call that runs `heavy trust` or `heavy guard enforce|observe|off`
 (also through `env`, `sudo`, `sh -c`, a path, or a link to heavy): an agent does not change its own guard or decide which rules count
-(a speed bump, not a security boundary). They are logged as `guard.deny` with the reason `self-trust` or `self-guard`, and the
+(a speed bump, not a security boundary: file writes are not inspected, and Claude's Write and Edit tools never reach a Bash hook). They are logged as `guard.deny` with the reason `self-trust` or `self-guard`, and the
 report counts them under those names.
 
 In enforce mode the deny message is one line of why, the command to run (the agent's own text with `heavy -w N T` put in front of

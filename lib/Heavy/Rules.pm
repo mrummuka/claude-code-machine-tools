@@ -19,13 +19,7 @@ my %SIZE = (K => 1024, M => 1024**2, G => 1024**3, T => 1024**4);
 my (%parsed, $builtin);    # parse results by file text; the built-in set
 
 # The directory of the user's rules, the trusted list and the guard's settings.
-sub config_dir {
-    my ($env) = @_;
-    $env ||= \%ENV;
-    return $env->{HEAVY_CONFIG_DIR} if defined $env->{HEAVY_CONFIG_DIR} && length $env->{HEAVY_CONFIG_DIR};
-    return "$env->{XDG_CONFIG_HOME}/heavy" if defined $env->{XDG_CONFIG_HOME} && length $env->{XDG_CONFIG_HOME};
-    return ($env->{HOME} // '') . '/.config/heavy';
-}
+sub config_dir { require Heavy::Fs; return Heavy::Fs::config_dir(@_) }
 
 # parse_text($text, $source) -> { rules => [...], errors => ["line N: ..."], warnings => [...] }. $source is the id letter
 # (b built-in, u user, r repository): a rule's id is "u:<line>", or "b:<name>" for a named built-in rule.

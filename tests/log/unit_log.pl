@@ -290,6 +290,22 @@ sub fresh { system('rm', '-rf', $S); Heavy::Log::reset(); @warn = () }
     is(join(',', sort grep { /^\.key/ } readdir $dh), '', '... no temporary key files are left behind');
 }
 
+# --- Heavy::Fs: where state and settings live, and the program-name filter (shared with the guard's fast path) -------------------
+{
+    is(Heavy::Fs::state_dir({ HEAVY_STATE_DIR => '/s', XDG_STATE_HOME => '/x', HOME => '/h' }), '/s', 'state_dir: HEAVY_STATE_DIR first');
+    is(Heavy::Fs::state_dir({ XDG_STATE_HOME => '/x', HOME => '/h' }), '/x/heavy', '... then XDG_STATE_HOME');
+    is(Heavy::Fs::state_dir({ HOME => '/h' }), '/h/.local/state/heavy', '... then the home directory');
+    is(Heavy::Fs::state_dir({ HEAVY_STATE_DIR => '', HOME => '/h' }), '/h/.local/state/heavy', '... an empty setting is not a setting');
+    is(Heavy::Fs::config_dir({ HEAVY_CONFIG_DIR => '/c', XDG_CONFIG_HOME => '/x', HOME => '/h' }), '/c', 'config_dir: HEAVY_CONFIG_DIR first');
+    is(Heavy::Fs::config_dir({ XDG_CONFIG_HOME => '/x', HOME => '/h' }), '/x/heavy', '... then XDG_CONFIG_HOME');
+    is(Heavy::Fs::config_dir({ HOME => '/h' }), '/h/.config/heavy', '... then the home directory');
+    is(Heavy::Fs::prog_name('/usr/bin/mvn'), 'mvn', 'prog_name: the basename');
+    is(Heavy::Fs::prog_name('AKIAIOSFODNN7EXAMPLE'), undef, '... not a key');
+    is(Heavy::Fs::prog_name('FOO=bar'), undef, '... not an assignment');
+    is(Heavy::Fs::prog_name("'quoted"), undef, '... not a quote');
+    is(Heavy::Fs::prog_name(undef), undef, '... not nothing');
+}
+
 # --- quick_misuse: the limits of design 5.4 ---------------------------------------------------------------------------------
 {
     is(Heavy::Log::quick_misuse(30, 1), '', 'quick_misuse: exactly 30 s of wall time is still quick');

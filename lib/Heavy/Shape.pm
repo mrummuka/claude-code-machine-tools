@@ -11,6 +11,7 @@
 package Heavy::Shape;
 use strict;
 use warnings;
+use Heavy::Fs;
 our $NO_WORDS = 0;    # how many times fields() had a finding without words (fail closed); the tests watch it
 
 # Names that look like they hold a secret; a verb that matches is not kept, and Heavy::Redact replaces the values of such names.
@@ -57,13 +58,7 @@ sub verb_ok {
     return 1;
 }
 
-# A word that looks like a token or a key: a run of 16 hex characters, or of 16 letters and digits in a word that has both.
-sub token_like {
-    my ($w) = @_;
-    return 1 if $w =~ /[0-9a-fA-F]{16}/;
-    return 1 if $w =~ /[A-Za-z0-9]{16}/ && $w =~ /\d/ && $w =~ /[A-Za-z]/;
-    return 0;
-}
+sub token_like { return Heavy::Fs::token_like(@_) }
 
 # The clusters of short flags that are kept whole (tar -xzvf, ls -la, rm -rf ...). Any other word of one dash and several letters
 # may be a short option with its value attached (curl -uuser, sshpass -pSECRET) and is an argument, never a name.
@@ -88,9 +83,7 @@ sub flag_name {
 # The shape of one simple command, given as its words (text without quotes): { prog sub flags argc shape }.
 sub shape_of_words {
     my (@w) = @_;
-    my $prog = @w ? $w[0] : '';
-    $prog =~ s{.*/}{};
-    $prog = '?' unless $prog =~ /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}\z/ && !token_like($prog);
+    my $prog = Heavy::Fs::prog_name(@w ? $w[0] : '') // '?';
     my @args = @w[1 .. $#w];
     my %skip;    # the indexes in @args that are the verb
     my $sub;
@@ -170,9 +163,7 @@ sub fields {
         # apart from a value: keep the program name (if it is one) and a count, nothing else.
         $NO_WORDS++ unless !@find || $r->{reason} =~ /^x:(?:shell|budget)\z/;    # a line that does not parse, or is too long, or says nothing, has no command to have words
         my @flat = split ' ', ($r && defined $r->{cmd} && length $r->{cmd} ? $r->{cmd} : $text);
-        my $prog = @flat ? $flat[0] : '';
-        $prog =~ s{.*/}{};
-        $prog = '?' unless $prog =~ /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}\z/ && !token_like($prog);
+        my $prog = Heavy::Fs::prog_name(@flat ? $flat[0] : '') // '?';
         my $argc = @flat ? @flat - 1 : 0;
         $f = { prog => $prog, flags => [], argc => $argc, shape => "$prog <$argc>" };
     }

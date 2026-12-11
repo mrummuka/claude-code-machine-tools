@@ -88,11 +88,7 @@ sub reset { ($warned, %ready, $key_cache) = (); }    # the tests move the state 
 
 sub field_order { return @ORDER }
 
-sub state_dir {
-    return $ENV{HEAVY_STATE_DIR} if defined $ENV{HEAVY_STATE_DIR} && length $ENV{HEAVY_STATE_DIR};
-    my $base = defined $ENV{XDG_STATE_HOME} && length $ENV{XDG_STATE_HOME} ? $ENV{XDG_STATE_HOME} : "$ENV{HOME}/.local/state";
-    return "$base/heavy";
-}
+sub state_dir { return Heavy::Fs::state_dir() }
 
 # The largest size of one file of this log, in bytes: HEAVY_LOG_MAX (a number, with K or M) for both, or the default.
 sub max_size {
@@ -364,7 +360,7 @@ sub keyed_hash {
 sub redacted_mode {
     return $ENV{HEAVY_LOG} eq 'redacted' ? 1 : 0 if defined $ENV{HEAVY_LOG} && length $ENV{HEAVY_LOG};
     require Heavy::Rules;
-    my $conf = Heavy::Rules::slurp(Heavy::Rules::config_dir() . '/guard.conf') // return 0;
+    my $conf = Heavy::Rules::slurp(Heavy::Fs::config_dir() . '/guard.conf') // return 0;
     return $conf =~ /^[ \t]*log_commands[ \t]*=[ \t]*redacted[ \t]*$/m ? 1 : 0;
 }
 

@@ -146,7 +146,11 @@ sub since_time {
     return $now - $1 * { s => 1, m => 60, h => 3600, d => 86400, '' => 60 }->{$2} if $v =~ /^([1-9]\d*)([smhd]?)\z/;
     if (my ($y, $mo, $d, $h, $mi, $s) = $v =~ /^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d):(\d\d)(?::(\d\d))?)?\z/) {
         require POSIX;
-        my $t = POSIX::mktime($s // 0, $mi // 0, $h // 0, $d, $mo - 1, $y - 1900);
+        return undef if $mo < 1 || $mo > 12 || $d < 1 || $d > 31 || ($h // 0) > 23 || ($mi // 0) > 59 || ($s // 0) > 59;
+        my @t = ($s // 0, $mi // 0, $h // 0, $d, $mo - 1, $y - 1900);
+        my $t = POSIX::mktime(@t);
+        my @back = localtime $t;
+        return undef unless $back[3] == $d && $back[4] == $mo - 1;    # the 30th of February comes back as the 2nd of March
         return $t;
     }
     return undef;

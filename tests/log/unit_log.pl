@@ -249,7 +249,10 @@ sub fresh { system('rm', '-rf', $S); Heavy::Log::reset(); @warn = () }
     # a key of the wrong length is not replaced (that would start new groups silently) and gives no hash
     open my $f, '>', "$S/key" or die; print $f "short"; close $f; chmod 0600, "$S/key";
     Heavy::Log::reset();
+    @warn = (); Heavy::Log::reset();
     ok(!defined Heavy::Log::keyed_hash('x'), 'a key of the wrong length gives no hash');
+    like($warn[0] // '', qr/not 32 bytes.*records are written without a hash/, '... and the warning says what happens: the records are written without h');
+    ok(($warn[0] // '') !~ /dropped/, '... not that they are dropped');
     is(slurp("$S/key"), 'short', '... and is left as it is');
     unlink "$S/key";
     # a key that is a symlink is not followed, not even to a good key of ours

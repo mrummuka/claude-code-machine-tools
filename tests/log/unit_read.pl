@@ -117,6 +117,12 @@ sub shapes { my ($o) = @_; return join '|', map { /  (?:\S+)  (?:\S+)  (.*?)(?: 
     is(nl($o), 3, '--since 30: plain numbers are minutes');
     ($o) = run('--since', '2025-12-10', '-n', 'all');
     like(evs($o), qr/^job\.quick guard\.would_deny job\.quick/, '--since a date');
+    for my $bad ('2026-13-45', '2026-02-30', '2026-12-10T25:00', '2026-12-10T10:61', '2026-00-10') {
+        my (undef, undef, $rcb) = run('--since', $bad);
+        is($rcb, 2, "--since $bad: an impossible date is a usage error");
+    }
+    (undef, undef, my $rcok) = run('--since', '2026-02-28T23:59:59');
+    is($rcok, 0, '--since: a real date with a time is fine');
     my ($o2, $e, $rc) = run('--since', 'soon');
     is($rc, 2, '--since with nonsense is a usage error');
     like($e, qr/--since/, '... that names the option');

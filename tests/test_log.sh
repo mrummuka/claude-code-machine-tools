@@ -348,6 +348,13 @@ check "log: --class light" "$("$BIN" log --class light | wc -l | tr -d ' ')" 3
 "$BIN" log --summary --json | perl -MJSON::PP -e 'my $j = decode_json(join "", <STDIN>); exit($j->{by_ev}{"job.quick"} == 3 && $j->{records} == 4 ? 0 : 1)'; check "log: --summary --json" $? 0
 "$BIN" log --bogus >/dev/null 2>&1; check "log: an unknown option is a usage error" $? 2
 HEAVY_DIR="$T/never-made" "$BIN" log >/dev/null; [ -e "$T/never-made" ]; check "log: it leaves the queue's state directory alone" $? 1
+# the usage text names every option the query code takes
+usage=$("$BIN" 2>&1 | grep 'heavy log' || true)
+missing=""
+for o in $(perl -ne 'print "$1\n" while /\$s eq \x27(--?[a-z]+)\x27/g' "$ROOT/lib/Heavy/LogRead.pm" | sort -u); do
+  case "$usage" in *"$o"*) ;; *) missing="$missing $o" ;; esac
+done
+check "log: the usage line in bin/heavy lists every option heavy log takes" "$missing" ""
 # a damaged line is skipped and counted
 printf '{"t":1,"ev":"job.qu\n' >>"$D"
 out=$("$BIN" log 2>"$T/l1.err" | wc -l | tr -d ' ')

@@ -123,10 +123,11 @@ sub session_key {
 
 # --- writing ---------------------------------------------------------------------------------------------------------------
 sub warn_once {
-    my ($why) = @_;
+    my ($why, $what) = @_;
+    $what //= 'records are dropped';
     $why =~ s/\s+/ /g;
     $why =~ s/ at \S+ line \d+\.?\s*\z//;
-    warn "heavy: log: $why (records are dropped; the job is not affected)\n" unless $warned++;
+    warn "heavy: log: $why ($what; the job is not affected)\n" unless $warned++;
 }
 
 sub event {
@@ -350,7 +351,7 @@ sub read_key {
 sub keyed_hash {
     my ($norm, %o) = @_;
     my $k = eval { key(%o) };
-    unless (defined $k) { warn_once($@ || 'no key') if $o{create} // 1; return undef }
+    unless (defined $k) { warn_once($@ || 'no key', 'records are written without a hash') if $o{create} // 1; return undef }
     require Digest::SHA;
     utf8::encode($norm) if utf8::is_utf8($norm);
     return substr(Digest::SHA::hmac_sha256_hex($norm, $k), 0, 16);

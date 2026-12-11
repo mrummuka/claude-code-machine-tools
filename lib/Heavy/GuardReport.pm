@@ -234,7 +234,7 @@ sub report {
         }
         elsif ($s eq '--fp') { $fp = 1 }
         elsif ($s eq '--json') { $json = 1 }
-        else { print $err "heavy guard report: unknown argument $s\nusage: heavy guard report [--since 7d] [--by rule|session|class|head] [--fp] [--json]\n"; return 2 }
+        else { print $err "heavy guard report: unknown argument $s\nusage: heavy guard report [--since 30d] [--by rule|session|class|head] [--fp] [--json]\n"; return 2 }
     }
     unless ($by =~ /^(?:rule|session|class|head)\z/) { print $err "heavy guard report: --by takes rule, session, class or head\n"; return 2 }
     my $since = Heavy::LogRead::since_time($since_s, $now);

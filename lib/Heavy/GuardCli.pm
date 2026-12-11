@@ -2,7 +2,7 @@
 # path pays nothing for them (docs/design/guard-hook.md section 2).
 #
 #   heavy guard [status]                       the mode the guard is in, and where it is set
-#   heavy guard report [--since 7d] [--by rule|session|class|head] [--fp] [--json]
+#   heavy guard report [--since 30d] [--by rule|session|class|head] [--fp] [--json]
 #                                              what the guard saw and decided, the false-positive review and the evidence checklist
 #   heavy guard enforce [--force]              the guard denies unqueued heavy, install and service calls; refused, with the
 #                                              checklist, unless it is met (--force overrides: the checklist advises, the person decides)
@@ -19,7 +19,7 @@ use Heavy::Fs;
 use Heavy::GuardConf;
 use Heavy::Log;
 
-my $USAGE = "usage: heavy guard [status | report [--since 7d] [--by rule|session|class|head] [--fp] [--json] | enforce [--force] | observe | off]\n" .
+my $USAGE = "usage: heavy guard [status | report [--since 30d] [--by rule|session|class|head] [--fp] [--json] | enforce [--force] | observe | off]\n" .
             "       heavy report fn [--since 30d] [--json]\n";
 
 sub main {

@@ -197,7 +197,7 @@ command). Nothing of a command's values is logged, in either file. `heavy log --
 
 ```
 heavy guard                          the mode, and where it is set
-heavy guard report [--since 7d]      what the guard saw: calls, passes, would-denies by rule (or --by session|class|head), whether
+heavy guard report [--since 30d]     what the guard saw: calls, passes, would-denies by rule (or --by session|class|head), whether
                   [--by ...] [--fp]  the agent ran the wrapped form afterwards; --fp adds the review of would-denies that finished
                   [--json]           in under 10 s (false-positive candidates, each with a rule line to consider) and of calls of
                                      30 s or more that were called light (false-negative candidates); the evidence checklist last
@@ -205,6 +205,8 @@ heavy report fn [--since 30d]        the false-negative candidates alone, with a
 heavy guard enforce [--force]        the guard denies; refused until the checklist is met, unless --force
 heavy guard observe | off            back to logging only, or to doing nothing at all
 ```
+
+The report looks back 30 days by default (`--since`): the checklist asks for 7 days of data, and a 7-day window can never show a 7-day span.
 
 The mode lives in `guard.conf` in the config directory (`mode = observe|enforce|off`; `HEAVY_GUARD_MODE` overrides it for one
 process, for tests). A missing, unreadable, binary or oversized file, or any other word, means observe: a damaged file can never

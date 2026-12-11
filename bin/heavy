@@ -21,7 +21,7 @@
 #   heavy guard [status]    the mode of the guard hook (bin/heavy-guard, docs/design/guard-hook.md): observe (the default: logs what it
 #                           would deny, says nothing), enforce (denies a heavy, install or service call that is not queued, and says
 #                           what to run instead) or off
-#   heavy guard report [--since 7d] [--by rule|session|class|head] [--fp] [--json]   what the guard saw and decided, the review of its
+#   heavy guard report [--since 30d] [--by rule|session|class|head] [--fp] [--json]   what the guard saw and decided, the review of its
 #                           false positives and negatives, and the evidence checklist for enforce (lib/Heavy/GuardReport.pm)
 #   heavy guard enforce [--force] | observe | off   change the mode (a person's command; enforce is refused until the checklist is met,
 #                           unless --force); every change is logged as guard.mode
@@ -145,7 +145,7 @@ my $no_helper = delete $ENV{HEAVY_TEST_NO_HELPER};
 # that a test need not run for half a minute. Not for use, and not passed on to the jobs.
 my %quick_limit;
 $quick_limit{$_} = delete $ENV{"HEAVY_TEST_QUICK_\U$_"} for qw(wall cores);
-my $usage = "usage: heavy [-w N] <seconds> <command> [args...]\n       heavy --quick <seconds> <command> [args...]\n       heavy --status\n       heavy --urgent [TIME|off]\n       heavy classify [--json] [--cwd DIR] [--] COMMAND\n       heavy check-rules [FILE...]\n       heavy trust [FILE|DIR]\n       heavy log [-n N|all] [--since TIME] [--ev EVENTS] [--class CLASS] [--mine | --session KEY] [--cmd COMMAND] [--calls] [--json | --summary]\n       heavy guard [status | report [--since 7d] [--by rule|session|class|head] [--fp] [--json] | enforce [--force] | observe | off]\n       heavy report fn [--since 30d] [--json]\n";
+my $usage = "usage: heavy [-w N] <seconds> <command> [args...]\n       heavy --quick <seconds> <command> [args...]\n       heavy --status\n       heavy --urgent [TIME|off]\n       heavy classify [--json] [--cwd DIR] [--] COMMAND\n       heavy check-rules [FILE...]\n       heavy trust [FILE|DIR]\n       heavy log [-n N|all] [--since TIME] [--ev EVENTS] [--class CLASS] [--mine | --session KEY] [--cmd COMMAND] [--calls] [--json | --summary]\n       heavy guard [status | report [--since 30d] [--by rule|session|class|head] [--fp] [--json] | enforce [--force] | observe | off]\n       heavy report fn [--since 30d] [--json]\n";
 my $ncpu     = (sysctl('hw.ncpu') // 4) + 0;
 my $units    = $ENV{HEAVY_UNITS}    // default_units();
 my $max_wait = $ENV{HEAVY_MAX_WAIT} // 900;

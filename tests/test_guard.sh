@@ -397,7 +397,7 @@ pay 'sleep 100' id=toolu_c1 session=sess-c; run
 now=$(date +%s)
 perl -e 'my ($f, $n) = @ARGV; local $/; open my $h, "<", $f or die; my $t = <$h>; close $h; $t =~ s/^\{"t":\d+/{"t":@{[$n - 45]}/; open $h, ">", $f or die; print $h $t' "$C" "$now"
 pay 'sleep 100' event=post id=toolu_c1 session=sess-c rc=0
-"$GUARD" --agent claude --post <"$T/pay" >"$T/o" 2>"$T/e"; RC=$?
+HEAVY_TEST=1 HEAVY_TEST_NOW=$now "$GUARD" --agent claude --post <"$T/pay" >"$T/o" 2>"$T/e"; RC=$?    # the log's clock is the test's: a second boundary cannot move the duration
 check "post: exit 0, nothing on stdout, nothing on stderr" "$RC/$(cat "$T/o")/$(cat "$T/e")" "0//"
 check "post: a call.end is logged" "$(nrec "$C" call.end)" 1
 check "post: ... with the call id and the session" "$(jf "$C" tool_use_id call.end)/$(jf "$C" sess call.end)" "toolu_c1/claude:sess-c"
@@ -622,6 +622,11 @@ H guard observe
 check "guard observe: changes the file whatever the override says" "$(grep -c '^mode = observe$' "$HEAVY_CONFIG_DIR/guard.conf")" 1
 unset HEAVY_GUARD_MODE
 H guard bogus; check "guard: an unknown subcommand: exit 2 and the usage" "$RC/$(printf '%s' "$ERR" | grep -c usage)" "2/1"
+check "guard: the usage says the report's default window, 30d (the code's), not 7d" "$(printf '%s' "$ERR" | grep -c -- '--since 30d')/$(printf '%s' "$ERR" | grep -c -- '--since 7d')" "1/0"
+H guard report --bogus; check "guard report: the usage in its own error says 30d too" "$(printf '%s' "$ERR" | grep -c -- '--since 30d')/$(printf '%s' "$ERR" | grep -c -- '--since 7d')" "1/0"
+H; check "heavy: the usage line of guard report says 30d" "$(printf '%s' "$ERR$OUT" | grep -c -- 'guard \[status | report \[--since 30d\]')" 1
+H guard report --json; check "guard report: with no --since it looks 30 days back" "$(printf '%s' "$OUT" | perl -MJSON::PP -e 'local $/; my $j = decode_json(<STDIN>); my $d = (time - $j->{summary}{since}) / 86400; print $d > 29.99 && $d < 30.01 ? "30d" : "$d days"')" 30d
+check "heavy: the header comment and the README say 30d, never 7d, for the report's window" "$(grep -c -- 'guard report \[--since 7d\]\|report \[--since 7d\]' "$ROOT/bin/heavy" "$ROOT/README.md" "$ROOT/lib/Heavy/GuardCli.pm" | awk -F: '{n+=$2} END {print n}')" 0
 printf 'mode = banana\n' >"$HEAVY_CONFIG_DIR/guard.conf"; H guard status; has "guard status: an unknown mode in the file is shown as observe" "$OUT" "mode observe"; printf 'mode = observe\n' >"$HEAVY_CONFIG_DIR/guard.conf"
 H guard enforce --bogus; check "guard enforce: an unknown argument: exit 2" "$RC" 2
 H guard observe --force; check "guard observe --force: not an option, exit 2" "$RC" 2

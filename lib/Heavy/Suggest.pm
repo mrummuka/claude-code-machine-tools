@@ -8,6 +8,7 @@
 package Heavy::Suggest;
 use strict;
 use warnings;
+use Heavy::Fs;
 use Heavy::Shape;
 
 # The codes (the `reason` of a guard record) that are cured by running the findings through `heavy`.
@@ -28,16 +29,22 @@ sub opts {
 # A word of the line, quoted for a shell.
 sub quote { my ($s) = @_; return $s =~ /\A[\w@%+=:,.\/-]+\z/ ? $s : do { (my $q = $s) =~ s/'/'\\''/g; "'$q'" } }
 
-# The worker flag to add to a finding: its advice, when the line has no such flag and the words hold no `--` after which the flag
-# would be an argument.
+# The worker flag to add to a finding: its advice, when the line has no such flag, and the text to put in the line for it: (text, flag).
+# A flag of a package script (`npm test`) is for the script, not for the package manager: npm takes an option for itself and does not
+# pass it on unless it is after `--` (tried with npm 11; bun passes it on either way, pnpm and yarn pass on what follows the script's
+# name), so for npm the text is `-- FLAG`, or just the flag when the line already has its `--`. For any other tool a `--` in the line
+# means the flag would be an argument, and it is not added.
 sub flag_for {
     my ($f) = @_;
     my $adv = $f->{advice};
-    return undef unless defined $adv && length $adv && ref $f->{words} eq 'ARRAY';
-    return undef if grep { $_ eq '--' } @{ $f->{words} };
+    return unless defined $adv && length $adv && ref $f->{words} eq 'ARRAY';
+    my $dd = grep { $_ eq '--' } @{ $f->{words} };
+    my $script = ($f->{reason} // '') eq 'x:npm-script';
+    return if $dd && !$script;
     my ($first) = split ' ', $adv;
-    return undef if grep { $_ eq $first || index($_, "$first=") == 0 } @{ $f->{words} };
-    return $adv;
+    return if grep { $_ eq $first || index($_, "$first=") == 0 } @{ $f->{words} };
+    my $npm = $script && !$dd && ref $f->{at} eq 'ARRAY' && (Heavy::Fs::prog_name($f->{at}[1] // '') // '') eq 'npm';
+    return ($npm ? "-- $adv" : $adv, $adv);
 }
 
 # The command line to suggest for the offending findings @$offs ({ code, f } pairs) of $text. $sum: the summary of the result
@@ -56,7 +63,8 @@ sub command {
                 push @edits, [ $qa->[0], $at->[0] - $qa->[0], 'heavy ' . opts($f, $o->{code}) . ' ' ];
             }
             else { push @edits, [ $at->[0], 0, 'heavy ' . opts($f, $o->{code}) . ' ' ] }
-            if (my $flag = $o->{code} eq 'quick-nolimit' ? undef : flag_for($f)) { push @edits, [ $at->[2], 0, " $flag" ]; push @added, $flag }
+            my ($text_for, $flag) = $o->{code} eq 'quick-nolimit' ? () : flag_for($f);
+            if (defined $flag) { push @edits, [ $at->[2], 0, " $text_for" ]; push @added, $flag }
         }
         my $out = $text;
         substr($out, $_->[0], $_->[1]) = $_->[2] for sort { $b->[0] <=> $a->[0] } @edits;    # [offset, length replaced, text]: from the end, so the offsets hold
@@ -64,9 +72,9 @@ sub command {
     }
     my $f = $edit[0]{f};
     if (@{ $sum->{findings} } == 1 && ref $f->{words} eq 'ARRAY' && @{ $f->{words} }) {
-        my $flag = flag_for($f);
+        my ($text_for, $flag) = flag_for($f);
         my $cmd = 'heavy ' . opts($f, $edit[0]{code}) . ' ' . Heavy::Shape::argv_text($f->{words});
-        return ($flag ? ("$cmd $flag", $flag) : $cmd);
+        return defined $flag ? ("$cmd $text_for", $flag) : $cmd;
     }
     my $o = { %{ $edit[0]{f} }, width => $sum->{width}, limit => $sum->{limit} };
     return ('heavy ' . opts($o, $edit[0]{code}) . " sh -c " . quote($text));
@@ -126,12 +134,27 @@ sub message {
         push @opt, "Run it with run_in_background: the queue can wait up to " . int($max_wait / 60) . " min before the job starts." if !$d->{bg} && ($max_wait + $limit) * 1000 > $timeout;
     }
     if ($code eq 'quick-nolimit') { push @opt, "A command that runs past its limit is stopped (exit 142)." }
-    elsif (@flags) { push @opt, "heavy measures it: above " . cores($width) . " it is slowed down to fit, so `" . join(' ', @flags) . "` keeps it to the cores it reserved (slower, not lighter, without it)." }
+    elsif (@flags) { push @opt, "heavy measures it: above " . cores($width) . " it is slowed down to fit" . flag_clause($cmd, @flags) }
     else { push @opt, "heavy measures it: above " . cores($width) . " it is slowed down to fit." }
     push @opt, "Exit 75 = the machine stayed busy (retry later), 142 = the $limit s limit fired (a hang)." unless $code eq 'quick-nolimit';
     splice @opt, 3 if @opt > 3;
     my $msg = $why . (defined $cmd ? "\n\n  $cmd\n" : '') . (@opt ? "\n" . join("\n", @opt) : '');
     return { message => $msg, command => $cmd, shape => shape([ grep { $WRAP{ $_->{code} } } @$offs ]), flags => \@flags };
+}
+
+# What to say of the worker flags @flags added to the command $cmd: a flag that sets the number of workers keeps the job to the
+# cores it reserved; gradle's --no-daemon does not touch the workers (it ends the daemon with the job).
+sub flag_clause {
+    my ($cmd, @flags) = @_;
+    my @w = grep { /^(?:-T|-j|--maxWorkers|--workers)\b/ } @flags;
+    my @d = grep { /^--no-daemon\z/ } @flags;
+    my @s;
+    if (@w) {
+        my $dd = grep { defined $cmd && index($cmd, " -- $_") >= 0 } @w;
+        push @s, "so `" . join(' ', @w) . "` keeps it to the cores it reserved (slower, not lighter, without it)" . ($dd ? "; it goes after `--`, which hands it to the script, not to the package manager" : '');
+    }
+    push @s, "`--no-daemon` ends gradle's daemon with the job, so it does not stay running after it" if @d;
+    return @s ? ', ' . join('; ', @s) . '.' : '.';
 }
 
 # The note for a call that passes but could be better: the width below the hint, a missing worker flag. Returns (text, codes).
@@ -145,7 +168,8 @@ sub advice {
             push @c, 'width' unless grep { $_ eq 'width' } @c;
         }
         if (defined $f->{advice} && length $f->{advice}) {
-            push @t, "`" . name_of($f) . "` starts as many workers as the machine has cores unless it is told: add `$f->{advice}`, or heavy slows it down to its width (slower, not lighter).";
+            push @t, $f->{advice} =~ /^--no-daemon\z/ ? "`" . name_of($f) . "` leaves its daemon running after the job: add `--no-daemon`."
+                                                     : "`" . name_of($f) . "` starts as many workers as the machine has cores unless it is told: add `$f->{advice}`, or heavy slows it down to its width (slower, not lighter).";
             push @c, 'workers' unless grep { $_ eq 'workers' } @c;
         }
     }

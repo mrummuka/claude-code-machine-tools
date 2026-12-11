@@ -500,8 +500,9 @@ done
 # the report's join: a would-denied call, then the suggestion as given (taken from the guard's own deny) in the same session, is
 # "ran the wrapped form later", with real records made by the guard and not by hand (the hash of the wrapped line differs from the
 # would-denied one: the join is on the command without the wrapper and the worker flag)
-mkdir -p "$T/work/app" "$T/work/npmapp"
-printf '{"scripts":{"test":"vitest run"},"devDependencies":{"vitest":"1"}}\n' >"$T/work/npmapp/package.json"
+mkdir -p "$T/work/app" "$T/work/npmapp/app"
+printf '{"scripts":{"test":"vitest run","e2e":"playwright test"},"devDependencies":{"vitest":"1"}}\n' >"$T/work/npmapp/package.json"
+cp "$T/work/npmapp/package.json" "$T/work/npmapp/app/"
 joined() {   # joined NAME CWD COMMAND [WANT_COMMAND]: the exact suggestion, run after the call, in the session of the call
   local name=$1 cwd=$2 cmd=$3 want=${4:-}
   fresh "j$name"; printf 'mode = enforce\n' >"$HEAVY_CONFIG_DIR/guard.conf"
@@ -522,7 +523,35 @@ joined() {   # joined NAME CWD COMMAND [WANT_COMMAND]: the exact suggestion, run
 joined mvn "$T/work/app" 'mvn test' 'heavy -w 3 1800 mvn test -T 3'
 joined cmp "$T/work/app" 'cd app && mvn test | tee log' 'cd app && heavy -w 3 1800 mvn test -T 3 | tee log'
 joined cargo "$T/work/app" 'cargo test' 'heavy -w 3 1800 cargo test -j 3'
-joined npm "$T/work/npmapp" 'npm test'
+joined npm "$T/work/npmapp" 'npm test' 'heavy -w 3 900 npm test -- --maxWorkers=3'
+# the worker flag of a package script reaches the script: after `--` for npm (which takes an option before it for itself), directly
+# for the others (checked here for npm and bun; pnpm and yarn forward what follows the script name, as the manuals say)
+sugg() {   # sugg CWD COMMAND: the suggested line of the deny
+  fresh sg; printf 'mode = enforce\n' >"$HEAVY_CONFIG_DIR/guard.conf"
+  pay "$2" cwd="$1"; run
+  SUG=$(dec permissionDecisionReason | sed -n 3p | sed 's/^  //')
+}
+while IFS=$'\t' read -r cmd want; do
+  sugg "$T/work/npmapp" "$cmd"; check "suggestion: '$cmd'" "$SUG" "$want"
+done <<'LIST'
+npm run test	heavy -w 3 900 npm run test -- --maxWorkers=3
+npm test -- --reporter=dot	heavy -w 3 900 npm test -- --reporter=dot --maxWorkers=3
+npm run e2e	heavy -w 3 1800 npm run e2e -- --workers=2
+cd app && npm test | tee log	cd app && heavy -w 3 900 npm test -- --maxWorkers=3 | tee log
+pnpm test	heavy -w 3 900 pnpm test --maxWorkers=3
+pnpm run test	heavy -w 3 900 pnpm run test --maxWorkers=3
+yarn test	heavy -w 3 900 yarn test --maxWorkers=3
+bun run test	heavy -w 3 900 bun run test --maxWorkers=3
+npx vitest	heavy -w 3 900 npx vitest --maxWorkers=3
+vitest run	heavy -w 3 900 vitest run --maxWorkers=3
+LIST
+sugg "$T/work/npmapp" 'npm test'
+has "suggestion: the message says what the flag does for an npm script" "$(dec permissionDecisionReason)" "after \`--\`"
+sugg "$T/work/app" 'gradle build'
+hasnt "suggestion: gradle's --no-daemon is not said to limit the cores" "$(dec permissionDecisionReason)" "keeps it to the cores"
+has "suggestion: ... it is said to stop the daemon outliving the job" "$(dec permissionDecisionReason)" "daemon"
+sugg "$T/work/app" 'mvn test'
+has "suggestion: -T keeps it to the cores it reserved" "$(dec permissionDecisionReason)" "keeps it to the cores it reserved"
 # a different width or limit than the suggestion is joined, but not accepted as given
 fresh jw; printf 'mode = observe\n' >"$HEAVY_CONFIG_DIR/guard.conf"
 pay 'mvn test' session=jn cwd="$T/work/app" id=toolu_w1; run

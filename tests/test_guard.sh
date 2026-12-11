@@ -547,7 +547,16 @@ yarn test	heavy -w 3 900 yarn test --maxWorkers=3
 bun run test	heavy -w 3 900 bun run test --maxWorkers=3
 npx vitest	heavy -w 3 900 npx vitest --maxWorkers=3
 vitest run	heavy -w 3 900 vitest run --maxWorkers=3
+sh -c "npm test"	heavy -w 3 900 npm run test -- --maxWorkers=3
+bash -c 'npm run test'	heavy -w 3 900 npm run test -- --maxWorkers=3
+sh -c "npm run test -- --reporter=dot"	heavy -w 3 900 npm run test -- --reporter=dot --maxWorkers=3
+sh -c "pnpm test"	heavy -w 3 900 npm run test -- --maxWorkers=3
+sh -c "cd app && npm test"	heavy -w 3 900 sh -c 'sh -c "cd app && npm test"'
 LIST
+sugg "$T/work/npmapp" 'sh -c "npm test"'
+has "suggestion: in a string run by a shell the message says the flag goes after --" "$(dec permissionDecisionReason)" "after \`--\`"
+sugg "$T/work/npmapp" "sh -c 'cd app && npm test'"
+hasnt "suggestion: the whole-line fallback does not claim a flag it did not add" "$(dec permissionDecisionReason)" "keeps it to the cores"
 # a HEAVY_* setting in the line is not carried into the suggestion (it would make the retry an override), wherever it stands
 while IFS=$'\t' read -r cmd want; do
   sugg "$T/work/app" "$cmd"; check "suggestion without the HEAVY_ setting: '$cmd'" "$SUG" "$want"

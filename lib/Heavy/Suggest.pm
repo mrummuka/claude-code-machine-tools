@@ -35,7 +35,7 @@ sub quote { my ($s) = @_; return $s =~ /\A[\w@%+=:,.\/-]+\z/ ? $s : do { (my $q 
 # name), so for npm the text is `-- FLAG`, or just the flag when the line already has its `--`. For any other tool a `--` in the line
 # means the flag would be an argument, and it is not added.
 sub flag_for {
-    my ($f) = @_;
+    my ($f, $head) = @_;    # $head: the word the command starts with in the text suggested (the line's own, or the words' first)
     my $adv = $f->{advice};
     return unless defined $adv && length $adv && ref $f->{words} eq 'ARRAY';
     my $dd = grep { $_ eq '--' } @{ $f->{words} };
@@ -43,7 +43,7 @@ sub flag_for {
     return if $dd && !$script;
     my ($first) = split ' ', $adv;
     return if grep { $_ eq $first || index($_, "$first=") == 0 } @{ $f->{words} };
-    my $npm = $script && !$dd && ref $f->{at} eq 'ARRAY' && (Heavy::Fs::prog_name($f->{at}[1] // '') // '') eq 'npm';
+    my $npm = $script && !$dd && (Heavy::Fs::prog_name($head // '') // '') eq 'npm';
     return ($npm ? "-- $adv" : $adv, $adv);
 }
 
@@ -82,7 +82,7 @@ sub command {
             }
             else { push @edits, [ $at->[0], 0, 'heavy ' . opts($f, $o->{code}) . ' ' ] }
             push @edits, [ @$_, '' ] for heavy_settings($text, $at->[0], $at->[2]);
-            my ($text_for, $flag) = $o->{code} eq 'quick-nolimit' ? () : flag_for($f);
+            my ($text_for, $flag) = $o->{code} eq 'quick-nolimit' ? () : flag_for($f, $at->[1]);
             if (defined $flag) { push @edits, [ $at->[2], 0, " $text_for" ]; push @added, $flag }
         }
         my $out = $text;
@@ -91,7 +91,7 @@ sub command {
     }
     my $f = $edit[0]{f};
     if (@{ $sum->{findings} } == 1 && ref $f->{words} eq 'ARRAY' && @{ $f->{words} }) {
-        my ($text_for, $flag) = flag_for($f);
+        my ($text_for, $flag) = flag_for($f, $f->{words}[0]);    # the words are what the suggestion runs: pnpm and yarn are npm there
         my $cmd = 'heavy ' . opts($f, $edit[0]{code}) . ' ' . Heavy::Shape::argv_text($f->{words});
         return defined $flag ? ("$cmd $text_for", $flag) : $cmd;
     }

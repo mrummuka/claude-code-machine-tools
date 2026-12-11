@@ -14,7 +14,8 @@ use warnings;
 # What starts work and is not a word of the classifier's tables (those are Heavy::Classify::all_heads): the `heavy` wrapper itself, a
 # script, a string run by a shell, a HEAVY_ setting.
 my @TRIGGERS = ('heavy');
-my @RAW = ('\./', '\.sh\b', '\.bash\b', '(?<![\w-])-c\b', 'HEAVY_');
+# `trust` and `guard` are here for the guard's own refusals: `heavy trust` can be spelled with any name of a link to heavy.
+my @RAW = ('\./', '\.sh\b', '\.bash\b', '(?<![\w-])-c\b', 'HEAVY_', '(?<![\w-])(?:trust|guard)(?![\w-])');
 
 # The regex of the prefilter, compiled, or undef when every call must go on (no file, or a file that is not ours, or nothing to say).
 # $config: the config directory; $lib: the lib directory of this checkout (its parent has share/heavy/rules.default).

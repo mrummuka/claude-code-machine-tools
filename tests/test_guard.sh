@@ -170,10 +170,36 @@ pay 'sudo /opt/x/bin/heavy guard observe'; run
 check "enforce: heavy guard observe by path is denied" "$(dec permissionDecision)" deny
 pay 'heavy guard report'; run
 check "enforce: heavy guard report is not denied" "$OUT/$RC" "/0"
+# the two refusals hold in every mode, observe included (guard-hook.md section 2): they are the only things observe ever denies
 fresh sp
 pay 'heavy trust' id=toolu_sp1; run
-check "observe: heavy trust is not denied (observe never denies) ..." "$OUT/$RC" "/0"
-check "observe: ... but it is logged as a would-deny" "$(jf "$D" reason guard.would_deny)" self-trust
+check "observe: heavy trust is denied ..." "$(dec permissionDecision)/$RC" "deny/0"
+has "observe: ... with the message that only a person runs it" "$(dec permissionDecisionReason)" "only a person runs"
+check "observe: ... logged as a real denial with its reason, not as a would-deny" "$(jf "$D" reason guard.deny)/$(nrec "$D" guard.would_deny)" "self-trust/0"
+pay 'heavy guard off' id=toolu_sp2; run
+check "observe: heavy guard off is denied, reason self-guard" "$(dec permissionDecision)/$(jf "$D" reason guard.deny)" "deny/self-guard"
+ln -s "$BIN" "$T/work/h"
+for c in 'heavy  trust' 'command heavy trust' 'env X=1 heavy guard off' "sh -c 'heavy guard off'" '/opt/x/bin/heavy guard observe' './bin/heavy guard off' 'cd x && heavy trust' \
+         'sudo -u me heavy guard enforce' "heavy 'guard' off" "eval 'heavy trust'" 'timeout 5 heavy trust' 'nohup heavy guard off' 'mvn test && heavy trust' \
+         './h trust' "$T/work/h guard off" 'heavy -w 1 60 heavy guard off' 'FOO=1 heavy trust ~/repo'; do
+  for m in observe enforce; do
+    printf 'mode = %s\n' "$m" >"$HEAVY_CONFIG_DIR/guard.conf"
+    pay "$c"; run
+    check "$m: '$c' is denied" "$(dec permissionDecision)" deny
+  done
+done
+for c in 'heavy guard report' 'heavy guard status' 'heavy guard' 'echo heavy trust' 'grep -r "heavy trust" docs' 'git commit -m "heavy guard off"' 'cat heavy trust' 'heavy 5 echo heavy trust' 'heavy log' 'heavy trustworthy' 'ls ./h'; do
+  printf 'mode = observe\n' >"$HEAVY_CONFIG_DIR/guard.conf"
+  pay "$c"; run
+  check "observe: '$c' is not denied" "$(dec permissionDecision)" "-"
+done
+printf 'mode = observe\n' >"$HEAVY_CONFIG_DIR/guard.conf"
+pay 'mvn test' ; run
+check "observe: nothing else is ever denied (a heavy call)" "$OUT/$RC" "/0"
+printf 'mode = off\n' >"$HEAVY_CONFIG_DIR/guard.conf"
+pay 'heavy trust'; run
+check "off: the guard does nothing at all, these two included" "$OUT/$RC" "/0"
+rm -f "$T/work/h"
 
 # the quick-run rate limit (heavy-v2.md 5.4): 20 runs an hour from one session
 fresh rate

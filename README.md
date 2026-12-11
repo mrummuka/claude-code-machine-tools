@@ -188,7 +188,7 @@ queued, or a `quick` one with no time limit, is one the guard would refuse, with
 
 (`install.sh` and a plugin that wire this come later; for now the two entries above are the install.)
 
-**It starts in observe mode: it never denies and never says a word to the agent.** For every call the prefilter matches it logs
+**It starts in observe mode: it denies nothing but two things (below) and never says a word to the agent.** For every call the prefilter matches it logs
 `guard.would_deny` (or `guard.pass`) to the decisions log: the verdict, the rule, the reason code, the shape of the command, and
 the shape of the command it would have suggested. For every Bash call, matched or not, it logs a start record to `calls.jsonl`
 (`call.start`: the call id, the session, whether the prefilter matched, the program name), and the async post hook logs the end
@@ -209,9 +209,11 @@ heavy guard observe | off            back to logging only, or to doing nothing a
 The mode lives in `guard.conf` in the config directory (`mode = observe|enforce|off`; `HEAVY_GUARD_MODE` overrides it for one
 process, for tests). A missing, unreadable, binary or oversized file, or any other word, means observe: a damaged file can never
 turn enforcement on. `observe_hint = yes` adds the suggestion to the call as a note (no decision). Every change by `heavy guard
-...` is logged as `guard.mode` with the mode before. The guard also refuses (denies in enforce mode, logs a would-deny in observe
-mode) a call that contains `heavy trust` or `heavy guard enforce|observe|off`: an agent does not change its own guard (a speed bump,
-not a security boundary).
+...` is logged as `guard.mode` with the mode before. The guard also refuses, in every mode
+including observe (these are the only denials observe ever makes), a call that runs `heavy trust` or `heavy guard enforce|observe|off`
+(also through `env`, `sudo`, `sh -c`, a path, or a link to heavy): an agent does not change its own guard or decide which rules count
+(a speed bump, not a security boundary). They are logged as `guard.deny` with the reason `self-trust` or `self-guard`, and the
+report counts them under those names.
 
 In enforce mode the deny message is one line of why, the command to run (the agent's own text with `heavy -w N T` put in front of
 each segment that needs the queue, and the worker flag its tool lacks after it), and at most three lines of options (run it in

@@ -15,7 +15,8 @@ my @PRIORITY = qw(self-trust self-guard quick-rate override quick-width service-
 my %RANK = map { $PRIORITY[$_] => $_ } 0 .. $#PRIORITY;
 my %HEAVY_KINDS = map { $_ => 1 } qw(heavy install service);
 
-# The table. $r: the classifier's result; %c: bg (the call runs in the background), session (the key `--quick` runs are counted for).
+# The table. $r: the classifier's result; %c: bg (the call runs in the background), session (the key `--quick` runs are counted for),
+# cwd and root (where relative command names resolve; the checkout whose bin/heavy is the one to protect).
 # Returns { action => pass|deny, code, offs => [{ code, f }], advice_fs => [findings that pass with a note], overrides => [...] }.
 sub decide {
     my ($r, %c) = @_;
@@ -23,7 +24,7 @@ sub decide {
     my @adv;
     for my $f (@{ $r->{findings} || [] }) {
         my $v = $f->{verdict} // 'unknown';
-        if (my $self = self_protection($f)) { push @offs, { code => $self, f => $f }; next }
+        if (my $self = self_protection($f, $c{cwd}, $c{root})) { push @offs, { code => $self, f => $f }; next }
         if ($v eq 'wrapped') {
             if (($f->{inner} // '') eq 'service' && !$c{bg}) { push @offs, { code => 'service-foreground', f => $f }; next }
             if ($f->{quick}) {
@@ -45,16 +46,36 @@ sub decide {
 }
 
 # `heavy trust` and `heavy guard enforce|observe|off` anywhere in a command (an agent does not change its own guard, or decide
-# which rules count). A speed bump, not a security boundary (heavy-v2.md 5.2). Returns the code or undef.
+# which rules count). A speed bump, not a security boundary (heavy-v2.md 5.2). Returns the code or undef. The rule: any word of a
+# finding that names this checkout's heavy or heavy-guard (by its basename, by a path that resolves to the file, relative paths from
+# the call's directory included, or by a name found on the PATH that is a link to it) followed by `trust`, or by `guard` and a mode
+# switch. The classifier has already taken the wrappers (`env`, `sudo`, `command`, `sh -c` ...) apart, so the words are the real
+# command's own words after the wrapper. Words a command is called with, such as `echo heavy trust`, are not heads: they follow a
+# head that is not a wrapper.
 sub self_protection {
-    my ($f) = @_;
+    my ($f, $cwd, $root) = @_;
     my @w = ref $f->{words} eq 'ARRAY' ? @{ $f->{words} } : ();
+    require Heavy::Classify;
+    my $wrapped = @w && Heavy::Classify::is_wrapper($w[0]);
     for my $i (0 .. $#w - 1) {
-        next unless $w[$i] =~ m{(?:^|/)heavy\z};
+        last if $i && !$wrapped;
+        next unless $w[$i] =~ m{(?:^|/)heavy\z} || is_heavy_path($w[$i], $cwd, $root);
         return 'self-trust' if $w[ $i + 1 ] eq 'trust';
         return 'self-guard' if $w[ $i + 1 ] eq 'guard' && $i + 2 <= $#w && $w[ $i + 2 ] =~ /^(?:enforce|observe|off)\z/;
     }
     return undef;
+}
+
+# Is this word a name for this checkout's bin/heavy (or bin/heavy-guard)? Looked up only for a word that is followed by trust or guard.
+sub is_heavy_path {
+    my ($w, $cwd, $root) = @_;
+    return 0 unless defined $root && length $w && $w !~ /[\0\n]/;
+    require Cwd;
+    my %want = map { (Cwd::abs_path("$root/bin/$_") // '') => 1 } qw(heavy heavy-guard);
+    delete $want{''};
+    my @cand = $w =~ m{/} ? ($w =~ m{^/} ? $w : (defined $cwd ? "$cwd/$w" : ())) : map { "$_/$w" } grep { length } split /:/, $ENV{PATH} // '';
+    for my $c (@cand) { my $r = Cwd::abs_path($c); return 1 if defined $r && $want{$r} }
+    return 0;
 }
 
 # The first line of an error, as a short code a record may hold: no paths, no quoted text, no numbers.
@@ -99,7 +120,7 @@ sub call {
 
     $Heavy::Guard::STAGE = 'decide';
     $fault->('decide');
-    my $d = decide($r, bg => $bg, session => $ctx->{sess});
+    my $d = decide($r, bg => $bg, session => $ctx->{sess}, cwd => $cwd, root => $ctx->{root});
     my $mode = $ctx->{conf}{mode};
     my ($msg, @advice);
     $Heavy::Guard::STAGE = 'suggest';
@@ -117,7 +138,8 @@ sub call {
 
     $Heavy::Guard::STAGE = 'log';
     $fault->('log');
-    my $ev = $d->{action} eq 'pass' ? 'guard.pass' : $mode eq 'enforce' ? 'guard.deny' : 'guard.would_deny';
+    my $own = $d->{action} eq 'deny' && $d->{code} =~ /^self-/;    # the two refusals hold in every mode
+    my $ev = $d->{action} eq 'pass' ? 'guard.pass' : $mode eq 'enforce' || $own ? 'guard.deny' : 'guard.would_deny';
     my $f = Heavy::Shape::fields($text, result => $r, cwd => $cwd, config_dir => $ctx->{config}, units => $ENV{HEAVY_UNITS}, heavy_path => $ctx->{root} . '/bin/heavy');
     my ($top) = $d->{action} eq 'deny' ? grep({ $_->{code} eq $d->{code} } @{ $d->{offs} }) : ();
     my ($w, $l) = $top ? @{ $top->{f} }{qw(width limit)} : (undef, undef);
@@ -132,8 +154,8 @@ sub call {
     my ($hint) = $ctx->{conf}{observe_hint} // '';
     return undef unless $msg && defined $msg->{message};
     if ($d->{action} eq 'deny') {
-        return undef unless $mode eq 'enforce' || $hint eq 'yes';
-        return answer($mode eq 'enforce' ? (deny => $msg->{message}) : (context => $msg->{message}));
+        return undef unless $mode eq 'enforce' || $own || $hint eq 'yes';
+        return answer($mode eq 'enforce' || $own ? (deny => $msg->{message}) : (context => $msg->{message}));
     }
     return answer(context => $msg->{message}) if $mode eq 'enforce' || $hint eq 'yes';
     return undef;

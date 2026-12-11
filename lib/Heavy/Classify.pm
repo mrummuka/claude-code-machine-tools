@@ -209,6 +209,9 @@ sub final {
     return $f;
 }
 
+# Is this word one of the wrappers that run what follows (`env`, `sudo`, `timeout` ...)?
+sub is_wrapper { return exists $WRAP{ $_[0] } }
+
 sub known_head {
     my ($b) = @_;
     $heads //= { map { $_ => 1 } keys %{Heavy::Rules::builtin()->{by}}, keys %STRUCT, keys %WRAP, keys %RUN, qw(npm pnpm yarn bun npx bunx uvx python) };

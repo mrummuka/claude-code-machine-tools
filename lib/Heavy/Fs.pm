@@ -1,6 +1,7 @@
-# Heavy::Fs: what every piece of heavy's state shares: it is for its owner only (tighten), and text in it is one line
-# (one_line). Loaded by bin/heavy on every start (the queue's files) and by Heavy::Log and Heavy::Redact (the decisions log),
-# so it stays this small. Core Perl only.
+# Heavy::Fs: what every piece of heavy's state shares: it is for its owner only (tighten), text in it is one line (one_line),
+# and where it lives (state_dir, config_dir, token_like, prog_name). Loaded by bin/heavy on every start (the queue's files) and by
+# Heavy::Log and Heavy::Redact (the decisions log), so it stays this small. The guard's fast path loads, besides this, only Heavy::Guard,
+# Heavy::GuardConf, Heavy::Log and Heavy::Prefilter (and strict, warnings, Fcntl). Core Perl only.
 package Heavy::Fs;
 use strict;
 use warnings;
@@ -18,6 +19,42 @@ sub one_line {
     my $s = shift;
     $s =~ s/([\x00-\x1f\x7f])/{ "\n" => '\n', "\t" => '\t', "\r" => '\r' }->{$1} \/\/ sprintf('\x%02x', ord $1)/ge;
     return $s;
+}
+
+# Where the decisions and calls logs live: HEAVY_STATE_DIR, else $XDG_STATE_HOME/heavy, else ~/.local/state/heavy.
+sub state_dir {
+    my ($env) = @_;
+    $env ||= \%ENV;
+    return $env->{HEAVY_STATE_DIR} if defined $env->{HEAVY_STATE_DIR} && length $env->{HEAVY_STATE_DIR};
+    my $base = defined $env->{XDG_STATE_HOME} && length $env->{XDG_STATE_HOME} ? $env->{XDG_STATE_HOME} : ($env->{HOME} // '') . '/.local/state';
+    return "$base/heavy";
+}
+
+# Where the user's rules, the trusted list and the guard's settings live (guard.conf): HEAVY_CONFIG_DIR, else
+# $XDG_CONFIG_HOME/heavy, else ~/.config/heavy.
+sub config_dir {
+    my ($env) = @_;
+    $env ||= \%ENV;
+    return $env->{HEAVY_CONFIG_DIR} if defined $env->{HEAVY_CONFIG_DIR} && length $env->{HEAVY_CONFIG_DIR};
+    return "$env->{XDG_CONFIG_HOME}/heavy" if defined $env->{XDG_CONFIG_HOME} && length $env->{XDG_CONFIG_HOME};
+    return ($env->{HOME} // '') . '/.config/heavy';
+}
+
+# A word that looks like a token or a key: a run of 16 hex characters, or of 16 letters and digits in a word that has both.
+sub token_like {
+    my ($w) = @_;
+    return 1 if $w =~ /[0-9a-fA-F]{16}/;
+    return 1 if $w =~ /[A-Za-z0-9]{16}/ && $w =~ /\d/ && $w =~ /[A-Za-z]/;
+    return 0;
+}
+
+# A program name fit for a record: its basename, 1 to 64 characters of [A-Za-z0-9._+-] starting with a letter or digit, and
+# not token-like; else undef.
+sub prog_name {
+    my ($w) = @_;
+    return undef unless defined $w;
+    $w =~ s{.*/}{};
+    return $w =~ /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}\z/ && !token_like($w) ? $w : undef;
 }
 
 1;

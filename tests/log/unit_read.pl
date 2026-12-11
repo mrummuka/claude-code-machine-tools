@@ -154,6 +154,8 @@ sub shapes { my ($o) = @_; return join '|', map { /  (?:\S+)  (?:\S+)  (.*?)(?: 
 {
     my ($o) = run('--calls');
     like($o, qr/call\.start  claude:a/, '--calls reads calls.jsonl');
+    like($o, qr/ pre=true( |$)/m, '... a boolean field is shown as true (it was shown as ?)');
+    like(Heavy::LogRead::format_line('{"t":1765399990,"ev":"guard.pass","sess":"claude:a","bg":false,"measured":true,"width":3}'), qr/width=3 measured=true.* bg=false$/, 'bg=false and measured=true in `heavy log`');
     ($o) = run();
     ok($o !~ /call\.start/, 'and decisions.jsonl does not have them');
 }

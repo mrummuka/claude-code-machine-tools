@@ -32,7 +32,7 @@ Set in `$HEAVY_CONFIG_DIR/guard.conf` (line format `key = value`), overridable p
 
 | Mode | Behaviour |
 |---|---|
-| `observe` (**default**) | never denies and never speaks to the agent; logs `guard.would_deny` with the verdict, the rule that matched, the command's shape and the exact wrapped command it would have suggested |
+| `observe` (**default**) | never denies (but for the two self-protection refusals below, which hold in every mode) and never speaks to the agent; logs `guard.would_deny` with the verdict, the rule that matched, the command's shape and the exact wrapped command it would have suggested |
 | `enforce` | denies `heavy`, `install` and `service` verdicts and unlimited `quick`, with the suggested command as the message; passes the rest |
 | `rewrite-simple` | as `enforce`, except that a command line that is exactly one simple command (no list, pipe, substitution, redirection or background `&`) and whose wrapped form fits the agent's own tool timeout is rewritten instead of denied |
 | `off` | exit 0 at once (keeps the plugin installed while debugging) |

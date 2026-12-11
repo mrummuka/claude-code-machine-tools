@@ -1,0 +1,253 @@
+# extra.tsv: commands for the guard prefilter test (tests/guard/unit_prefilter.pl), same columns as the classifier corpus (verdict and width are not used here:
+# the test asks the classifier). Every one that is not light must be matched by the prefilter.
+-	-	-	watch ls
+-	-	-	watch -n 5 make
+-	-	-	docker-compose build
+-	-	-	docker-compose up
+-	-	-	podman-compose up -d
+-	-	-	run-s lint build
+-	-	-	run-p lint build
+-	-	-	npm-run-all build
+-	-	-	concurrently 'vite build' 'tsc'
+-	-	-	parallel ::: a b
+-	-	-	parallel gzip ::: *.log
+-	-	-	timeout 600 cargo build
+-	-	-	nice -n 10 cargo build
+-	-	-	time cargo test
+-	-	-	sudo apt-get install foo
+-	-	-	sudo -E mvn test
+-	-	-	env FOO=1 mvn test
+-	-	-	FOO=1 BAR=2 cargo build
+-	-	-	command mvn test
+-	-	-	nohup mvn test
+-	-	-	exec mvn test
+-	-	-	ionice -c3 make -j8
+-	-	-	caffeinate -i cargo build
+-	-	-	/usr/local/bin/mvn test
+-	-	-	~/bin/mvn test
+-	-	-	./mvnw verify
+-	-	-	../mvnw verify
+-	-	-	mvnw verify
+-	-	-	gradlew build
+-	-	-	./gradlew build
+-	-	-	bin/rails test
+-	-	-	bin/rspec
+-	-	-	script/test
+-	-	-	scripts/run-tests
+-	-	-	tools/build
+-	-	-	node scripts/build.js
+-	-	-	node --test
+-	-	-	deno test
+-	-	-	bun test
+-	-	-	bunx vitest
+-	-	-	npx vitest run
+-	-	-	pnpm dlx vitest
+-	-	-	uv run pytest
+-	-	-	uvx pytest
+-	-	-	poetry run pytest
+-	-	-	pipenv run pytest
+-	-	-	tox
+-	-	-	nox
+-	-	-	pytest -n auto
+-	-	-	python3 -m pytest
+-	-	-	python3.12 -m pytest
+-	-	-	py.test
+-	-	-	ruby -Itest test/x.rb
+-	-	-	rake test
+-	-	-	bundle exec rspec
+-	-	-	rspec
+-	-	-	go test ./...
+-	-	-	go build ./...
+-	-	-	cargo nextest run
+-	-	-	swift build
+-	-	-	xcodebuild test
+-	-	-	dotnet test
+-	-	-	mix test
+-	-	-	ctest
+-	-	-	cmake --build build
+-	-	-	ninja -C build
+-	-	-	meson test
+-	-	-	bazel test //...
+-	-	-	bazelisk test //...
+-	-	-	buck2 build //...
+-	-	-	sbt test
+-	-	-	lein test
+-	-	-	stack test
+-	-	-	cabal test
+-	-	-	zig build
+-	-	-	ffmpeg -i a.mp4 b.webm
+-	-	-	docker build .
+-	-	-	docker run --rm img
+-	-	-	podman build .
+-	-	-	brew install foo
+-	-	-	brew upgrade
+-	-	-	pip install x
+-	-	-	pip3 install -r req.txt
+-	-	-	apt install x
+-	-	-	npm ci
+-	-	-	yarn
+-	-	-	pnpm i
+-	-	-	cargo install x
+-	-	-	gem install x
+-	-	-	composer install
+-	-	-	playwright test
+-	-	-	npx playwright install
+-	-	-	jest
+-	-	-	vitest
+-	-	-	tsc --watch
+-	-	-	webpack serve
+-	-	-	vite
+-	-	-	next dev
+-	-	-	next build
+-	-	-	ollama run llama3
+-	-	-	hugo server
+-	-	-	jekyll serve
+-	-	-	python -m http.server
+-	-	-	php -S localhost:8000
+-	-	-	rails server
+-	-	-	flask run
+-	-	-	uvicorn app:app
+-	-	-	gunicorn app
+-	-	-	adb emu kill
+-	-	-	emulator -avd x
+-	-	-	xcrun simctl boot x
+-	-	-	java -jar app.jar
+-	-	-	mvn -q -f a/pom.xml test
+-	-	-	cd sub && npm test
+-	-	-	(cd sub; npm test)
+-	-	-	echo hi && mvn test
+-	-	-	echo hi; cargo build
+-	-	-	ls | xargs -n1 gzip
+-	-	-	find . -name '*.c' -exec gcc {} \;
+-	-	-	sh -c 'mvn test'
+-	-	-	bash -lc 'cargo build'
+-	-	-	zsh -c 'make'
+-	-	-	eval 'mvn test'
+-	-	-	source ./env.sh
+-	-	-	. ./env.sh
+-	-	-	git push
+-	-	-	git commit -m x
+-	-	-	git -C sub push
+-	-	-	make
+-	-	-	gmake -j8
+-	-	-	rsync -a big/ dest/
+-	-	-	tar czf x.tgz big
+-	-	-	zip -r x.zip big
+-	-	-	shasum -a 256 big.iso
+-	-	-	du -sh /
+-	-	-	mdfind foo
+-	-	-	sort huge.txt
+-	-	-	ssh host make
+-	-	-	perl Makefile.PL
+-	-	-	perl script.pl
+-	-	-	Rscript x.R
+-	-	-	julia x.jl
+-	-	-	matlab -batch x
+-	-	-	octave x.m
+-	-	-	clang -O2 x.c
+-	-	-	gcc x.c
+-	-	-	g++ x.cpp
+-	-	-	rustc x.rs
+-	-	-	swiftc x.swift
+-	-	-	javac X.java
+-	-	-	kotlinc x.kt
+-	-	-	scalac x.scala
+-	-	-	make test
+-	-	-	just test
+-	-	-	task test
+-	-	-	earthly +build
+-	-	-	nx test
+-	-	-	turbo run build
+-	-	-	lerna run test
+-	-	-	rush build
+-	-	-	act
+-	-	-	terraform apply
+-	-	-	ansible-playbook x.yml
+-	-	-	kubectl apply -f x
+-	-	-	helm install x
+-	-	-	minikube start
+-	-	-	kind create cluster
+-	-	-	colima start
+-	-	-	vagrant up
+-	-	-	qemu-system-x86_64
+-	-	-	VBoxManage startvm x
+-	-	-	pod install
+-	-	-	fastlane test
+-	-	-	flutter test
+-	-	-	dart test
+-	-	-	react-native run-ios
+-	-	-	expo start
+-	-	-	eas build
+-	-	-	gradle build
+-	-	-	./gradlew :app:test
+-	-	-	sbt '~test'
+-	-	-	pytest tests/unit/x.py
+-	-	-	npm run storybook
+-	-	-	ollama run x
+-	-	-	./scripts/build-all.sh a
+-	-	-	make lint
+-	-	-	mvn deploy
+-	-	npm-runall	npm test
+-	-	npm-runall	npm run all
+-	-	npm-runall	npm run par
+-	-	npm-runall	npm run conc
+-	-	npm-runall	pnpm all
+-	-	npm-runall	yarn par
+-	-	npm-runall	run-s all
+-	-	npm-runall	run-p lint build
+-	-	npm-runall	npm-run-all lint build
+-	-	npm-runall	concurrently 'npm:lint'
+-	-	npm-vitest	vitest
+-	-	npm-vitest	npx vitest
+-	-	npm-vitest	npm run watch
+-	-	npm-vitest	npm start
+-	-	npm-vitest	run-s test
+-	-	npm-vitest	run-p test e2e
+-	-	npm-vitest	yarn e2e
+-	-	npm-vitest	bun run test
+-	-	npm-vitest	pnpm check
+-	-	npm-vitest	npm-run-all test
+-	-	scripts	./run-tests.sh
+-	-	scripts	./lint.sh
+-	-	scripts	./nested.sh
+-	-	scripts	./noshebang.sh
+-	-	scripts	./py.py
+-	-	scripts	./tool.bin
+-	-	scripts	sh run-tests.sh
+-	-	scripts	bash nested.sh
+-	-	scripts	python py.py
+-	-	scripts	python3 py.py
+-	-	scripts	source run-tests.sh
+-	-	scripts	./run-tests.sh | tee log
+-	-	scripts	run-tests.sh
+-	-	scripts	scripts/run-tests.sh
+-	-	user-rules	ollama run x
+-	-	user-rules	npm run storybook
+-	-	user-rules	pytest tests/unit/a.py
+-	-	user-rules	./scripts/build-all.sh x
+-	-	user-rules	mvn deploy
+-	-	user-rules	make lint
+-	-	repo-trusted	vitest run
+-	-	repo-trusted	./scripts/e2e.sh
+-	-	repo-trusted	./scripts/dev.sh
+-	-	repo-trusted	pytest
+-	-	repo-trusted	mvn test
+-	-	hook-heavy	git push
+-	-	hook-husky	git push
+-	-	hook-husky9	git push
+-	-	hook-commit	git push
+-	-	hook-heavy	git commit -m x
+-	-	hook-husky	git commit -m x
+-	-	hook-husky9	git commit -m x
+-	-	hook-commit	git commit -m x
+-	-	hook-heavy	git push origin main
+-	-	hook-husky	git push origin main
+-	-	hook-husky9	git push origin main
+-	-	hook-commit	git push origin main
+-	-	hook-heavy	git -c core.hooksPath=.githooks push
+-	-	hook-husky	git -c core.hooksPath=.githooks push
+-	-	hook-husky9	git -c core.hooksPath=.githooks push
+-	-	hook-commit	git -c core.hooksPath=.githooks push
+-	-	nested	cd sub && npm test
+-	-	nested	npm --prefix sub test
+-	-	nested	cd sub; npm t

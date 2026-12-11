@@ -31,7 +31,7 @@ my @FIELDS = (
     # common (section 2)
     [t => 'n'], [ev => 's'], [v => 'n'], [sess => 's'], [pid => 'n'], [job => 's'], [cwd => 's'],
     # the command (section 5)
-    [prog => 's'], [sub => 's'], [flags => 'a'], [argc => 'n'], [shape => 's'], [ncmd => 'n'], [class => 's'], [rule => 's'], [h => 's'], [cmd => 's'],
+    [prog => 's'], [sub => 's'], [flags => 'a'], [argc => 'n'], [shape => 's'], [ncmd => 'n'], [class => 's'], [rule => 's'], [h => 's'], [hi => 's'], [cmd => 's'],
     # event-specific, flat
     [width => 'n'], [mem => 'n'], [limit => 'n'], [rc => 'n'], [wall => 'n'], [cpu => 'n'], [peak_rss => 'n'],
     [cores_avg => 'n'], [cores_p90 => 'n'], [throttled_s => 'n'], [why => 's'], [leftovers => 'n'], [measured => 'b'], [enforce => 's'], [duty => 'n'],
@@ -41,22 +41,27 @@ my @FIELDS = (
     [nested => 'b'], [load => 'n'], [mem_used => 'n'], [pressure => 's'], [swapout_rate => 'n'], [thermal => 's'], [units_used => 'n'],
     [waiting => 'n'], [busy => 'b'], [busy_why => 's'], [decision => 's'], [held_s => 'n'], [source => 's'], [lease => 's'], [pool => 'n'],
     [outer => 'n'], [reason => 's'], [until => 'n'], [ids => 'a'], [project => 's'], [path => 's'], [sha => 's'],
+    [advice => 'a'], [bg => 'b'],
 );
 my %TYPE  = map { $_->[0] => $_->[1] } @FIELDS;
 my @ORDER = map { $_->[0] } @FIELDS;
 my %CUT   = (why => 1024, error => 1024, cmd => 512, shape => 300, path => 300);    # the most characters a text field keeps (default 200)
 my @COMMON  = qw(t ev v sess pid job cwd);
-my @COMMAND = qw(prog sub flags argc shape ncmd class rule h cmd);
+my @COMMAND = qw(prog sub flags argc shape ncmd class rule h hi cmd);
 
 # The events (section 3): the log each goes to, whether it carries command fields, and its own fields. Later phases add their
 # own rows (job.* lifecycle events, held.*, probes ...) when their emitters exist.
 our %EVENTS;
 {
-    my $guard = [qw(dur_ms)];
+    # What the guard (docs/design/guard-hook.md) records of a call: reason is the code of the rule that decided (heavy, install,
+    # service, service-foreground, quick-nolimit, quick-width, quick-rate, override, self-trust, self-guard), advice the codes of what a
+    # passed call could do better (width, workers), width and limit what the guard would reserve (or the call declared), bg
+    # whether the call ran in the background.
+    my $guard = [qw(tool_use_id agent_type reason advice overrides width limit bg dur_ms)];
     my %e = (
-        'guard.pass' => [1, @$guard], 'guard.would_deny' => [1, qw(suggestion_shape dur_ms)], 'guard.deny' => [1, qw(suggestion_shape dur_ms)],
-        'guard.rewrite' => [1, @$guard], 'guard.rewrite_denied' => [1, @$guard], 'guard.mode' => [0, qw(mode prev)],
-        'guard.error' => [0, qw(stage error)],
+        'guard.pass' => [1, @$guard], 'guard.would_deny' => [1, @$guard, 'suggestion_shape'], 'guard.deny' => [1, @$guard, 'suggestion_shape'],
+        'guard.rewrite' => [1, @$guard], 'guard.rewrite_denied' => [1, @$guard], 'guard.mode' => [0, qw(mode prev why)],
+        'guard.error' => [0, qw(stage error tool_use_id)],
         'launch' => [0, qw(agent_type nested load mem_used pressure swapout_rate thermal power battery_pct low_power units_used waiting busy busy_why)],
         'gate.launch' => [0, qw(decision held_s why agent_type)], 'gate.busy' => [0, 'why'], 'gate.calm' => [0, 'why'],
         'probe.error' => [0, qw(source error)], 'probe.mismatch' => [0, qw(source error)],
@@ -73,7 +78,7 @@ our %EVENTS;
         'container.detached' => [0, qw(ids project)], 'container.stopped' => [0, qw(ids project)],
         'trust.add' => [0, qw(path sha)], 'trust.invalid' => [0, qw(path sha)], 'report.summary' => [0],
         'log.mode' => [0, qw(mode prev)],
-        'call.start' => [0, qw(tool_use_id pre prog), file => 'calls'], 'call.end' => [1, qw(tool_use_id dur rc), file => 'calls'],
+        'call.start' => [0, qw(tool_use_id agent_type pre prog), file => 'calls'], 'call.end' => [1, qw(tool_use_id dur rc), file => 'calls'],
     );
     for my $ev (keys %e) {
         my ($cmd, @f) = @{ $e{$ev} };
@@ -88,11 +93,7 @@ sub reset { ($warned, %ready, $key_cache) = (); }    # the tests move the state 
 
 sub field_order { return @ORDER }
 
-sub state_dir {
-    return $ENV{HEAVY_STATE_DIR} if defined $ENV{HEAVY_STATE_DIR} && length $ENV{HEAVY_STATE_DIR};
-    my $base = defined $ENV{XDG_STATE_HOME} && length $ENV{XDG_STATE_HOME} ? $ENV{XDG_STATE_HOME} : "$ENV{HOME}/.local/state";
-    return "$base/heavy";
-}
+sub state_dir { return Heavy::Fs::state_dir() }
 
 # The largest size of one file of this log, in bytes: HEAVY_LOG_MAX (a number, with K or M) for both, or the default.
 sub max_size {
@@ -138,6 +139,9 @@ sub event {
     return $ok ? 1 : 0;
 }
 
+# The clock a test sets (HEAVY_TEST=1 and HEAVY_TEST_NOW=EPOCH), so that fixture logs have the times the test wants; undef otherwise.
+sub test_now { return $ENV{HEAVY_TEST} && ($ENV{HEAVY_TEST_NOW} // '') =~ /^\d+(?:\.\d+)?\z/ ? $ENV{HEAVY_TEST_NOW} : undef }
+
 sub write_event {
     my ($ev, %f) = @_;
     my $def = $EVENTS{$ev} or die "no such event: $ev\n";
@@ -145,7 +149,8 @@ sub write_event {
     $ok{cmd} = 1 if delete $f{redacted} && $def->{cmd};    # Heavy::Shape sets it, only in redacted mode (section 5)
     delete $f{redacted};
     delete $f{$_} for grep { !$ok{$_} } keys %f;
-    $f{t}    = !exists $f{t} ? (defined &Time::HiRes::time ? sprintf('%.3f', Time::HiRes::time()) : time) : $f{t};
+    my $tn = test_now();
+    $f{t}    = !exists $f{t} ? (defined $tn ? $tn : defined &Time::HiRes::time ? sprintf('%.3f', Time::HiRes::time()) : time) : $f{t};
     $f{ev}   = $ev;
     $f{v}    = 2;
     $f{sess} //= session_key();
@@ -363,9 +368,8 @@ sub keyed_hash {
 # whatever it says). Anything else is the shape only: there is no mode that keeps the text whole.
 sub redacted_mode {
     return $ENV{HEAVY_LOG} eq 'redacted' ? 1 : 0 if defined $ENV{HEAVY_LOG} && length $ENV{HEAVY_LOG};
-    require Heavy::Rules;
-    my $conf = Heavy::Rules::slurp(Heavy::Rules::config_dir() . '/guard.conf') // return 0;
-    return $conf =~ /^[ \t]*log_commands[ \t]*=[ \t]*redacted[ \t]*$/m ? 1 : 0;
+    require Heavy::GuardConf;    # the file's one reader: its first-line, comment and damaged-file rules
+    return (Heavy::GuardConf::load(Heavy::Fs::config_dir(), file_only => 1)->{log_commands} // '') eq 'redacted' ? 1 : 0;
 }
 
 # The shape, class, rule and hash fields of a command (a string or a list of words), for event(): Heavy::Shape.
@@ -384,6 +388,35 @@ sub quick_misuse {
     push @why, 'wall' if $wall > $max_wall;
     push @why, 'cores' if $wall >= 1 && $cores > $max_cores;
     return join ',', @why;
+}
+
+# The whole seconds since the start record of a call (call.start in calls.jsonl, found by its tool_use_id in the last 1 MiB), or
+# undef when there is none. The ids are Claude Code's own, so the match is on the text of the line.
+sub call_duration {
+    my ($id, %o) = @_;
+    return undef unless defined $id && $id =~ /^[\w-]{1,100}\z/;
+    my $path = state_dir() . '/' . $FILE{calls};
+    sysopen(my $h, $path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) or return undef;
+    return undef unless -f $h;
+    my $size = -s $h;
+    my $from = $size > 1048576 ? $size - 1048576 : 0;
+    sysseek($h, $from, 0);
+    my ($buf, $got) = ('', 0);
+    while ($got < 1048576 && (my $n = sysread($h, $buf, 65536, length $buf))) { $got += $n }
+    close $h;
+    my $needle = qq("tool_use_id":) . str($id, 100);
+    my $at = rindex($buf, $needle);
+    while ($at >= 0) {
+        my $s = rindex($buf, "\n", $at) + 1;
+        my $e = index($buf, "\n", $at);
+        my $line = substr($buf, $s, ($e < 0 ? length $buf : $e) - $s);
+        if ($line =~ /^\{"t":(\d+(?:\.\d+)?),"ev":"call\.start"/) {
+            my $d = ($o{now} // test_now() // time) - $1;
+            return $d < 0 ? 0 : int($d);
+        }
+        $at = $at > 0 ? rindex($buf, $needle, $at - 1) : -1;
+    }
+    return undef;
 }
 
 # --- the --quick rate limit (heavy-v2.md 5.4) --------------------------------------------------------------------------------

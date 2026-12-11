@@ -1,0 +1,83 @@
+{
+   "by" : "rule",
+   "false_negatives" : [],
+   "false_positives" : [],
+   "groups" : [
+      {
+         "key" : "b:cargo",
+         "last" : 1796831600,
+         "median_s" : 120,
+         "n" : 1
+      },
+      {
+         "key" : "b:mvn",
+         "last" : 1796648000,
+         "median_s" : 60,
+         "n" : 1
+      },
+      {
+         "key" : "b:npm-install",
+         "last" : 1796770400,
+         "median_s" : 80,
+         "n" : 1
+      },
+      {
+         "key" : "b:pytest",
+         "last" : 1796709200,
+         "median_s" : 45,
+         "n" : 1
+      }
+   ],
+   "readiness" : [
+      {
+         "detail" : "2.5 days of records, on 3 different days",
+         "met" : false,
+         "n" : 1,
+         "title" : "at least 7 days of data, on at least 3 different days"
+      },
+      {
+         "detail" : "10 matching calls, 4 would-denies",
+         "met" : false,
+         "n" : 2,
+         "title" : "at least 200 matching calls and 30 would-denies"
+      },
+      {
+         "detail" : "0 of 4 would-denies (0.0%) finished in under 10 s (the limit is 5%)",
+         "met" : true,
+         "n" : 3,
+         "title" : "false-positive share at most 5%"
+      },
+      {
+         "detail" : "0 guard.error in the last 3 days; p95 of the guard's own work 16.0 ms (the budget is 40 ms; Perl's start-up is not in it)",
+         "met" : true,
+         "n" : 4,
+         "title" : "no guard.error in the last 3 days, guard latency within budget at p95"
+      },
+      {
+         "detail" : "not measurable: no would-denied command was later run wrapped in the same session",
+         "met" : false,
+         "n" : 5,
+         "title" : "the suggestions were valid: 90% taken as given, at most 10% of the jobs overran"
+      }
+   ],
+   "summary" : {
+      "calls" : 10,
+      "damaged" : 0,
+      "deny" : 0,
+      "errors" : 0,
+      "first" : 1796640800,
+      "last" : 1796853800,
+      "matched" : 10,
+      "now" : 1796900000,
+      "passes" : 6,
+      "passes_by_class" : {
+         "light" : 4,
+         "unknown" : 2
+      },
+      "self_guard" : 0,
+      "self_trust" : 0,
+      "since" : 1794308000,
+      "would_deny" : 4,
+      "would_deny_wrapped_later" : 0
+   }
+}

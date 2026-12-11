@@ -1,0 +1,33 @@
+heavy guard report: since 2026-11-10 10:53, mode observe
+  records from 2026-11-30 10:53 to 2026-12-10 08:53 (11 days)
+
+Summary
+  Bash calls seen                    321
+  matched by the prefilter           321
+  passed                             281 (light 165, unknown 51, wrapped 65)
+  would-denies (observe)             40
+  denies (enforce)                   0
+  ran the wrapped form later         36 of 40
+  guard errors                       1
+
+Would-denies by session and directory
+  session and directory                    count  median wall  last
+  claude:s1  ~/work/app0                       7        60 s  2026-12-09 09:17
+  claude:s1  ~/work/app1                       7       120 s  2026-12-10 02:59
+  claude:s2  ~/work/app1                       7        45 s  2026-12-09 15:11
+  claude:s3  ~/work/app0                       7        80 s  2026-12-09 21:05
+  claude:s2  ~/work/app0                       6        70 s  2026-12-08 21:29
+  claude:s3  ~/work/app1                       6        82 s  2026-12-09 03:23
+
+Readiness for `heavy guard enforce`
+  [x] 1. at least 7 days of data, on at least 3 different days
+        9.9 days of records, on 11 different days
+  [x] 2. at least 200 matching calls and 30 would-denies
+        321 matching calls, 40 would-denies
+  [x] 3. false-positive share at most 5%
+        2 of 40 would-denies (5.0%) finished in under 10 s (the limit is 5%)
+  [x] 4. no guard.error in the last 3 days, guard latency within budget at p95
+        0 guard.error in the last 3 days; p95 of the guard's own work 24.0 ms (the budget is 40 ms; Perl's start-up is not in it)
+  [x] 5. the suggestions were valid: 90% taken as given, at most 10% of the jobs overran
+        35 of 36 would-denies later run wrapped took the suggestion as it was; 1 of 20 jobs overran their width
+  All items are met.

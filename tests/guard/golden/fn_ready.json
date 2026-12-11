@@ -1,0 +1,29 @@
+{
+   "false_negatives" : [
+      {
+         "class" : "light",
+         "corpus" : "heavy\t-\t-\tgit log",
+         "last" : 1796642000,
+         "max_s" : 300,
+         "n" : 1,
+         "prog" : "git",
+         "proposal" : "heavy -w 1 -t 900 git log *",
+         "rule" : "b:basics",
+         "shape" : "git log --stat <0>",
+         "sub" : "log"
+      },
+      {
+         "class" : "unknown",
+         "corpus" : "heavy\t-\t-\tbash",
+         "last" : 1796641143,
+         "max_s" : 43,
+         "n" : 3,
+         "prog" : "bash",
+         "proposal" : "heavy -w 1 -t 900 bash *",
+         "rule" : "x:local-script",
+         "shape" : "bash <1>",
+         "sub" : null
+      }
+   ],
+   "since" : 1794308000
+}

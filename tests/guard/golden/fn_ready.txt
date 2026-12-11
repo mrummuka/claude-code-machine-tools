@@ -1,0 +1,7 @@
+heavy report fn: calls of 30 s or more that were classified light or unknown, since 2026-11-10 10:53
+    1 x git log --stat <0>                   longest 300 s (light, b:basics)
+        rule to consider:  heavy -w 1 -t 900 git log *
+        corpus candidate:  heavy\t-\t-\tgit log
+    3 x bash <1>                             longest 43 s (unknown, x:local-script)
+        rule to consider:  heavy -w 1 -t 900 bash *
+        corpus candidate:  heavy\t-\t-\tbash

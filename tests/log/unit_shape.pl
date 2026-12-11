@@ -332,6 +332,16 @@ for my $l (@leaks) {
     delete $ENV{HEAVY_LOG};
     ($f) = rec('mvn test');
     ok(!exists $f->{cmd}, 'log_commands = full is not a mode');
+    # one owner of the file's rules (Heavy::GuardConf): a trailing comment, the first of two lines of a key, a damaged file
+    for my $c ([ "log_commands = redacted # why\n", 1, 'a trailing comment' ], [ "log_commands = full\nlog_commands = redacted\n", 0, 'the first line of a key wins (the second says redacted)' ],
+               [ "log_commands = redacted\nlog_commands = full\n", 1, '... and the first says redacted' ], [ "  log_commands=redacted  \r\n", 1, 'spaces, no spaces round =, a CR' ],
+               [ "# log_commands = redacted\n", 0, 'a commented line' ], [ "log_commands = redactedx\n", 0, 'a longer word' ],
+               [ "log_commands = redacted\n\x01\n", 0, 'a file with a control character is not read at all' ] ) {
+        open my $o, '>', "$T/cfg/guard.conf" or die;
+        print $o $c->[0];
+        close $o;
+        is(Heavy::Log::redacted_mode(), $c->[1], "redacted_mode: $c->[2]");
+    }
     unlink "$T/cfg/guard.conf";
 }
 

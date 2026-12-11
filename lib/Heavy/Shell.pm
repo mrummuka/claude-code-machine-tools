@@ -9,7 +9,7 @@
 #   { t => 'pipe',  cmds => [NODE...] }              commands that run together
 #   { t => 'group', body => LIST, sub => 1|undef }     ( ... ) (sub is set: a subshell), { ...; }, a case statement
 #   { t => 'list',  seq => [[NODE, SEP]...] }        SEP is the operator after the node: ; & && ||
-# WORD: { s => text without quotes, raw => the source text, dyn => 1 when it has unexpanded parts ($X, a glob, ~, $(...)),
+# WORD: { s => text without quotes, raw => the source text, at => its offset in the text parsed, dyn => 1 when it has unexpanded parts ($X, a glob, ~, $(...)),
 #        subs => [LIST...] the command substitutions and process substitutions inside it }.
 #
 # Flattened on purpose: if/while/until/for/case keywords are separators, so the commands of a loop body or an if branch
@@ -277,7 +277,7 @@ sub read_word {
     return undef unless $any;
     my $raw = substr($s, $start, pos($s) - $start);
     $dyn = 0 if $raw eq '[' || $raw eq '[[';
-    return { s => $txt, raw => $raw, dyn => $dyn, subs => \@subs };
+    return { s => $txt, raw => $raw, dyn => $dyn, subs => \@subs, at => $start };
 }
 
 sub read_dq {    # after the opening quote; $here: the text of a heredoc body, which ends with the input

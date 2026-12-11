@@ -24,6 +24,9 @@ use Heavy::Tools;
 use Heavy::Resolve;
 
 our $C;    # the state of one classify() call
+our $AT;    # [offset of the first word, its text, offset after the last word] of the simple command being classified, when it is in
+            # the line as given (not in a script, a function or a string passed to a shell): where the guard puts `heavy ...` in the
+            # line it suggests, and a flag the tool lacks
 our $WORDS;    # the words of the simple command being classified (simple() and leaf() set it): every finding of it keeps them, as its
                # `words`, which the log reads (Heavy::Shape). `cmd` is these words joined by blanks: the quoting is gone from it.
 my %SEV = (light => 0, unknown => 1, quick => 2, install => 3, heavy => 4, service => 5);
@@ -68,7 +71,7 @@ sub classify {
     my $here = POSIX::getcwd() // '/';
     local $Heavy::Rules::ROOTS = {};      # what one call looks up in the file system is looked up once
     local $Heavy::Resolve::PKGDIRS = {};
-    local $WORDS;
+    local ($WORDS, $AT);
     local $C = { units => $o{units} || $ENV{HEAVY_UNITS} || 4, cfg => $o{config_dir} // Heavy::Rules::config_dir(),
                  cwd => Heavy::Resolve::abspath($here, $o{cwd} // $here), depth => 0, vars => {},
                  heavy_paths => [ grep { defined } ref $o{heavy_path} ? @{$o{heavy_path}} : $o{heavy_path} ], funcs => {}, exported => {}, seen => {}, calling => {}, lay => {}, work => 0, pkgres => {} };
@@ -114,6 +117,7 @@ sub mk {
     my ($verdict, $h, $reason, $norm, $st) = @_;
     my %f = (verdict => $verdict, reason => $reason, cmd => $norm);
     $f{words} = [@$WORDS] if $WORDS;
+    $f{at} = [@$AT] if $AT;
     if (my $d = $DEF{$verdict}) {
         my $w = $h->{w} // $d->[0];
         $f{width} = $w > $C->{units} ? $C->{units} : $w;
@@ -162,6 +166,7 @@ sub collapse {
     my $s = summary($r);
     my %f = (verdict => $s->{verdict}, reason => $reason, cmd => $norm, via => $s->{reason});
     $f{words} = [@$WORDS] if $WORDS;
+    $f{at} = [@$AT] if $AT;
     @f{qw(width mem limit advice)} = @$s{qw(width mem limit advice)} if $DEF{$s->{verdict}};
     delete @f{grep { !defined $f{$_} } keys %f};
     $f{has_limit} = 1 if $st && $st->{limit};
@@ -204,10 +209,24 @@ sub final {
     return $f;
 }
 
+# Is this word one of the wrappers that run what follows (`env`, `sudo`, `timeout` ...)?
+sub is_wrapper { return exists $WRAP{ $_[0] } }
+
 sub known_head {
     my ($b) = @_;
     $heads //= { map { $_ => 1 } keys %{Heavy::Rules::builtin()->{by}}, keys %STRUCT, keys %WRAP, keys %RUN, qw(npm pnpm yarn bun npx bunx uvx python) };
     return $heads->{$b};
+}
+
+# Every word the classifier gives a meaning to before it looks at the rules table: the guard's prefilter is made of them and of the
+# heads of the non-light rules. They come from the classifier's own tables (the commands with a handler, the wrappers, the runners,
+# the aliases and path aliases, the tools that are refined or normalised), so a command added to one of them is in the prefilter
+# without a second list to keep. Left out: the commands that only change the shell's own state (`cd`, `export` ...): they are
+# light, and what follows them is matched on its own words.
+my %STATE_ONLY = map { $_ => 1 } qw(cd pushd popd shift export declare typeset set);
+sub all_heads {
+    return ((grep { !$STATE_ONLY{$_} } keys %STRUCT), keys %WRAP, keys %RUN, keys %ALIAS, keys %PATH_ALIAS, Heavy::Tools::heads(),
+            qw(npm pnpm yarn bun npx bunx uvx python));
 }
 
 # --- the tree ------------------------------------------------------------------------------------------------------------
@@ -308,6 +327,7 @@ sub simple {
     my ($w, $st) = @_;
     charge(10);
     local $WORDS = [ map { $_->{s} } @$w ];
+    local $AT = $C->{depth} == 1 && !%{$C->{calling}} && defined $w->[0]{at} && defined $w->[-1]{at} ? [ $w->[0]{at}, $w->[0]{raw}, $w->[-1]{at} + length $w->[-1]{raw} ] : undef;
     local $C->{nest} = ($C->{nest} // 0) + 1;
     charge(1e9) if $C->{nest} > $MAX_NEST;
     my $guard;
@@ -530,7 +550,10 @@ sub heavy_wrapper {
     if ($quick) {
         my $ok = !grep { my $v = $_->{verdict}; !($v =~ /^(?:light|unknown|quick|wrapped)\z/ || ($v eq 'heavy' && ($_->{width} // 1) <= 1)) } @{$inner->{f}};
         unless ($ok) {
-            $_->{note} = '--quick is not accepted for this verdict' for @{$inner->{f}};
+            for (@{$inner->{f}}) {
+                $_->{note} = '--quick is not accepted for this verdict';
+                $_->{quick_at} = [ $w->[0]{at}, $a[0]{at} ] if defined $w->[0]{at} && defined $a[0]{at};    # the span of `heavy --quick N `, for a suggestion that replaces it
+            }
             return $inner;
         }
     }
@@ -542,6 +565,7 @@ sub heavy_wrapper {
         $g{inner} = $f->{inner} // $f->{verdict};
         $g{verdict} = 'wrapped';
         $g{declared_width} = $declared // $default;
+        $g{declared_limit} = $seconds + 0;
         $g{quick} = 1 if $quick;
         $g{width_advice} = $f->{width} if !$f->{inner} && defined $f->{width} && $f->{width} > $g{declared_width} && $f->{verdict} =~ /^(?:heavy|service|install)\z/;
         push @out, \%g;

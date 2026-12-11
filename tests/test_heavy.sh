@@ -521,7 +521,7 @@ if lt 10 "$tk"; then ok "its kept outside workers run unthrottled ($tk CPU s in 
 
 # The throttle signals only the processes the sampler saw: a pid given to another process since is left alone. A pid
 # cannot be reused on demand, so this runs the function that picks the members to signal (live_outside, taken out of
-# the script) on a live process with a right and a wrong start time, and on a pid nobody has.
+# the script, now in lib/Heavy/Job.pm) on a live process with a right and a wrong start time, and on a pid nobody has.
 cat > "$T/live_outside.pl" <<'LIVE'
 my ($src, $victim) = @ARGV;
 open my $f, '<', $src or die; local $/; my $text = <$f>; close $f;
@@ -541,7 +541,7 @@ push @r, $signal =~ /eq 'CONT'.*live_outside\(\)/s && $calls == 1 ? 'used' : 'un
 print join('|', @r), "\n";
 LIVE
 sleep 30 & vp=$!
-check "the throttle signals a process with the start time the sampler saw, not one with another, nor an absent one" "$(perl "$T/live_outside.pl" "$BIN" "$vp" 2>&1)" "$vp|||used"
+check "the throttle signals a process with the start time the sampler saw, not one with another, nor an absent one" "$(perl "$T/live_outside.pl" "$(dirname "$BIN")/../lib/Heavy/Job.pm" "$vp" 2>&1)" "$vp|||used"
 kill "$vp"; wait "$vp" 2>/dev/null
 
 # Without the helper that continues a stopped tree if heavy dies, the job is not throttled: it is only reported.

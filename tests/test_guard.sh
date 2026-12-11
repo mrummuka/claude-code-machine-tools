@@ -727,7 +727,7 @@ PM
 fresh probe
 export HEAVY_DIR="$T/dir.probe" HEAVY_MAX_LOAD=1000 HEAVY_MAX_MEM=101 HEAVY_POLL=0.1 HEAVY_SWAP_SAMPLE=0
 PROBE_OUT="$T/probe.queue" PERL5OPT="-I$T/probe -MProbe" perl -e 'alarm shift; exec @ARGV' 60 "$BIN" 5 true
-check "the queue path loads no Heavy module but Heavy::Fs and the gates (Heavy::Gate, Heavy::Probe)" "$(tr -d '\n' <"$T/probe.queue")" "Heavy/Fs.pm,Heavy/Gate.pm,Heavy/Probe.pm"
+check "a job that runs loads the queue's modules (Fs, Gate, Probe), the job side (Job) and the log with the classifier its records are made with: none of the guard, the CLI, the reports or the doctor" "$(tr -d '\n' <"$T/probe.queue")" "Digest/SHA.pm,Digest/base.pm,Heavy/Classify.pm,Heavy/Classify/Commands.pm,Heavy/Fs.pm,Heavy/Gate.pm,Heavy/GuardConf.pm,Heavy/Job.pm,Heavy/Log.pm,Heavy/Probe.pm,Heavy/Resolve.pm,Heavy/Rules.pm,Heavy/Shape.pm,Heavy/Shell.pm,Heavy/Tools.pm"
 PROBE_OUT="$T/probe.guard" PERL5OPT="-I$T/probe -MProbe" perl -e 'alarm shift; exec @ARGV' 60 "$BIN" guard status >/dev/null
 has "heavy guard status loads the guard's code" "$(cat "$T/probe.guard")" "Heavy/GuardCli.pm"
 hasnt "heavy guard status loads neither the classifier nor a JSON parser" "$(cat "$T/probe.guard")" "Classify"

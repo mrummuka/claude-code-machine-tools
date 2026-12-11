@@ -70,6 +70,17 @@ run; if the load, memory pressure and memory probes all fail, heavy cannot say t
 up with exit 75, saying why. The decisions log gets a `gate.busy` record when a gate starts to hold and a `gate.calm` when it
 lets go (once per change of the machine, not per job), and a `probe.error` record, at most one per source an hour.
 
+Each job writes its life to the decisions log (`docs/design/decisions-log.md` section 3): `job.queued` (the command's shape, class and
+rule, never its text; the width, the limit, the names of the `HEAVY_*` variables set), `job.wait` (the first wait, each change of the
+reason, and every minute of it; a job that finds a place at once writes none), `job.start`, `job.overrun` and `job.throttle` when the
+sampler holds it to its width, `job.timeout` when its limit fires, and `job.end` (exit status, wall time, CPU seconds, average and p90
+cores, seconds throttled, leftovers stopped, and `measured: false` when the job ended before the first sample, ran with
+`HEAVY_ENFORCE=off` or the sampler could not read the process table, which also writes a `probe.error` with source `sampler`). A job
+that gives up writes `job.giveup`. A call from inside a job writes `held.nested`, `held.forged` (a `HEAVY_HELD` mark that is not
+believed: it queues like any job) or `held.legacy`. On a job that starts at once the classifier's work is done beside the running job,
+so the start is not delayed (about 0.6 ms measured); the three records add about 10 ms to a `heavy 5 true`. A log that cannot be
+written costs one stderr line and changes nothing else.
+
 The state in `HEAVY_DIR` (default `~/.cache/heavy-slots`) holds each job's command line, which can carry a token, so it
 is private: directories 0700, files 0600, and what an older version left world-readable is tightened at the first
 run (`~/.cache` itself is created 0700 if it does not exist). A control character in a command (a newline in a `sh -c` script) is stored and shown escaped, as `\n`.
@@ -439,7 +450,7 @@ nothing and leaks no command text; `tests/doctor/unit_transcript.pl` holds the t
 and to a speed budget. `tests/test_probe.sh` (about 1.5 minutes) runs the unit tests of the probe parsers and the gate decisions (`tests/probe/`, against
 real recorded output of `pmset`, `notifyutil`, `vm_stat` and `sysctl` in `tests/probe/fixtures/` and synthetic variants of it),
 counts the commands a start runs, walks the hysteresis and battery sequences, checks the failure of each probe (one warning, the
-other gates still work) and the `--status` and doctor lines, and reads the live machine once. `tests/test_mine.sh` needs `node`.
+other gates still work) and the `--status` and doctor lines, and reads the live machine once. `tests/test_job.sh` (about 1.5 minutes) runs the job events: their order, the exact fields of each record, that nothing but the design's records is written on the fast path and no command text anywhere, the nested-call records, the failing sampler and the missing throttle helper, a log that cannot be written, and twelve heavies appending at once. `tests/test_mine.sh` needs `node`.
 
 ## Known limits
 

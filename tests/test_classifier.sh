@@ -109,7 +109,7 @@ PROBE_OUT="$T/probe.queue" PERL5OPT="-I$T/probe -MProbe" "$BIN" 5 true; check "a
 PROBE_OUT="$T/probe.classify" PERL5OPT="-I$T/probe -MProbe" "$BIN" classify -- 'mvn test' >/dev/null
 [ -f "$T/probe.queue" ]; check "the probe ran on the queue path (its file exists)" $? 0
 [ -f "$T/probe.classify" ]; check "the probe ran on the classify path (its file exists)" $? 0
-check "the queue path loads no Heavy module but Heavy::Fs (the file modes) and the gates (Heavy::Gate, Heavy::Probe)" "$(cat "$T/probe.queue" 2>/dev/null | tr -d '\n')" "Heavy/Fs.pm,Heavy/Gate.pm,Heavy/Probe.pm"
+check "a job that runs loads the queue's modules (Fs, Gate, Probe), the job side (Job) and the log with the classifier its records are made with: none of the guard, the CLI, the reports or the doctor" "$(cat "$T/probe.queue" 2>/dev/null | tr -d '\n')" "Heavy/Classify.pm,Heavy/Classify/Commands.pm,Heavy/Fs.pm,Heavy/Gate.pm,Heavy/GuardConf.pm,Heavy/Job.pm,Heavy/Log.pm,Heavy/Probe.pm,Heavy/Resolve.pm,Heavy/Rules.pm,Heavy/Shape.pm,Heavy/Shell.pm,Heavy/Tools.pm"
 case "$(cat "$T/probe.classify" 2>/dev/null)" in *Heavy/Classify.pm*) ok "classify loads the classifier" ;; *) bad "classify loads the classifier" ;; esac
 
 echo "$pass passed, $fail failed"

@@ -103,7 +103,7 @@ check "the batch is one sysctl call with every key" "$(grep -c '^sysctl vm.loada
 check "the second reading asks for the counter alone" "$(grep -c '^sysctl vm.compressor.swapper.swapouts_total$' "$STUBLOG")" 1
 check "the snapshot cache is 0600" "$(mode "$HEAVY_DIR/probe")" 0600
 check "the state directory is 0700" "$(mode "$HEAVY_DIR")" 0700
-check "a calm start writes nothing to the log (the writer is not even loaded)" "$([ -e "$S/decisions.jsonl" ] && echo log || echo none)" none
+check "a calm start writes no gate or probe record, only the job's own three" "$(grep -c '"ev":"\(gate\|probe\)\.' "$S/decisions.jsonl") $(nrec "$S/decisions.jsonl")" "0 3"
 
 wall() { perl -MTime::HiRes=time -e 'my $t = time; system(@ARGV); printf "%.1f\n", time - $t' "$@"; }
 fresh coldwait
@@ -231,9 +231,9 @@ check "... with the thermal state" "$(jf "$D" thermal gate.busy)" trapping
 check "... the power state" "$(jf "$D" power gate.busy) $(jf "$D" battery_pct gate.busy) $(jf "$D" low_power gate.busy)" "battery 61 1"
 check "... the other probe values" "$(jf "$D" mem_used gate.busy) $(jf "$D" swapout_rate gate.busy) $(jf "$D" pressure gate.busy) $(jf "$D" load gate.busy)" "61.3 3 normal 1"
 check "... and the units a job may take (half of 4 on battery)" "$(jf "$D" units gate.busy)" 2
-check "nothing else is written (no job.* records in this phase)" "$(nrec "$D")" 1
+check "nothing else is written but the job's own records (queued, wait, giveup)" "$(nrec "$D")" 4
 HEAVY_MAX_WAIT=1 lim "$BIN" 5 true 2>/dev/null
-check "a second hold, with the machine still busy, adds no record: one per change" "$(nrec "$D")" 1
+check "a second hold, with the machine still busy, adds no gate record: one per change (only the job's own)" "$(nrec "$D" gate.busy) $(nrec "$D")" "1 7"
 bat power=ac
 HEAVY_THERMAL_CALM=0 lim "$BIN" 5 true 2>/dev/null; check "the machine is calm again, a job runs" $? 0
 check "... and the change is one gate.calm record" "$(nrec "$D" gate.calm)" 1
@@ -241,7 +241,8 @@ check "... carrying what held it" "$(jf "$D" why gate.calm)" "thermal pressure i
 check "... and the gate" "$(jf "$D" gate gate.calm)" thermal
 check "... and the power state" "$(jf "$D" power gate.calm)" ac
 check "the gate state file is 0600" "$(mode "$HEAVY_DIR/gate")" 0600
-case $(cat "$D") in *'"cmd"'*|*'"prog"'*|*'"shape"'*) bad "a record holds a command" ;; *) ok "no record holds a command or its shape" ;; esac
+case $(grep '"ev":"\(gate\|probe\)\.' "$D") in *'"cmd"'*|*'"prog"'*|*'"shape"'*) bad "a record holds a command" ;; *) ok "no gate or probe record holds a command or its shape" ;; esac
+case $(cat "$D") in *'"cmd"'*) bad "a record holds a command's text" ;; *) ok "no record holds a command's text" ;; esac
 
 # a machine whose sysctl lacks the swap-out counter: vm_stat's Swapouts line is the same counter, and nothing is said
 fresh nokey

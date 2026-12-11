@@ -259,7 +259,7 @@ check "quick: a wrapped command is one record" "$(nrec "$D" job.quick)" 1
 check "quick: ... no word of its quoted value is in the log file" "$(grep -c zorblux "$D")" 0
 check "quick: ... nor in the output of heavy log" "$("$BIN" log -n all | grep -c zorblux)" 0
 check "quick: ... nor in heavy log --json" "$("$BIN" log -n all --json | grep -c zorblux)" 0
-case "$("$BIN" log -n all | head -1)" in *"  git -c --version <1>  wrapped/"*) ok "quick: ... and its shape is the wrapped command's" ;; *) bad "quick: wrapped shape: $("$BIN" log -n all | head -1)" ;; esac
+case "$("$BIN" log -n all --ev job.quick | head -1)" in *"  git -c --version <1>  wrapped/"*) ok "quick: ... and its shape is the wrapped command's" ;; *) bad "quick: wrapped shape: $("$BIN" log -n all --ev job.quick | head -1)" ;; esac
 
 # the settings heavy takes out of the environment before the job still count as set
 fresh q9c
@@ -315,7 +315,8 @@ mkdir -p "$S"; : >"$T/target"; ln -s "$T/target" "$D"
 "$BIN" --quick 5 true 2>"$T/q13.err"; check "quick: a symlink where the log should be does not stop it" $? 0
 check "quick: ... and is not written through" "$(wc -c <"$T/target" | tr -d ' ')" 0
 
-# the start-up cost: the queue path loads no log code; a quick run loads it only after the run
+# the start-up cost: a job loads the log code only once its command is running (job.queued is written beside it, see test_job.sh), a
+# quick run only after the run; a heavy that only shows the status loads none
 fresh probe
 mkdir "$T/probe"
 cat >"$T/probe/Probe.pm" <<'PM'
@@ -324,7 +325,9 @@ END { open my $f, '>>', $ENV{PROBE_OUT} or exit; print $f join(',', sort grep { 
 1;
 PM
 PROBE_OUT="$T/probe.queue" PERL5OPT="-I$T/probe -MProbe" "$BIN" 5 true
-check "the queue path loads no log code (no Heavy::Log, no JSON::PP, no Digest::SHA)" "$(tr ',' '\n' <"$T/probe.queue" | grep -c -e Log -e JSON -e Digest -e Shape)" 0
+check "a job that runs loads the log writer and the shape of its command, but no JSON::PP" "$(tr ',' '\n' <"$T/probe.queue" | grep -c -e Heavy/Log -e Heavy/Shape) $(tr ',' '\n' <"$T/probe.queue" | grep -c JSON)" "2 0"
+PROBE_OUT="$T/probe.status" PERL5OPT="-I$T/probe -MProbe" "$BIN" --status >/dev/null
+check "heavy --status loads no log code (no Heavy::Log, no JSON::PP, no Digest::SHA)" "$(tr ',' '\n' <"$T/probe.status" | grep -c -e Log -e JSON -e Digest -e Shape)" 0
 PROBE_OUT="$T/probe.quick" PERL5OPT="-I$T/probe -MProbe" "$BIN" --quick 5 true
 case "$(cat "$T/probe.quick")" in *Heavy/Log.pm*) ok "a quick run loads Heavy::Log" ;; *) bad "a quick run loads Heavy::Log (got $(cat "$T/probe.quick"))" ;; esac
 check "the log writer loads no JSON::PP" "$(tr ',' '\n' <"$T/probe.quick" | grep -c JSON)" 0

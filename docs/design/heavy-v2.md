@@ -464,8 +464,8 @@ against them stay as built. v2 changes only what is accepted:
   `ps -Ao pid=,ppid=,pgid=` on the nested path only (under the 16 ms measured for the sampler's
   wider `ps`). Then it charges the lease as today and logs `held.nested`.
 - Otherwise it logs `held.forged` with the reason (`no live lease`, `not in the job`), prints one
-  line, and queues for machine units like any job. This replaces the bare run that
-  `tests/test_heavy.sh:478` asserts; that test changes with this fix.
+  line, and queues for machine units like any job. (Built in phase 1: the test that asserted the
+  bare run, `tests/test_heavy.sh:478` at the time, was replaced by the forged-mark cases.)
 - Legacy rule, for one release: no live lease, but `HEAVY_HELD` names a live ancestor whose command
   is `heavy` (an outer `heavy` older than 8a19dbb that is still running during an upgrade). Then it
   runs under its limit as 8a19dbb does and logs `held.legacy`. Without that, a nested call would
@@ -526,7 +526,16 @@ not become the slowest.
 Neither the sampler nor the sweep is on the guard's path or the probe layer's: the guard never
 starts `heavy`, and the probe snapshot uses `sysctl`, `vm_stat`, `notifyutil` and `pmset` only. Their
 budgets above are unchanged. Nested calls run no sampler and no sweep (the outer job covers the
-tree), so a pre-push hook that calls `heavy` pays the ancestry `ps` of 5.3 and nothing more.
+tree), so a pre-push hook that calls `heavy` pays the ancestry `ps` of 5.3, the loading of
+`Heavy::Job` and, for its `held.nested` record, `Heavy::Log` (a few milliseconds), and nothing
+more. What the job events add (phase 2, measured over 40 runs of `heavy 5 true`, warm and cold):
+about 10 ms of wall time, nearly all of it `Heavy::Shape` and the classifier making the command
+fields of `job.queued` and `job.end`. On a job that starts at once that work is done after the
+command is released, beside it, and `job.queued` is written then with `t` set to the time the
+ticket was taken, so the start is not delayed (0.6 ms measured) and the ten milliseconds are
+only in the total of a job that lasts less than about that. A job that has to wait writes
+`job.queued` before its first `job.wait`, so a heavy that gives up loads the log and the
+classifier too. `heavy --status` and a heavy that only classifies load none of the job side.
 
 Proof is in tests, not in prose:
 

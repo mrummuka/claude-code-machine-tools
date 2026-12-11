@@ -78,6 +78,25 @@ sub write_private {
 # wants; undef otherwise.
 sub test_now { return $ENV{HEAVY_TEST} && ($ENV{HEAVY_TEST_NOW} // '') =~ /^\d+(?:\.\d+)?\z/ ? $ENV{HEAVY_TEST_NOW} : undef }
 
+# The seconds between the notes a waiting job prints (and the beats of its job.wait records): 60, or HEAVY_TEST_NOTE_EVERY (a test
+# knob) when it is a number, and never below a second: each note runs `top`, which must not happen at every poll.
+sub note_interval {
+    my ($v) = @_;
+    return 60 unless defined $v && $v =~ /^\d+(?:\.\d+)?\z/ && $v > 0;
+    return $v < 1 ? 1 : $v;
+}
+
+# What a locked file's holder wrote in it, or undef when nobody holds it.
+sub holder_of {
+    open(my $h, '<', $_[0]) or return undef;
+    if (flock($h, Fcntl::LOCK_SH() | Fcntl::LOCK_NB())) { close $h; return undef }    # free
+    local $/;
+    my $who = <$h> // '';
+    close $h;
+    $who =~ s/\s+\z//;
+    return $who eq '' ? '(no holder info)' : $who;
+}
+
 # Where the queue's state lives (the units, the line, the leases, the probe snapshot and the gate state): HEAVY_DIR, else
 # ~/.cache/heavy-slots.
 sub queue_dir {

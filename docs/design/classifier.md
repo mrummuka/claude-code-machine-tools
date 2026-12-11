@@ -98,11 +98,19 @@ Steps, applied repeatedly until the head is stable:
    log and for width advice). `heavy --quick <seconds> X` marks `wrapped-quick`. The width options
    are recognised in every spelling `heavy` accepts: `-w N`, `-wN`, `--width N`, `--width=N`.
    Assignments in front of `heavy` (step 1) are checked, not just dropped: `HEAVY_DIR`,
-   `HEAVY_UNITS`, `HEAVY_MAX_LOAD`, `HEAVY_MAX_MEM`, `HEAVY_HELD`, `HEAVY_LEASE`, and
-   `HEAVY_ENFORCE` set to `off` or `warn`, and the test-only `HEAVY_TEST_NO_HELPER` (it turns the
-   throttle into `warn`), make the segment **not wrapped** (they leave the shared
+   `HEAVY_UNITS`, `HEAVY_MAX_LOAD`, `HEAVY_MAX_MEM`, `HEAVY_HELD`, `HEAVY_LEASE`, `HEAVY_JOB`, and
+   `HEAVY_ENFORCE` set to `off` or `warn`, `HEAVY_ON_BATTERY=ignore`, the sampler's settings
+   (`HEAVY_SAMPLE`, `HEAVY_OVERRUN_FACTOR`, `HEAVY_OVERRUN_WINDOW`, `HEAVY_THROTTLE_PERIOD`), the
+   thresholds and readings of the gates (`HEAVY_MAX_SWAPOUT`, `HEAVY_MAX_THERMAL`,
+   `HEAVY_THERMAL_CALM`, `HEAVY_MIN_BATTERY`, `HEAVY_SWAP_SAMPLE`, `HEAVY_PROBE_FILE`,
+   `HEAVY_PROBE_TTL`, `HEAVY_PROBE_TIMEOUT`, and the stubs `HEAVY_SYSCTL`, `HEAVY_VM_STAT`,
+   `HEAVY_NOTIFYUTIL`, `HEAVY_PMSET`, `HEAVY_OSASCRIPT`), `HEAVY_QUICK_MAX`, and the test-only
+   `HEAVY_PS` (the sampler's `ps`: a stub that fails turns measurement off),
+   `HEAVY_TEST_NO_HELPER` (turns the throttle into `warn`), `HEAVY_TEST`, `HEAVY_TEST_NOW` and
+   `HEAVY_TEST_QUICK_WALL` and `HEAVY_TEST_QUICK_CORES`, make the segment **not wrapped** (they leave the shared
    queue, its gates, or its measurement; an agent's tool call is never inside a heavy job, so a
-   nested-call mark there is always forged);
+   nested-call mark there is always forged). A test knob that only changes how often a waiter
+   writes a note (`HEAVY_TEST_NOTE_EVERY`) keeps it wrapped, as `HEAVY_POLL` does;
    `HEAVY_SWEEP`, `HEAVY_KEEP`, `HEAVY_GRACE`, `HEAVY_MAX_WAIT` keep it wrapped. Either way the
    names go into the log's `overrides` field.
 

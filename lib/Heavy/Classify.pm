@@ -61,7 +61,10 @@ my %ALIAS = (pip3 => 'pip', 'py.test' => 'pytest', gmake => 'make');
 my %PATH_ALIAS = (mvnw => 'mvn', gradlew => 'gradle', 'mvnw.cmd' => 'mvn', 'gradlew.bat' => 'gradle');
 # The variables that take a call out of the shared queue or its checks: an agent's tool call is never inside a heavy job.
 my %FORGE = map { $_ => 1 } qw(HEAVY_DIR HEAVY_UNITS HEAVY_MAX_LOAD HEAVY_MAX_MEM HEAVY_HELD HEAVY_LEASE HEAVY_JOB
-    HEAVY_TEST_NO_HELPER HEAVY_OVERRUN_FACTOR HEAVY_OVERRUN_WINDOW HEAVY_SAMPLE HEAVY_THROTTLE_PERIOD HEAVY_SYSCTL);
+    HEAVY_TEST_NO_HELPER HEAVY_OVERRUN_FACTOR HEAVY_OVERRUN_WINDOW HEAVY_SAMPLE HEAVY_THROTTLE_PERIOD HEAVY_SYSCTL
+    HEAVY_PS HEAVY_VM_STAT HEAVY_NOTIFYUTIL HEAVY_PMSET HEAVY_OSASCRIPT HEAVY_PROBE_FILE HEAVY_PROBE_TTL HEAVY_PROBE_TIMEOUT
+    HEAVY_MAX_SWAPOUT HEAVY_MAX_THERMAL HEAVY_THERMAL_CALM HEAVY_MIN_BATTERY HEAVY_SWAP_SAMPLE HEAVY_QUICK_MAX
+    HEAVY_TEST HEAVY_TEST_NOW HEAVY_TEST_QUICK_WALL HEAVY_TEST_QUICK_CORES);
 our %STRUCT;    # the commands that are more than a program name: handlers in Heavy/Classify/Commands.pm
 my $heads;
 
@@ -320,7 +323,7 @@ sub note_assign {
     push @{$st->{over}}, $name;
     $st->{forge} = 1 if forges($name, $value);
 }
-sub forges { my ($n, $v) = @_; return $FORGE{$n} || ($n eq 'HEAVY_ENFORCE' && $v =~ /^(?:off|warn)\z/) ? 1 : 0 }
+sub forges { my ($n, $v) = @_; return $FORGE{$n} || ($n eq 'HEAVY_ENFORCE' && $v =~ /^(?:off|warn)\z/) || ($n eq 'HEAVY_ON_BATTERY' && $v eq 'ignore') ? 1 : 0 }
 
 # --- one simple command -------------------------------------------------------------------------------------------------
 sub simple {

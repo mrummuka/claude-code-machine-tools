@@ -204,6 +204,89 @@ for my $l (@quoted_text) {
     my @found = grep { index($line, $_) >= 0 } @secrets;
     is(join(',', @found), '', "no quoted value in the record of: $cmd");
 }
+# --- every kind of finding carries the words of its command; without them the shape holds the program and a count -------------
+{
+    open my $h, '>', "$T/run.sh" or die; print $h "#!/bin/sh\necho hi\n"; close $h; chmod 0755, "$T/run.sh";
+    open $h, '>', "$T/package.json" or die; print $h '{"scripts":{"lint":"echo lint"}}'; close $h;
+    my @rows = (    # wrapped, nested, script, command -v, heavy usage, dynamic head: the paths of the classifier that do not end in a rule
+        q{heavy 5 git -c 'user.name=Alice zorblux' version},
+        q{heavy --quick 20 heavy 5 git -c 'user.name=Alice zorblux' version},
+        q{heavy 5 kubectl -n 'a zorblux' get pods},
+        q{heavy 5 mvn -pl 'a zorblux' test},
+        q{heavy 5 mvn -Dx='a zorblux' test},
+        q{heavy -w 2 5 git -c 'a=b zorblux' status},
+        q{sudo git -c 'a=b zorblux' status},
+        q{sudo heavy 5 git -c 'a=b zorblux' status},
+        q{cd x && env A=1 heavy 5 git -c 'a=b zorblux' status},
+        q{./run.sh 'a --zorblux'},
+        q{npm run lint -- --foo 'a --zorblux'},
+        q{command -v 'a --zorblux'},
+        q{heavy 'x --zorblux'},
+        q{heavy 5},
+        q{$CMD 'a --zorblux'},
+        q{'a b' 'x --zorblux'},
+        q{sh -c "git -c 'a zorblux' version"},
+        q{sh ./run.sh 'a --zorblux'},
+        q{git -c 'a zorblux' rebase --exec 'make test' main},
+    );
+    my @argv = (
+        [qw(heavy 5 git -c), 'user.name=Alice zorblux', 'version'],
+        ['heavy', '-w', '2', '5', 'mvn', '-pl', 'a zorblux', 'test'],
+        ['heavy', '--quick', '20', 'heavy', '5', 'mvn', '-Dx=a zorblux', 'test'],
+        ['./run.sh', 'a --zorblux'],
+        ['command', '-v', 'a --zorblux'],
+        ['heavy', 'x --zorblux'],
+        ['npm', 'run', 'lint', '--', '--foo', 'a --zorblux'],
+    );
+    my $before = $Heavy::Shape::NO_WORDS;
+    for my $cmd (@rows, @argv) {
+        my ($f, $line) = rec($cmd);
+        my $show = ref $cmd ? 'argv: ' . Heavy::Shape::argv_text($cmd) : $cmd;
+        is(index($line, 'zorblux') >= 0 ? 'leaks' : 'clean', 'clean', "no word of a quoted value in the record of: $show");
+    }
+    is($Heavy::Shape::NO_WORDS, $before, 'every one of these findings had words');
+    my ($f) = rec(q{heavy 5 git -c 'a zorblux' version});
+    is(join('|', $f->{prog}, $f->{sub} // '-', @{ $f->{flags} }, $f->{argc}), 'git|version|-c|1', 'a wrapped command has the shape of the command it wraps');
+    is($f->{class}, 'wrapped', '... and the class wrapped');
+}
+{
+    # a finding without words (a kind of finding that does not set them): fail closed, program and count only
+    require Heavy::Classify;
+    no warnings 'redefine';
+    local *Heavy::Classify::classify = sub { return { verdict => 'unknown', reason => 'x:test', cmd => 'mvn -pl a zorblux test --token abc', findings => [ { cmd => 'mvn -pl a zorblux test --token abc' } ] } };
+    my $before = $Heavy::Shape::NO_WORDS;
+    my ($f, $line) = rec('mvn -pl "a zorblux" test --token abc');
+    is($Heavy::Shape::NO_WORDS, $before + 1, 'no words on the finding: counted');
+    is(join('|', $f->{prog}, $f->{sub} // '-', scalar @{ $f->{flags} }, $f->{argc}), 'mvn|-|0|6', '... the shape is the program and a count');
+    is($f->{shape}, 'mvn <6>', '... and no verb, no flag, no value');
+    ok(index($line, 'zorblux') < 0 && index($line, '-pl') < 0 && index($line, 'abc') < 0, '... nothing of the arguments is in the record');
+    local *Heavy::Classify::classify = sub { return { verdict => 'unknown', reason => 'x:test', cmd => 'AKIAIOSFODNN7EXAMPLE x', findings => [] } };
+    ($f) = rec('AKIAIOSFODNN7EXAMPLE x');
+    is($f->{prog}, '?', '... and a program name that looks like a key is not kept');
+}
+{
+    # the program name is filtered like a verb
+    for my $c ('ghp_0123456789abcdefghijklmnopqrstuvwxyz status', 'AKIAIOSFODNN7EXAMPLE', 'sk-ant-api03-abcdefghijklmnop12345 x', '0123456789abcdef0123 x') {
+        my ($f, $line) = rec($c);
+        is($f->{prog}, '?', "a program name that looks like a token is not kept: " . (split ' ', $c)[0]);
+        ok(index($line, (split ' ', $c)[0]) < 0, '... and is not in the record');
+    }
+    my ($f) = rec('my-tool.v2 up');
+    is($f->{prog}, 'my-tool.v2', 'an ordinary program name is kept');
+}
+{
+    # a short option with its value attached is an argument, not a name
+    for my $c (['sshpass -pabc ssh host', 'abc'], ['curl -uabc https://h/x', '-uabc'], ['curl -uabc:def https://h/x', 'abc'], ['mysql -pabc', 'abc']) {
+        my ($f, $line) = rec($c->[0]);
+        ok(index($line, $c->[1]) < 0, "no value attached to a short option in the record of: $c->[0]");
+    }
+    my ($f) = rec('tar -xzvf a.tgz');
+    is(join(',', @{ $f->{flags} }), '-xzvf', 'a known cluster of flags is kept');
+    ($f) = rec('ls -la');
+    is(join(',', @{ $f->{flags} }), '-la', '... ls -la');
+    ($f) = rec('mvn -pl core test');
+    is(join(',', @{ $f->{flags} }), '-pl', 'an option the program is known to have is kept, mvn -pl');
+}
 for my $l (@leaks) {
     my ($cmd, @secrets) = @$l;
     my ($f, $line) = rec($cmd);

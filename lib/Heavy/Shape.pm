@@ -1,5 +1,6 @@
 # Heavy::Shape: what the log stores of a command (docs/design/decisions-log.md section 5): its SHAPE and a keyed hash, never its
-# arguments. The words come from Heavy::Shell and the verdict from Heavy::Classify (one owner of "what is this command"); this
+# arguments. The words and the verdict come from Heavy::Classify (one owner of "what is this command": it reads the words with
+# Heavy::Shell and keeps them, quoting and all, in `words` of every finding); this
 # module only decides which words are safe to keep: the program (basename), a verb that passes a filter, option NAMES, and
 # a count of everything else. A value, a path, a host, a branch name or free text never reaches a record.
 #
@@ -10,7 +11,7 @@
 package Heavy::Shape;
 use strict;
 use warnings;
-use Heavy::Shell;
+our $NO_WORDS = 0;    # how many times fields() had a finding without words (fail closed); the tests watch it
 
 # Names that look like they hold a secret; a verb that matches is not kept, and Heavy::Redact replaces the values of such names.
 my $SECRET = qr/(?:TOKEN|SECRET|PASS|PASSWORD|PWD|KEY|AUTH|COOKIE|CREDENTIAL|SESSION)/i;
@@ -34,7 +35,7 @@ my %PROG = (
     yarn => { mode => 'open', run => 1, takes => qr/^(?:--cwd|--cache-folder|--registry)\z/ },
     bun => { mode => 'open', run => 1, takes => qr/^(?:--cwd|--filter)\z/ },
     cargo => { mode => 'strict', takes => qr/^(?:-Z|--config|--color|--manifest-path)\z/, bool => qr/^(?:-q|-v|--quiet|--verbose|--locked|--offline|--frozen)\z/ },
-    go => { mode => 'strict', takes => qr/^-C\z/, bool => qr/^$/ },
+    go => { mode => 'strict', takes => qr/^-C\z/, bool => qr/^-(?:run|race|count|short|json|cover|bench)\z/ },
     uv => { mode => 'strict', takes => qr/^(?:--directory|--project|-p|--python|--config-file|--cache-dir)\z/, bool => qr/^(?:-q|-v|--quiet|--verbose|--offline|--no-cache)\z/ },
     pip => { mode => 'strict', takes => qr/^(?:--proxy|--cache-dir|--log|--retries|--timeout)\z/, bool => qr/^(?:-q|-v|--quiet|--verbose|--disable-pip-version-check|--no-cache-dir)\z/ },
     bundle => { mode => 'strict', takes => qr/^$/, bool => qr/^(?:--verbose|--no-color)\z/ },
@@ -51,11 +52,23 @@ my %ATTACHED_P = map { $_ => 1 } qw(mysql mysqldump mariadb psql pg_dump);
 sub verb_ok {
     my ($w) = @_;
     return 0 unless $w =~ /^[A-Za-z0-9:_.-]{1,40}\z/;
-    return 0 if $w =~ /[0-9a-fA-F]{16}/;
-    return 0 if $w =~ /[A-Za-z0-9]{16}/ && $w =~ /\d/ && $w =~ /[A-Za-z]/;
+    return 0 if token_like($w);
     return 0 if $w =~ $SECRET;
     return 1;
 }
+
+# A word that looks like a token or a key: a run of 16 hex characters, or of 16 letters and digits in a word that has both.
+sub token_like {
+    my ($w) = @_;
+    return 1 if $w =~ /[0-9a-fA-F]{16}/;
+    return 1 if $w =~ /[A-Za-z0-9]{16}/ && $w =~ /\d/ && $w =~ /[A-Za-z]/;
+    return 0;
+}
+
+# The clusters of short flags that are kept whole (tar -xzvf, ls -la, rm -rf ...). Any other word of one dash and several letters
+# may be a short option with its value attached (curl -uuser, sshpass -pSECRET) and is an argument, never a name.
+my %CLUSTER = map { $_ => 1 } qw(-xzvf -xzf -xvf -xf -czvf -czf -cvf -cf -tf -tvf -tzf -la -al -lah -alh -ltr -lh -rf -fr -rn -ri -rl -rv
+    -aux -ef -sS -sf -fsS -sSL -it);
 
 # The option names of a word (the part that is a NAME, never a value), or undef when it is not an option name.
 sub flag_name {
@@ -66,7 +79,9 @@ sub flag_name {
     return undef if $ATTACHED_P{ $prog // '' } && $w =~ /^-p./;
     return "-$1" if $w =~ /^-([A-Z])./s;    # -Dkey=value, -DskipTests, -Pprofile: an upper-case letter takes its value attached
     return $w if $w =~ /^-[A-Za-z0-9]\z/;
-    return $w if $w =~ /^-[A-Za-z]{2,4}\z/;    # a cluster of short flags (-xzvf), too short to hold a value of any size
+    return $w if $CLUSTER{$w};
+    my $p = $PROG{ $prog // '' };    # an option the program is known to have, even of several letters (mvn -pl, go -run)
+    return $w if $p && (($p->{takes} && $w =~ $p->{takes}) || ($p->{bool} && $w =~ $p->{bool}));
     return undef;
 }
 
@@ -75,7 +90,7 @@ sub shape_of_words {
     my (@w) = @_;
     my $prog = @w ? $w[0] : '';
     $prog =~ s{.*/}{};
-    $prog = '?' unless $prog =~ /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}\z/;
+    $prog = '?' unless $prog =~ /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}\z/ && !token_like($prog);
     my @args = @w[1 .. $#w];
     my %skip;    # the indexes in @args that are the verb
     my $sub;
@@ -118,20 +133,6 @@ sub shape_of_words {
     return \%f;
 }
 
-# The first simple command of a normalised command text, as its words. The classifier's normal form is a flat line, so this is
-# the whole of it; a line whose value held a quote or an operator parses as less, or not at all, and then it is split on
-# blanks: the words kept are only those that pass the filters above either way.
-sub words_of {
-    my ($text) = @_;
-    my $p = Heavy::Shell::parse($text);
-    my $n = $p->{list} && $p->{list}{seq}[0] ? $p->{list}{seq}[0][0] : undef;
-    while ($n && $n->{t} ne 'cmd') {
-        $n = $n->{t} eq 'pipe' ? $n->{cmds}[0] : $n->{t} eq 'group' ? ($n->{body}{seq}[0] ? $n->{body}{seq}[0][0] : undef) : undef;
-    }
-    return map { $_->{s} } @{ $n->{words} } if $n && @{ $n->{words} };
-    return split ' ', $text;
-}
-
 # A command given as words, as the text a shell would read back as the same words.
 sub argv_text {
     my ($argv) = @_;
@@ -162,8 +163,19 @@ sub fields {
     require Heavy::Log;
     my ($text, $r, $norm) = norm($command, %o);
     my @find = $r ? @{ $r->{findings} || [] } : ();
-    my $top = $r && defined $r->{cmd} && length $r->{cmd} ? $r->{cmd} : $text;
-    my $f = shape_of_words($r && $r->{words} ? @{ $r->{words} } : words_of($top));
+    my $f;
+    if ($r && $r->{words}) { $f = shape_of_words(@{ $r->{words} }) }
+    else {
+        # The classifier gave no words for this finding. The flat text it has lost the quoting, so nothing of it can be told
+        # apart from a value: keep the program name (if it is one) and a count, nothing else.
+        $NO_WORDS++ unless !@find || $r->{reason} =~ /^x:(?:shell|budget)\z/;    # a line that does not parse, or is too long, or says nothing, has no command to have words
+        my @flat = split ' ', ($r && defined $r->{cmd} && length $r->{cmd} ? $r->{cmd} : $text);
+        my $prog = @flat ? $flat[0] : '';
+        $prog =~ s{.*/}{};
+        $prog = '?' unless $prog =~ /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}\z/ && !token_like($prog);
+        my $argc = @flat ? @flat - 1 : 0;
+        $f = { prog => $prog, flags => [], argc => $argc, shape => "$prog <$argc>" };
+    }
     $f->{ncmd} = $r ? scalar @find : 1;
     $f->{class} = $r ? $r->{verdict} : 'unknown';
     $f->{rule} = $r ? $r->{reason} : 'x:log';

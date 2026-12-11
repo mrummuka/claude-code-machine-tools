@@ -127,6 +127,8 @@ use POSIX ();
 use Time::HiRes ();
 
 my $sysctl_bin = $ENV{HEAVY_SYSCTL} // '/usr/sbin/sysctl';    # overridable for the tests
+# The settings taken out of the environment below are not passed on to the jobs, but the log still lists their names as set.
+my @taken = grep { exists $ENV{$_} } qw(HEAVY_SYSCTL HEAVY_TEST_NO_HELPER HEAVY_TEST_QUICK_WALL HEAVY_TEST_QUICK_CORES);
 delete $ENV{HEAVY_SYSCTL};                                      # and not passed on to the jobs
 # Test only: HEAVY_TEST_NO_HELPER=1 makes the throttle's helper unforkable, so the job is warned about instead of throttled
 # (like HEAVY_ENFORCE=warn). Not for use: it switches the width enforcement off. Not passed on to the jobs.
@@ -720,7 +722,8 @@ sub quick_done {
         require Heavy::Log;
         my $cores = $r{wall} > 0 ? $r{cpu} / $r{wall} : 0;
         my $f = Heavy::Log::command_fields(\@cmd, units => $units, heavy_path => Cwd::abs_path($0));
-        my @set = sort grep { /^HEAVY_/ && !/^HEAVY_(?:JOB|HELD|LEASE)\z/ } keys %ENV;    # the names set, never the values
+        my %seen;
+        my @set = sort grep { !$seen{$_}++ && /^HEAVY_/ && !/^HEAVY_(?:JOB|HELD|LEASE)\z/ } (keys %ENV, @taken);    # the names set, never the values
         my %rec = (%$f, job => $r{job}, limit => $limit, rc => $r{rc}, wall => sprintf('%.2f', $r{wall}),
                    cpu => sprintf('%.2f', $r{cpu}), cores_avg => sprintf('%.2f', $cores));
         Heavy::Log::event('job.quick', %rec, enforce => $enforce, leftovers => $r{leftovers} // 0, overrides => \@set);

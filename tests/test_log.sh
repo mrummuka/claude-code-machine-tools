@@ -252,6 +252,11 @@ check "quick: ... but has the shape" "$(jf "$D" shape job.quick)" "true --token 
 HEAVY_LOG=redacted "$BIN" --quick 5 true --token s3cr3t-fake -H 'Authorization: Bearer fake-bearer-1' https://u:p4ss@host.example/x
 check "quick: in redacted mode, no secret is in the log either" "$(grep -c -e s3cr3t-fake -e fake-bearer-1 -e p4ss "$D")" 0
 case "$(jf "$D" cmd job.quick)" in "true --token <redacted> -H"*) ok "quick: ... and cmd says what ran, redacted" ;; *) bad "quick: cmd '$(jf "$D" cmd job.quick)'" ;; esac
+# the settings heavy takes out of the environment before the job still count as set
+fresh q9c
+HEAVY_TEST_QUICK_WALL=0.5 HEAVY_TEST_QUICK_CORES=9 HEAVY_TEST_NO_HELPER=1 "$BIN" --quick 5 true
+case "$(jf "$D" overrides job.quick)" in *HEAVY_TEST_NO_HELPER*HEAVY_TEST_QUICK_CORES*HEAVY_TEST_QUICK_WALL*) ok "quick: settings that are not passed on to the job are still listed in overrides" ;; *) bad "quick: overrides: $(jf "$D" overrides job.quick)" ;; esac
+
 # a quoted value with blanks in it is one value: none of its words becomes a verb or a flag in the shape
 fresh q9b
 export CLAUDE_CODE_SESSION_ID=sess-q9b

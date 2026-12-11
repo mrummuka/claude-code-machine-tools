@@ -39,8 +39,9 @@ sub decide {
         if ($v eq 'quick' && !$f->{has_limit}) { push @offs, { code => 'quick-nolimit', f => $f }; next }
     }
     my ($top) = sort { $RANK{$a->{code}} <=> $RANK{$b->{code}} } @offs;
+    my %ov = map { $_ => 1 } map { @{ $_->{overrides} || [] } } @{ $r->{findings} || [] };    # the result's own list has only the unwrapped ones
     return { action => @offs ? 'deny' : 'pass', code => $top ? $top->{code} : undef, offs => \@offs, advice_fs => \@adv,
-             overrides => $r->{overrides} || [] };
+             overrides => [ sort keys %ov ] };
 }
 
 # `heavy trust` and `heavy guard enforce|observe|off` anywhere in a command (an agent does not change its own guard, or decide

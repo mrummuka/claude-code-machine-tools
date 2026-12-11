@@ -214,6 +214,13 @@ sub known_head {
     return $heads->{$b};
 }
 
+# The runners and aliases that are not in the rules table but start work the classifier resolves (the guard's prefilter is made
+# of them and of the heads of the non-light rules): package managers, which read package.json, and the names `mvnw`, `pip3` ... that
+# normalise to a head with rules.
+sub all_heads {
+    return (qw(npm pnpm yarn bun npx bunx uvx python), keys %ALIAS, keys %PATH_ALIAS);
+}
+
 # --- the tree ------------------------------------------------------------------------------------------------------------
 sub string {
     my ($text) = @_;

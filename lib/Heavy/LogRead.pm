@@ -209,7 +209,17 @@ sub format_line {
         my $v = delete $r->{$k};
         push @kv, "$k=" . (ref $v eq 'ARRAY' ? join(',', @$v) : ref $v ? '?' : JSON::PP::is_bool($v) ? ($v ? 'true' : 'false') : $v);
     }
-    return join('  ', @out) . (@kv ? '  ' . join(' ', @kv) : '');
+    return printable(join('  ', @out) . (@kv ? '  ' . join(' ', @kv) : ''));
+}
+
+# Text from a record is one printable line on the terminal: control characters through the owner of that rule (Heavy::Fs::one_line),
+# and every other character that is not printable ASCII (a C1 control such as CSI is one, too) as \uXXXX.
+sub printable {
+    my ($s) = @_;
+    require Heavy::Fs;
+    $s = Heavy::Fs::one_line($s);
+    $s =~ s/([^\x20-\x7e])/sprintf('\\u%04x', ord $1)/ge;
+    return $s;
 }
 
 sub summary {
@@ -230,7 +240,7 @@ sub summary {
         print $out "$title:\n";
         my @k = sort { $h->{$b} <=> $h->{$a} || $a cmp $b } keys %$h;
         splice @k, 10 if @k > 10;
-        printf $out "  %-30s %d\n", $_, $h->{$_} for @k;
+        printf $out "  %-30s %d\n", printable($_), $h->{$_} for @k;
     }
 }
 

@@ -219,5 +219,16 @@ sub shapes { my ($o) = @_; return join '|', map { /  (?:\S+)  (?:\S+)  (.*?)(?: 
     ($o, $e, $rc) = run('-n', 'all');
     is($rc, 0, 'readable again: exit 0');
 }
+{
+    # text from the log reaches the terminal as one printable line; --json is the stored record as it is
+    mkdir $S, 0700;
+    put('decisions.jsonl', rec(10, 'quick.misuse', 'claude:a', '"why":"a\\u0000b\\u001b[31mred\\u009b2Jx\\nnext","wall":40'));
+    my ($o) = run('-n', 'all');
+    like($o, qr/why=a\\x00b\\x1b\[31mred\\u009b2Jx\\nnext/, 'NUL, ESC, C1 and newline in a text field are shown escaped');
+    ok($o !~ /[^\x20-\x7e\n]/, '... so that nothing but printable ASCII and the line end is printed');
+    is(nl($o), 1, '... and the record is still one line');
+    ($o) = run('--json', '-n', 'all');
+    like($o, qr/\\u0000b\\u001b/, '--json keeps the record as stored');
+}
 sub slurp { my $f = shift; open my $h, '<', $f or return ''; local $/; my $t = <$h>; return $t }
 done();

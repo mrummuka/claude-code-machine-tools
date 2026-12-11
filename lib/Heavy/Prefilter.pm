@@ -4,9 +4,11 @@
 # first word of every user rule and trusted repository rule), and kept in `prefilter` in the config directory so that the fast path
 # reads one small file. A call it does not match is never parsed: that is most of them.
 #
-# The file has three lines: `v1 REGEX` (an empty REGEX matches everything: a rule with a wildcard head), the files the regex was made
-# from, separated by tabs, and the lib directory of the code that made it. The regex is made again when any of those files, or the
-# code that knows the heads, is newer than the file, or when another tree's code (another lib directory) made it. Core Perl only; the classifier is loaded only to make the regex.
+# The file has three lines: `v2 REGEX` (an empty REGEX matches everything: a rule with a wildcard head), the files the regex was made
+# from (with the size, mtime and inode each had, or `-` when it was not there), separated by tabs, and the lib directory of the code
+# that made it. The regex is made again when any of those files is not as it was (a file that arrives with an old mtime by cp -p,
+# rsync -t, mv, or a link moved to another file, changes its inode or size), or is as new as the cache (an edit in the second of the
+# build), or when another tree's code (another lib directory) made it. One stat of each file, as before. Core Perl only; the classifier is loaded only to make the regex.
 package Heavy::Prefilter;
 use strict;
 use warnings;
@@ -40,17 +42,29 @@ sub read_file {
     my $l3 = <$h>;
     my $mtime = (stat $h)[9];
     close $h;
-    return unless defined $l1 && $l1 =~ /^v1 (.*)\n\z/s;
+    return unless defined $l1 && $l1 =~ /^v2 (.*)\n\z/s;
     my $re = $1;
-    my @src = defined $l2 ? split(/\t/, $l2 =~ s/\n\z//r) : ();
+    my @src = defined $l2 ? map { /^(\S+) (.*)\z/s ? [ $2, $1 ] : [ $_, '?' ] } split(/\t/, $l2 =~ s/\n\z//r) : ();    # [path, signature]
     my ($lib) = defined $l3 && $l3 =~ /^(.*)\n\z/s ? $1 : undef;
     return ($re, \@src, $mtime, $lib);
+}
+
+# What a file is, as far as the cache is concerned: size, mtime and inode (of what a link points to), or `-` when it is not there.
+sub signature {
+    my ($f) = @_;
+    my @s = stat $f or return '-';
+    return "$s[7]:$s[9]:$s[1]";
 }
 
 sub stale {
     my ($srcs, $mtime) = @_;
     return 1 unless defined $mtime;
-    for my $f (@$srcs) { my $m = (stat $f)[9]; return 1 if defined $m && $m >= $mtime }
+    for my $s (@$srcs) {
+        my ($f, $sig) = @$s;
+        return 1 if signature($f) ne $sig;
+        my $m = (stat $f)[9];
+        return 1 if defined $m && $m >= $mtime;
+    }
     return 0;
 }
 
@@ -61,6 +75,7 @@ sub build {
     require Heavy::Classify;
     my @src = ("$config/rules", "$config/trusted", "$lib/../share/heavy/rules.default",
                map { "$lib/Heavy/$_" } qw(Classify.pm Classify/Commands.pm Tools.pm Rules.pm Prefilter.pm));
+    my %sig = map { $_ => signature($_) } @src;    # before the files are read: a change meanwhile makes the next call build again
     my (%head, $all);
     my $take = sub {
         my ($idx) = @_;
@@ -76,6 +91,7 @@ sub build {
     for my $line (split /\n/, $trusted) {
         my ($file) = $line =~ /^(\S+)\s/ or next;
         push @src, $file;
+        $sig{$file} = signature($file);
         my $t = Heavy::Rules::slurp($file);
         $take->(Heavy::Rules::index_rules(Heavy::Rules::parse_text($t, 'r')->{rules})) if defined $t;
     }
@@ -85,7 +101,7 @@ sub build {
         my @w = map { /^python\z/ ? 'python[\d.]*' : quotemeta } sort grep { length } keys %head;
         $re = '(?:(?<![\w.-])|(?<=\\\\[nrt]))(?:' . join('|', @w) . ')(?![\w-])|' . join('|', @RAW);
     }
-    write_file("$config/prefilter", "v1 $re\n" . join("\t", @src) . "\n$lib\n");
+    write_file("$config/prefilter", "v2 $re\n" . join("\t", map { "$sig{$_} $_" } @src) . "\n$lib\n");
     return { regex => $re, sources => \@src };
 }
 

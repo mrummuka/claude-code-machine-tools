@@ -373,6 +373,28 @@ printf 'heavy -w 2 -t 300 mytool *\nbroken line here\n' >"$HEAVY_CONFIG_DIR/rule
 pay 'mytool run'; run
 check "prefilter: a rules file with a bad line still works" "$(jf "$C" pre call.start)" 1
 
+# a rules file that arrives with an old mtime (cp -p, rsync -t, mv of an old file) or as another target of a link is still picked up
+fresh pfo
+pay 'mytool build'; run
+check "prefilter (old file): before the rules file arrives, 'mytool build' is not matched" "$(jf "$C" pre call.start)" 0
+printf 'heavy -n mytool -w 2 -t 600 mytool *\n' >"$T/rules.old"; touch -t 200001010000 "$T/rules.old"; mv "$T/rules.old" "$HEAVY_CONFIG_DIR/rules"
+pay 'mytool build'; run
+check "prefilter (old file): a rules file moved in with the date of the year 2000 is picked up" "$(jf "$C" pre call.start)/$(jf "$D" reason guard.would_deny)" "1/heavy"
+rm "$HEAVY_CONFIG_DIR/rules"
+pay 'mytool build'; run
+check "prefilter (old file): ... and when it is gone the prefilter forgets it" "$(jf "$C" pre call.start)" 0
+fresh pfl
+printf 'heavy -n toola -w 2 -t 600 toola *\n' >"$T/rules.a"; printf 'heavy -n toolb -w 2 -t 600 toolb *\n' >"$T/rules.b"
+touch -t 200001010000 "$T/rules.a" "$T/rules.b"
+ln -s "$T/rules.a" "$HEAVY_CONFIG_DIR/rules"
+pay 'toola x'; run
+check "prefilter (link): a rules file that is a link to a file is read" "$(jf "$C" pre call.start)" 1
+pay 'toolb x'; run
+check "prefilter (link): ... and the other file's rule is not matched" "$(jf "$C" pre call.start)" 0
+rm "$HEAVY_CONFIG_DIR/rules"; ln -s "$T/rules.b" "$HEAVY_CONFIG_DIR/rules"
+pay 'toolb x'; run
+check "prefilter (link): the link moved to another file (same date): its rule is matched" "$(jf "$C" pre call.start)" 1
+
 for c in 'watch ls' 'docker-compose build' 'podman-compose up -d' 'run-s lint build' 'run-p a b' 'npm-run-all x' 'm""vn test' "'mvn' test"; do
   pay "$c"; run
   check "prefilter: '$c' is matched" "$(jf "$C" pre call.start)" 1

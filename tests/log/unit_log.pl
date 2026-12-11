@@ -208,6 +208,14 @@ sub fresh { system('rm', '-rf', $S); Heavy::Log::reset(); @warn = () }
     ok(-s "$T/realstate/decisions.jsonl", '... and is written');
     unlink $S;
 
+    # a state directory that belongs to someone else is not used (/usr is root's)
+    SKIP: {
+        if ((stat '/usr')[4] == $<) { ok(1, 'skipped: running as the owner of /usr'); last SKIP }
+        fresh();
+        local $ENV{HEAVY_STATE_DIR} = '/usr';
+        ok(!Heavy::Log::event('job.quick', wall => 1), 'a state directory of another user: dropped');
+        ok((grep { /is not ours/ } @warn) ? 1 : 0, '... because it is not ours (and not because the write failed)');
+    }
 }
 {
     fresh();
@@ -243,6 +251,13 @@ sub fresh { system('rm', '-rf', $S); Heavy::Log::reset(); @warn = () }
     Heavy::Log::reset();
     ok(!defined Heavy::Log::keyed_hash('x'), 'a key of the wrong length gives no hash');
     is(slurp("$S/key"), 'short', '... and is left as it is');
+    unlink "$S/key";
+    # a key that is a symlink is not followed, not even to a good key of ours
+    open $f, '>', "$T/goodkey" or die; binmode $f; print $f 'k' x 32; close $f; chmod 0600, "$T/goodkey";
+    symlink "$T/goodkey", "$S/key" or die;
+    Heavy::Log::reset();
+    ok(!defined Heavy::Log::keyed_hash('x'), 'a key file that is a symlink is not read: no hash');
+    ok(-l "$S/key", '... and is left as it is');
     unlink "$S/key";
     # the key is never in the log
     fresh();

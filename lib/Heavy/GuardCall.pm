@@ -130,6 +130,15 @@ sub call {
         my ($top) = grep { $_->{code} eq $d->{code} } @{ $d->{offs} };
         $msg = Heavy::Suggest::message({ code => $d->{code}, offs => $d->{offs}, text => $text, sum => $r, bg => $bg, timeout_ms => $timeout,
                                          extra => $top->{extra}, overrides => $d->{overrides} });
+        if (defined $msg->{command} && $Heavy::Suggest::WRAP{ $d->{code} }) {
+            # A suggestion that is itself a call the guard would deny as an override (a `export HEAVY_UNITS=2` earlier in the line,
+            # which the edit cannot take out): say what to remove instead of a command that fails on retry.
+            my $again = Heavy::Classify::classify($msg->{command}, cwd => $cwd, config_dir => $ctx->{config}, units => $ENV{HEAVY_UNITS}, heavy_path => $ctx->{root} . '/bin/heavy');
+            my %ov = map { $_ => 1 } map { @{ $_->{overrides} || [] } } grep { $_->{forged} } @{ $again->{findings} || [] };
+            if (%ov) {
+                $msg = Heavy::Suggest::message({ code => 'override', offs => $d->{offs}, text => $text, sum => $r, bg => $bg, timeout_ms => $timeout, overrides => [ sort keys %ov ] });
+            }
+        }
         @advice = ('workers') if $msg->{flags} && @{ $msg->{flags} };
     } else {
         (my $note, @advice) = Heavy::Suggest::advice($d->{advice_fs});

@@ -47,6 +47,24 @@ sub flag_for {
     return ($npm ? "-- $adv" : $adv, $adv);
 }
 
+# The HEAVY_NAME=value settings of a command's own words: they are not carried into a suggestion (the retry would be a call that
+# sets a queue variable, and the guard denies those: `override`). Returns the [offset, length] of each in $text from $from to $to,
+# among the assignments just before $from and the words from $from to $to.
+my $VALUE = qr/(?:'[^']*'|"[^"]*"|[^\s;&|()<>]*)/;
+my $ASSIGN = qr/[A-Za-z_]\w*=$VALUE/;
+sub heavy_settings {
+    my ($text, $from, $to) = @_;
+    my @r;
+    my $before = substr($text, 0, $from);
+    if ($before =~ /(?:\A|[;&|(\n]\s*)((?:$ASSIGN\s+)+)\z/) {
+        my ($run, $base) = ($1, length($before) - length($1));
+        while ($run =~ /(?<!\S)(HEAVY_\w*=$VALUE)\s+/g) { push @r, [ $base + $-[1], $+[0] - $-[1] ] }
+    }
+    my $in = substr($text, $from, $to - $from);
+    while ($in =~ /(?<!\S)(HEAVY_\w*=$VALUE)(\s*)/g) { push @r, [ $from + $-[1], $+[0] - $-[1] ] }
+    return @r;
+}
+
 # The command line to suggest for the offending findings @$offs ({ code, f } pairs) of $text. $sum: the summary of the result
 # (its width and limit), for the fallback. Returns (command, flags added).
 sub command {
@@ -63,6 +81,7 @@ sub command {
                 push @edits, [ $qa->[0], $at->[0] - $qa->[0], 'heavy ' . opts($f, $o->{code}) . ' ' ];
             }
             else { push @edits, [ $at->[0], 0, 'heavy ' . opts($f, $o->{code}) . ' ' ] }
+            push @edits, [ @$_, '' ] for heavy_settings($text, $at->[0], $at->[2]);
             my ($text_for, $flag) = $o->{code} eq 'quick-nolimit' ? () : flag_for($f);
             if (defined $flag) { push @edits, [ $at->[2], 0, " $text_for" ]; push @added, $flag }
         }
@@ -73,7 +92,7 @@ sub command {
     my $f = $edit[0]{f};
     if (@{ $sum->{findings} } == 1 && ref $f->{words} eq 'ARRAY' && @{ $f->{words} }) {
         my ($text_for, $flag) = flag_for($f);
-        my $cmd = 'heavy ' . opts($f, $edit[0]{code}) . ' ' . Heavy::Shape::argv_text($f->{words});
+        my $cmd = 'heavy ' . opts($f, $edit[0]{code}) . ' ' . Heavy::Shape::argv_text([ grep { !/^HEAVY_\w*=/ } @{ $f->{words} } ]);
         return defined $flag ? ("$cmd $text_for", $flag) : $cmd;
     }
     my $o = { %{ $edit[0]{f} }, width => $sum->{width}, limit => $sum->{limit} };

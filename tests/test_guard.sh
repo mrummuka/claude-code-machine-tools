@@ -545,6 +545,20 @@ bun run test	heavy -w 3 900 bun run test --maxWorkers=3
 npx vitest	heavy -w 3 900 npx vitest --maxWorkers=3
 vitest run	heavy -w 3 900 vitest run --maxWorkers=3
 LIST
+# a HEAVY_* setting in the line is not carried into the suggestion (it would make the retry an override), wherever it stands
+while IFS=$'\t' read -r cmd want; do
+  sugg "$T/work/app" "$cmd"; check "suggestion without the HEAVY_ setting: '$cmd'" "$SUG" "$want"
+done <<'LIST'
+HEAVY_UNITS=2 mvn test	heavy -w 3 1800 mvn test -T 3
+FOO=1 HEAVY_UNITS=2 BAR=2 mvn test -T 2	FOO=1 BAR=2 heavy -w 2 1800 mvn test -T 2
+HEAVY_DIR='/a b' HEAVY_HELD=1 mvn test	heavy -w 3 1800 mvn test -T 3
+env HEAVY_UNITS=2 mvn test	heavy -w 3 1800 env mvn test -T 3
+cd x && HEAVY_DIR=y mvn test | tee log	cd x && heavy -w 3 1800 mvn test -T 3 | tee log
+HEAVY_QUIET=1 mvn test	heavy -w 3 1800 mvn test -T 3
+LIST
+sugg "$T/work/app" 'export HEAVY_UNITS=2; mvn test'
+has "suggestion: a setting that cannot be left out of the line is named, not suggested around" "$(dec permissionDecisionReason)" "HEAVY_UNITS"
+hasnt "suggestion: ... and the retry is not a command that forges" "$(dec permissionDecisionReason)" "heavy -w 3 1800 mvn"
 sugg "$T/work/npmapp" 'npm test'
 has "suggestion: the message says what the flag does for an npm script" "$(dec permissionDecisionReason)" "after \`--\`"
 sugg "$T/work/app" 'gradle build'

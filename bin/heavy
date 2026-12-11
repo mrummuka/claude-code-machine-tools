@@ -18,6 +18,14 @@
 #                           rate the guard will allow (Heavy::Log::quick_allowed); nothing enforces it in this version.
 #   heavy log [-n N|all] [--since TIME] [--ev EVENTS] [--class C] [--mine | --session KEY] [--cmd COMMAND] [--calls]
 #             [--json | --summary]   the decisions log (lib/Heavy/LogRead.pm); --cmd finds a command by its keyed hash
+#   heavy guard [status]    the mode of the guard hook (bin/heavy-guard, docs/design/guard-hook.md): observe (the default: logs what it
+#                           would deny, says nothing), enforce (denies a heavy, install or service call that is not queued, and says
+#                           what to run instead) or off
+#   heavy guard report [--since 7d] [--by rule|session|class|head] [--fp] [--json]   what the guard saw and decided, the review of its
+#                           false positives and negatives, and the evidence checklist for enforce (lib/Heavy/GuardReport.pm)
+#   heavy guard enforce [--force] | observe | off   change the mode (a person's command; enforce is refused until the checklist is met,
+#                           unless --force); every change is logged as guard.mode
+#   heavy report fn [--since 30d] [--json]   calls of 30 s or more that were classified light or unknown (false negatives)
 #   The decisions log (lib/Heavy/Log.pm): HEAVY_STATE_DIR (default ${XDG_STATE_HOME:-~/.local/state}/heavy), decisions.jsonl and
 #   calls.jsonl, one JSON record a line, one O_APPEND write of under 4 KiB, directory 0700, files 0600, rotated at HEAVY_LOG_MAX
 #   (default 8M and 16M, N, NK or NM; four generations). A record holds the shape of a command (program, verb, flag names, argument
@@ -137,7 +145,7 @@ my $no_helper = delete $ENV{HEAVY_TEST_NO_HELPER};
 # that a test need not run for half a minute. Not for use, and not passed on to the jobs.
 my %quick_limit;
 $quick_limit{$_} = delete $ENV{"HEAVY_TEST_QUICK_\U$_"} for qw(wall cores);
-my $usage = "usage: heavy [-w N] <seconds> <command> [args...]\n       heavy --quick <seconds> <command> [args...]\n       heavy --status\n       heavy --urgent [TIME|off]\n       heavy classify [--json] [--cwd DIR] [--] COMMAND\n       heavy check-rules [FILE...]\n       heavy trust [FILE|DIR]\n       heavy log [-n N|all] [--since TIME] [--ev EVENTS] [--class CLASS] [--mine | --session KEY] [--cmd COMMAND] [--calls] [--json | --summary]\n";
+my $usage = "usage: heavy [-w N] <seconds> <command> [args...]\n       heavy --quick <seconds> <command> [args...]\n       heavy --status\n       heavy --urgent [TIME|off]\n       heavy classify [--json] [--cwd DIR] [--] COMMAND\n       heavy check-rules [FILE...]\n       heavy trust [FILE|DIR]\n       heavy log [-n N|all] [--since TIME] [--ev EVENTS] [--class CLASS] [--mine | --session KEY] [--cmd COMMAND] [--calls] [--json | --summary]\n       heavy guard [status | report [--since 7d] [--by rule|session|class|head] [--fp] [--json] | enforce [--force] | observe | off]\n       heavy report fn [--since 30d] [--json]\n";
 my $ncpu     = (sysctl('hw.ncpu') // 4) + 0;
 my $units    = $ENV{HEAVY_UNITS}    // default_units();
 my $max_wait = $ENV{HEAVY_MAX_WAIT} // 900;
@@ -169,6 +177,13 @@ if (@ARGV && $ARGV[0] eq 'log') {
     require Heavy::LogRead;
     shift @ARGV;
     exit Heavy::LogRead::main(\@ARGV, units => $units, self => Cwd::abs_path($0));
+}
+# heavy guard and heavy report read and change the guard hook's mode and logs: their own module, loaded only here.
+if (@ARGV && $ARGV[0] =~ /^(?:guard|report)\z/) {
+    use_lib();
+    require Heavy::GuardCli;
+    my $cmd = shift @ARGV;
+    exit Heavy::GuardCli::main($cmd, \@ARGV);
 }
 my $default_width = $ENV{HEAVY_DEFAULT_WIDTH} // ($units >= 2 ? int($units / 2) : 1);
 die "heavy: HEAVY_DEFAULT_WIDTH must be a whole number from 1 to $units\n"

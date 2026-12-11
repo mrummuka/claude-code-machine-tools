@@ -5,7 +5,7 @@
 #   observe_hint yes: in observe mode the guard adds its suggestion to the call as a note (additionalContext) instead of staying silent
 #   log_commands  redacted: the log also stores the command with its secrets cut out (Heavy::Log)
 #
-# A file that is missing, cannot be read, is not text, or says anything else for `mode` is observe: a damaged settings file can
+# file_only => 1 leaves the override out (what `heavy guard` changes is the file). A file that is missing, cannot be read, is not text, or says anything else for `mode` is observe: a damaged settings file can
 # never turn enforcement on. HEAVY_GUARD_MODE overrides the file for one process (the tests). Core Perl only, loaded by the guard's
 # fast path: nothing but strict here.
 package Heavy::GuardConf;
@@ -16,7 +16,7 @@ our %MODE = (observe => 1, enforce => 1, off => 1);
 
 # The settings as a hash: { mode, observe_hint, log_commands, ... } with `mode` always one of the three.
 sub load {
-    my ($config) = @_;
+    my ($config, %o) = @_;
     my %c = (mode => 'observe');
     if (open(my $h, '<', "$config/guard.conf")) {
         my $n = read($h, my $text, 65537);
@@ -32,7 +32,7 @@ sub load {
     }
     $c{mode} = 'observe' unless defined $c{mode} && $MODE{ $c{mode} };
     my $env = $ENV{HEAVY_GUARD_MODE};
-    $c{mode} = $env if defined $env && $MODE{$env};
+    $c{mode} = $env if !$o{file_only} && defined $env && $MODE{$env};
     return \%c;
 }
 

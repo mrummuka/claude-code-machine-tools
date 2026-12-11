@@ -1,0 +1,2 @@
+heavy report fn: calls of 30 s or more that were classified light or unknown, since 2026-11-10 10:53
+  none

@@ -1,0 +1,117 @@
+{
+   "by" : "rule",
+   "false_negatives" : [
+      {
+         "class" : "light",
+         "corpus" : "heavy\t-\t-\tbash",
+         "last" : 1796640809,
+         "max_s" : 300,
+         "n" : 1,
+         "prog" : "bash",
+         "proposal" : "heavy -w 1 -t 900 bash *",
+         "rule" : "x:script",
+         "shape" : "bash <1>",
+         "sub" : null
+      },
+      {
+         "class" : "unknown",
+         "corpus" : "heavy\t-\t-\tmake slow-target",
+         "last" : 1796640803,
+         "max_s" : 43,
+         "n" : 3,
+         "prog" : "make",
+         "proposal" : "heavy -w 1 -t 900 make slow-target *",
+         "rule" : "x:none",
+         "shape" : "make slow-target <0>",
+         "sub" : "slow-target"
+      }
+   ],
+   "false_positives" : [
+      {
+         "max_s" : 3,
+         "n" : 2,
+         "prog" : "pytest",
+         "proposal" : "quick pytest *",
+         "rule" : "b:pytest",
+         "shape" : "pytest <1>",
+         "sub" : null
+      }
+   ],
+   "groups" : [
+      {
+         "key" : "b:cargo",
+         "last" : 1796871560,
+         "median_s" : 120,
+         "n" : 10
+      },
+      {
+         "key" : "b:mvn",
+         "last" : 1796807840,
+         "median_s" : 60,
+         "n" : 10
+      },
+      {
+         "key" : "b:npm-install",
+         "last" : 1796850320,
+         "median_s" : 80,
+         "n" : 10
+      },
+      {
+         "key" : "b:pytest",
+         "last" : 1796829080,
+         "median_s" : 45,
+         "n" : 10
+      }
+   ],
+   "readiness" : [
+      {
+         "detail" : "9.9 days of records, on 11 different days",
+         "met" : true,
+         "n" : 1,
+         "title" : "at least 7 days of data, on at least 3 different days"
+      },
+      {
+         "detail" : "316 matching calls, 40 would-denies",
+         "met" : true,
+         "n" : 2,
+         "title" : "at least 200 matching calls and 30 would-denies"
+      },
+      {
+         "detail" : "2 of 40 would-denies (5.0%) finished in under 10 s (the limit is 5%)",
+         "met" : true,
+         "n" : 3,
+         "title" : "false-positive share at most 5%"
+      },
+      {
+         "detail" : "0 guard.error in the last 3 days; p95 of the guard's own work 24.0 ms (the budget is 40 ms; Perl's start-up is not in it)",
+         "met" : true,
+         "n" : 4,
+         "title" : "no guard.error in the last 3 days, guard latency within budget at p95"
+      },
+      {
+         "detail" : "35 of 36 would-denies later run wrapped took the suggestion as it was; 1 of 20 jobs overran their width",
+         "met" : true,
+         "n" : 5,
+         "title" : "the suggestions were valid: 90% taken as given, at most 10% of the jobs overran"
+      }
+   ],
+   "summary" : {
+      "calls" : 316,
+      "damaged" : 0,
+      "deny" : 0,
+      "errors" : 1,
+      "first" : 1796036000,
+      "last" : 1796892815,
+      "matched" : 316,
+      "now" : 1796900000,
+      "passes" : 276,
+      "passes_by_class" : {
+         "light" : 164,
+         "unknown" : 48,
+         "wrapped" : 64
+      },
+      "since" : 1794308000,
+      "would_deny" : 40,
+      "would_deny_wrapped_later" : 36
+   }
+}

@@ -1,0 +1,31 @@
+heavy guard report: since 2026-11-10 10:53, mode observe
+  records from 2026-12-07 10:53 to 2026-12-09 22:03 (3 days)
+
+Summary
+  Bash calls seen                    10
+  matched by the prefilter           10
+  passed                             6 (light 4, unknown 2)
+  would-denies (observe)             4
+  denies (enforce)                   0
+  ran the wrapped form later         0 of 4
+  guard errors                       0
+
+Would-denies by rule
+  rule                                     count  median wall  last
+  b:cargo                                      1       120 s  2026-12-09 15:53
+  b:mvn                                        1        60 s  2026-12-07 12:53
+  b:npm-install                                1        80 s  2026-12-08 22:53
+  b:pytest                                     1        45 s  2026-12-08 05:53
+
+Readiness for `heavy guard enforce`
+  [ ] 1. at least 7 days of data, on at least 3 different days
+        2.5 days of records, on 3 different days
+  [ ] 2. at least 200 matching calls and 30 would-denies
+        10 matching calls, 4 would-denies
+  [x] 3. false-positive share at most 5%
+        0 of 4 would-denies (0.0%) finished in under 10 s (the limit is 5%)
+  [x] 4. no guard.error in the last 3 days, guard latency within budget at p95
+        0 guard.error in the last 3 days; p95 of the guard's own work 16.0 ms (the budget is 40 ms; Perl's start-up is not in it)
+  [ ] 5. the suggestions were valid: 90% taken as given, at most 10% of the jobs overran
+        not measurable: no would-denied command was later run wrapped in the same session
+  3 of 5 items are not met. The checklist advises; the person decides (`heavy guard enforce --force`).

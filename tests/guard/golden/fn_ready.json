@@ -1,0 +1,29 @@
+{
+   "false_negatives" : [
+      {
+         "class" : "light",
+         "corpus" : "heavy\t-\t-\tbash",
+         "last" : 1796640809,
+         "max_s" : 300,
+         "n" : 1,
+         "prog" : "bash",
+         "proposal" : "heavy -w 1 -t 900 bash *",
+         "rule" : "x:script",
+         "shape" : "bash <1>",
+         "sub" : null
+      },
+      {
+         "class" : "unknown",
+         "corpus" : "heavy\t-\t-\tmake slow-target",
+         "last" : 1796640803,
+         "max_s" : 43,
+         "n" : 3,
+         "prog" : "make",
+         "proposal" : "heavy -w 1 -t 900 make slow-target *",
+         "rule" : "x:none",
+         "shape" : "make slow-target <0>",
+         "sub" : "slow-target"
+      }
+   ],
+   "since" : 1794308000
+}

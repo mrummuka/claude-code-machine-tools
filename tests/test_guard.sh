@@ -411,5 +411,109 @@ check "leak: ... nor heavy log --calls" "$("$BIN" log -n all --calls --json | gr
 check "leak: ... nor the key file's directory listing" "$(ls -la "$S" | grep -cF "$W")" 0
 unset W
 
+
+# --- the report, on logs made by tests/guard/Fixture.pm ---------------------------------------------------------------------------
+out=$(perl -e 'alarm shift; exec @ARGV' 120 perl "$ROOT/tests/guard/unit_report.pl" 2>&1); rc=$?
+echo "$out" | grep -E '^(FAIL|Can.t|syntax error)'
+check "unit_report.pl: $(echo "$out" | tail -1)" "$rc" 0
+
+# --- heavy guard status | enforce | observe | off ----------------------------------------------------------------------------------
+fresh cli
+H() { OUT=$(perl -e 'alarm shift; exec @ARGV' 60 "$BIN" "$@" 2>"$T/err"); RC=$?; ERR=$(cat "$T/err"); }
+H guard status
+check "guard status: no settings file: observe, exit 0" "$RC/$OUT" "$(printf '0/heavy guard: mode observe\n  settings: %s/guard.conf (not there: the default, observe)' "$HEAVY_CONFIG_DIR")"
+H guard enforce
+check "guard enforce with no evidence: refused, exit 1" "$RC" 1
+has "guard enforce: ... the message lists what is missing" "$ERR" "5 of 5 items of the evidence checklist are not met"
+has "guard enforce: ... and says how to force it" "$ERR" "heavy guard enforce --force"
+check "guard enforce: ... the settings file is not made" "$(ls "$HEAVY_CONFIG_DIR" | grep -c guard.conf)" 0
+check "guard enforce: ... no guard.mode is logged" "$(nrec "$D" guard.mode)" 0
+printf '# my settings\nobserve_hint = yes\nmode = observe\n' >"$HEAVY_CONFIG_DIR/guard.conf"
+H guard enforce --force
+check "guard enforce --force: exit 0" "$RC" 0
+has "guard enforce --force: says what changed, and that it was forced" "$OUT" "mode observe -> enforce (forced"
+check "guard enforce --force: the mode is in the file" "$(grep -c '^mode = enforce$' "$HEAVY_CONFIG_DIR/guard.conf")" 1
+check "guard enforce --force: the other lines are kept" "$(grep -c -e '^# my settings$' -e '^observe_hint = yes$' "$HEAVY_CONFIG_DIR/guard.conf")" 2
+check "guard enforce --force: the file is for its owner only" "$(perl -e 'printf "%o", (stat shift)[2] & 0777' "$HEAVY_CONFIG_DIR/guard.conf")" 600
+check "guard enforce --force: guard.mode is logged with the mode, the one before and why" "$(jf "$D" mode guard.mode)/$(jf "$D" prev guard.mode)/$(jf "$D" why guard.mode)" "enforce/observe/forced"
+pay 'mvn test'; run
+check "guard enforce --force: the guard denies at the next call" "$(dec permissionDecision)" deny
+H guard status
+has "guard status: enforce" "$OUT" "mode enforce"
+H guard enforce
+check "guard enforce when it is enforce already: says so, exit 0" "$RC/$OUT" "0/heavy guard: already in mode enforce"
+check "... and logs no second guard.mode" "$(nrec "$D" guard.mode)" 1
+H guard observe
+check "guard observe: exit 0, the mode changes back" "$RC/$(grep -c '^mode = observe$' "$HEAVY_CONFIG_DIR/guard.conf")" "0/1"
+check "guard observe: guard.mode is logged (no reason, no check)" "$(jf "$D" mode guard.mode)/$(jf "$D" prev guard.mode)/$(jf "$D" why guard.mode)" "observe/enforce/-"
+run
+check "guard observe: the guard no longer denies (the hint in the file is kept: a note, no decision)" "$(dec permissionDecision)/$(dec additionalContext | grep -c "heavy -w 3 1800 mvn test")" "-/1"
+H guard off
+check "guard off: exit 0, mode off" "$RC/$(grep -c '^mode = off$' "$HEAVY_CONFIG_DIR/guard.conf")/$(jf "$D" mode guard.mode)" "0/1/off"
+export HEAVY_GUARD_MODE=enforce; H guard status
+has "guard status: says when HEAVY_GUARD_MODE overrides the file" "$OUT" "HEAVY_GUARD_MODE overrides the file, which says off"
+H guard observe
+check "guard observe: changes the file whatever the override says" "$(grep -c '^mode = observe$' "$HEAVY_CONFIG_DIR/guard.conf")" 1
+unset HEAVY_GUARD_MODE
+H guard bogus; check "guard: an unknown subcommand: exit 2 and the usage" "$RC/$(printf '%s' "$ERR" | grep -c usage)" "2/1"
+H guard enforce --bogus; check "guard enforce: an unknown argument: exit 2" "$RC" 2
+H guard observe --force; check "guard observe --force: not an option, exit 2" "$RC" 2
+H report; check "report: no report named: exit 2" "$RC" 2
+H report fn --bogus; check "report fn: an unknown argument: exit 2" "$RC" 2
+H guard report --since nope; check "guard report: a bad --since: exit 2" "$RC" 2
+chmod 500 "$HEAVY_CONFIG_DIR"
+H guard enforce --force
+check "guard enforce: a settings directory that cannot be written: exit 1" "$RC" 1
+has "guard enforce: ... says why" "$ERR" "cannot"
+check "guard enforce: ... logs no guard.mode (the mode did not change)" "$(nrec "$D" guard.mode)" 4
+chmod 700 "$HEAVY_CONFIG_DIR"
+# enough evidence: no --force needed
+fresh ready
+perl -I"$ROOT/lib" -I"$ROOT/tests/guard" -MFixture -e 'Fixture::make($ARGV[0], "ready", time)' "$S"
+H guard report --json
+check "guard report --json on the ready fixture: every item met" "$(printf '%s' "$OUT" | perl -MJSON::PP -e 'local $/; my $j = decode_json(<STDIN>); print join "", map { $_->{met} ? 1 : 0 } @{ $j->{readiness} }')" 11111
+H guard enforce
+check "guard enforce with the checklist met: exit 0, no --force needed" "$RC" 0
+check "... logged with the reason: checklist met" "$(jf "$D" why guard.mode)" "checklist met"
+H report fn
+has "report fn: lists a long call that was called light" "$OUT" "make slow-target"
+H report fn --json
+check "report fn --json: is JSON with the candidates" "$(printf '%s' "$OUT" | perl -MJSON::PP -e 'local $/; my $j = decode_json(<STDIN>); print scalar @{ $j->{false_negatives} }')" 2
+
+# nothing the report prints holds a value of a command: run the leak words through the guard and the report
+fresh leak2
+printf 'mode = enforce\n' >"$HEAVY_CONFIG_DIR/guard.conf"
+export HEAVY_TEST=1; W=QWXLEAK77
+for c in "mvn test -Dpassword=$W" "API_KEY=$W npm ci" "heavy -w 3 600 mvn test --token=$W" "echo '$W' && cargo build"; do
+  pay "$c" id="toolu_l$RANDOM" session=sess-l; run
+  pay "$c" event=post id="$(jf "$C" tool_use_id call.start)" rc=0; "$GUARD" --agent claude --post <"$T/pay" >/dev/null 2>&1
+done
+unset HEAVY_TEST
+H guard report --fp; R1=$OUT
+H guard report --json --fp; R2=$OUT
+H guard report --by head; R3=$OUT
+H report fn --json; R4=$OUT
+check "leak: the report, its --json, --by head and report fn show nothing of a value" "$(printf '%s%s%s%s' "$R1" "$R2" "$R3" "$R4" | grep -cF "$W")" 0
+check "leak: ... and the reports are not empty" "$([ ${#R2} -gt 200 ] && echo yes)" yes
+unset W
+
+# the queue path still loads nothing of the guard
+mkdir -p "$T/probe"
+cat >"$T/probe/Probe.pm" <<'PM'
+package Probe;
+END { open my $f, '>>', $ENV{PROBE_OUT} or exit; print $f join(',', sort grep { m{^(?:Heavy/|JSON/|Digest/)} } keys %INC), "\n"; close $f }
+1;
+PM
+fresh probe
+export HEAVY_DIR="$T/dir.probe" HEAVY_MAX_LOAD=1000 HEAVY_MAX_MEM=101 HEAVY_POLL=0.1 HEAVY_SWAP_SAMPLE=0
+PROBE_OUT="$T/probe.queue" PERL5OPT="-I$T/probe -MProbe" perl -e 'alarm shift; exec @ARGV' 60 "$BIN" 5 true
+check "the queue path loads no Heavy module but Heavy::Fs" "$(tr -d '\n' <"$T/probe.queue")" "Heavy/Fs.pm"
+PROBE_OUT="$T/probe.guard" PERL5OPT="-I$T/probe -MProbe" perl -e 'alarm shift; exec @ARGV' 60 "$BIN" guard status >/dev/null
+has "heavy guard status loads the guard's code" "$(cat "$T/probe.guard")" "Heavy/GuardCli.pm"
+hasnt "heavy guard status loads neither the classifier nor a JSON parser" "$(cat "$T/probe.guard")" "Classify"
+PROBE_OUT="$T/probe.log" PERL5OPT="-I$T/probe -MProbe" perl -e 'alarm shift; exec @ARGV' 60 "$BIN" log >/dev/null 2>&1
+hasnt "heavy log loads none of the guard's code" "$(cat "$T/probe.log")" "Guard"
+unset HEAVY_DIR HEAVY_MAX_LOAD HEAVY_MAX_MEM HEAVY_POLL HEAVY_SWAP_SAMPLE
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

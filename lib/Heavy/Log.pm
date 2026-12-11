@@ -60,7 +60,7 @@ our %EVENTS;
     my $guard = [qw(tool_use_id reason advice overrides width limit bg dur_ms)];
     my %e = (
         'guard.pass' => [1, @$guard], 'guard.would_deny' => [1, @$guard, 'suggestion_shape'], 'guard.deny' => [1, @$guard, 'suggestion_shape'],
-        'guard.rewrite' => [1, @$guard], 'guard.rewrite_denied' => [1, @$guard], 'guard.mode' => [0, qw(mode prev)],
+        'guard.rewrite' => [1, @$guard], 'guard.rewrite_denied' => [1, @$guard], 'guard.mode' => [0, qw(mode prev why)],
         'guard.error' => [0, qw(stage error tool_use_id)],
         'launch' => [0, qw(agent_type nested load mem_used pressure swapout_rate thermal power battery_pct low_power units_used waiting busy busy_why)],
         'gate.launch' => [0, qw(decision held_s why agent_type)], 'gate.busy' => [0, 'why'], 'gate.calm' => [0, 'why'],

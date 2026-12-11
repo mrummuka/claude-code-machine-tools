@@ -181,7 +181,7 @@ sub answer {
     my %h = (hookEventName => 'PreToolUse');
     if ($kind eq 'deny') { @h{qw(permissionDecision permissionDecisionReason)} = ('deny', $text) }
     else { $h{additionalContext} = $text }
-    return JSON::PP->new->canonical->encode({ hookSpecificOutput => \%h });
+    return JSON::PP->new->canonical->utf8->encode({ hookSpecificOutput => \%h });
 }
 
 1;

@@ -482,6 +482,16 @@ check "unit_report.pl: $(echo "$out" | tail -1)" "$rc" 0
 fresh cli
 H() { OUT=$(perl -e 'alarm shift; exec @ARGV' 60 "$BIN" "$@" 2>"$T/err"); RC=$?; ERR=$(cat "$T/err"); }
 
+# the answer is valid UTF-8 JSON for any text of the command (a Latin-1 letter, a character above U+00FF, raw UTF-8 and \u escapes)
+fresh utf; printf 'mode = enforce\n' >"$HEAVY_CONFIG_DIR/guard.conf"
+for raw in '{"session_id":"u1","tool_name":"Bash","tool_use_id":"toolu_u1","cwd":"/tmp","tool_input":{"command":"echo héllo € 😀 && mvn test"}}' \
+           "$(printf '{"session_id":"u1","tool_name":"Bash","tool_use_id":"toolu_u3","cwd":"/tmp","tool_input":{"command":"echo h\303\251llo && mvn test"}}')" \
+           "$(printf '{"session_id":"u1","tool_name":"Bash","tool_use_id":"toolu_u2","cwd":"/tmp","tool_input":{"command":"echo h\303\251llo \342\202\254 && mvn test"}}')"; do
+  OUT=$(printf '%s' "$raw" | perl -e 'alarm shift; exec @ARGV' 20 "$GUARD" --agent claude 2>"$T/err"); RC=$?; ERR=$(cat "$T/err")
+  check "utf8: the call is denied, exit 0, no warning" "$(dec permissionDecision)/$RC/$ERR" "deny/0/"
+  check "utf8: the answer is valid UTF-8 JSON that holds the text of the command" "$(printf '%s' "$OUT" | perl -MJSON::PP -e 'local $/; my $j = eval { JSON::PP->new->utf8->decode(<STDIN>) } or do { print "bad: $@"; exit }; my $m = $j->{hookSpecificOutput}{permissionDecisionReason}; print $m =~ /echo h\x{e9}llo/ ? "ok" : "text lost"')" ok
+done
+
 # the report's join: a would-denied call, then the suggestion as given (taken from the guard's own deny) in the same session, is
 # "ran the wrapped form later", with real records made by the guard and not by hand (the hash of the wrapped line differs from the
 # would-denied one: the join is on the command without the wrapper and the worker flag)

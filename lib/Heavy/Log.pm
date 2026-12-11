@@ -169,7 +169,8 @@ sub home_as_tilde {
     return $d eq $h ? '~' : substr($d, 0, length($h) + 1) eq "$h/" ? '~' . substr($d, length $h) : $d;
 }
 
-# One line of JSON, ASCII only, at most $MAX_RECORD bytes with its newline: flags go first, then the text fields are cut.
+# One line of JSON, ASCII only, at most $MAX_RECORD bytes with its newline. What does not fit goes in this order: the flags, then
+# the lists (halved until they fit), then the text fields (the longest first, halved). The time, event, session and pid stay.
 sub encode {
     my ($f) = @_;
     my $line = json($f);
@@ -177,12 +178,19 @@ sub encode {
     delete $f->{flags};
     $line = json($f);
     while (length $line > $MAX_RECORD - 1) {
+        my ($long) = sort { @{ $f->{$b} } <=> @{ $f->{$a} } } grep { ref $f->{$_} eq 'ARRAY' && @{ $f->{$_} } } keys %$f;
+        last unless defined $long;
+        splice @{ $f->{$long} }, int(@{ $f->{$long} } / 2);
+        delete $f->{$long} unless @{ $f->{$long} };
+        $line = json($f);
+    }
+    while (length $line > $MAX_RECORD - 1) {
         my ($long) = sort { length($f->{$b}) <=> length($f->{$a}) } grep { defined $f->{$_} && !ref $f->{$_} && $TYPE{$_} eq 's' && $_ ne 'ev' && $_ ne 'sess' } keys %$f;
         last unless defined $long && length $f->{$long};
         $f->{$long} = substr($f->{$long}, 0, int(length($f->{$long}) / 2));
         $line = json($f);
     }
-    if (length $line > $MAX_RECORD - 1) { delete $f->{$_} for grep { !/^(?:t|ev|v|pid)\z/ } keys %$f; $line = json($f) }
+    if (length $line > $MAX_RECORD - 1) { delete $f->{$_} for grep { !/^(?:t|ev|v|sess|pid)\z/ } keys %$f; $line = json($f) }
     return $line;
 }
 

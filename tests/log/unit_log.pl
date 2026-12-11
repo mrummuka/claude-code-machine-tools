@@ -335,6 +335,29 @@ sub fresh { system('rm', '-rf', $S); Heavy::Log::reset(); @warn = () }
     like(Heavy::Log::session_key(), qr/^(?:tty:\S+|none)\z/, 'an id that is not a plain word is not trusted');
 }
 
+# --- a record that does not fit: lists go first, then text; the session and the command stay ------------------------------------
+{
+    fresh();
+    my %cmd = (prog => 'mvn', sub => 'test', flags => ['-T'], argc => 1, shape => 'mvn test -T <1>', ncmd => 1, class => 'heavy', rule => 'b:mvn', h => '0123456789abcdef');
+    ok(Heavy::Log::event('job.quick', %cmd, sess => 'claude:big', wall => 2, rc => 0, overrides => [map { "HEAVY_PADDING_VARIABLE_$_" } 1 .. 2000]), 'a record with 2000 overrides is written');
+    my ($line) = lines("$S/decisions.jsonl");
+    ok(length($line) + 1 <= 4096, '... within 4 KiB');
+    my $r = eval { $J->decode($line) } || {};
+    is($r->{sess}, 'claude:big', '... with its session');
+    is($r->{shape}, 'mvn test -T <1>', '... and its shape');
+    is($r->{h}, '0123456789abcdef', '... and its hash');
+    is($r->{class}, 'heavy', '... and its class');
+    ok(ref $r->{overrides} eq 'ARRAY' && @{ $r->{overrides} } > 0 && @{ $r->{overrides} } < 2000, '... the list was cut, not dropped');
+    local $ENV{HEAVY_QUICK_PER_HOUR} = 1;
+    my ($ok) = Heavy::Log::quick_allowed('claude:big');
+    ok(!$ok, '... and quick_allowed counts the run');
+    fresh();
+    Heavy::Log::event('job.quick', %cmd, sess => 'claude:big', error => 'x' x 5000, why => 'y' x 5000, path => 'z' x 5000, overrides => [map { "N$_" } 1 .. 2000]);
+    ($line) = lines("$S/decisions.jsonl");
+    $r = eval { $J->decode($line) } || {};
+    ok(length($line) + 1 <= 4096 && $r->{sess} eq 'claude:big' && $r->{shape}, 'text fields are cut after the lists, the session and the shape stay');
+}
+
 # --- quick_allowed: the guard's rate limit, read from the log tail ----------------------------------------------------
 {
     fresh();

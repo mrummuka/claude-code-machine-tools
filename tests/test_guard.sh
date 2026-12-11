@@ -622,7 +622,7 @@ H guard observe
 check "guard observe: changes the file whatever the override says" "$(grep -c '^mode = observe$' "$HEAVY_CONFIG_DIR/guard.conf")" 1
 unset HEAVY_GUARD_MODE
 H guard bogus; check "guard: an unknown subcommand: exit 2 and the usage" "$RC/$(printf '%s' "$ERR" | grep -c usage)" "2/1"
-check "guard: the usage says the report's default window, 30d (the code's), not 7d" "$(printf '%s' "$ERR" | grep -c -- '--since 30d')/$(printf '%s' "$ERR" | grep -c -- '--since 7d')" "1/0"
+check "guard: the usage says the report's default window, 30d (the code's), not 7d" "$(printf '%s' "$ERR" | grep -c -- '--since 30d')/$(printf '%s' "$ERR" | grep -c -- '--since 7d')" "2/0"
 H guard report --bogus; check "guard report: the usage in its own error says 30d too" "$(printf '%s' "$ERR" | grep -c -- '--since 30d')/$(printf '%s' "$ERR" | grep -c -- '--since 7d')" "1/0"
 H; check "heavy: the usage line of guard report says 30d" "$(printf '%s' "$ERR$OUT" | grep -c -- 'guard \[status | report \[--since 30d\]')" 1
 H guard report --json; check "guard report: with no --since it looks 30 days back" "$(printf '%s' "$OUT" | perl -MJSON::PP -e 'local $/; my $j = decode_json(<STDIN>); my $d = (time - $j->{summary}{since}) / 86400; print $d > 29.99 && $d < 30.01 ? "30d" : "$d days"')" 30d

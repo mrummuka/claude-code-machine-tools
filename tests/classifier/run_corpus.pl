@@ -12,9 +12,11 @@ use Digest::SHA qw(sha256_hex);
 use Time::HiRes qw(time);
 use T;
 use Heavy::Classify;
+use Heavy::Shape;
 
 my $corpus = shift or die "usage: run_corpus.pl CORPUS.TSV\n";
 my $tmp = Cwd::abs_path(tempdir(CLEANUP => 1));    # the trust list holds real paths
+$ENV{HEAVY_STATE_DIR} = "$tmp/state";    # the log's key is made there when a row goes through Heavy::Shape
 system('cp', '-R', "$FindBin::Bin/fixtures", "$tmp/fx") == 0 or die "cannot copy the fixtures\n";
 system('mkdir', '-p', "$tmp/empty");
 for my $fx (glob "$tmp/fx/*") {
@@ -44,7 +46,7 @@ while (my $line = <$in>) {
 }
 
 Heavy::Classify::classify('true', cwd => "$tmp/empty", config_dir => "$tmp/empty", units => 4);    # load the built-in rules before timing
-my ($bad, $slow, %seen) = (0, 0);
+my ($bad, $slow, $nowords, %seen) = (0, 0, 0);
 my $t0 = time;
 for my $r (@rows) {
     my $dir = $r->{fixture} eq '-' ? "$tmp/empty" : "$tmp/fx/$r->{fixture}";
@@ -66,12 +68,18 @@ for my $r (@rows) {
         $bad++;
         print "FAIL row $r->{n} [$r->{fixture}] $show: got $res->{verdict}/$got_w ($res->{reason}), want $r->{verdict}/$r->{width}\n";
     }
+    # The log reads the words of the finding that decided (Heavy::Shape): every kind of finding of the corpus must carry them,
+    # or the shape falls back to the program and a count, and a new kind of finding has quietly stopped being logged in full.
+    my $nw = $Heavy::Shape::NO_WORDS;
+    Heavy::Shape::fields($r->{cmd}, cwd => $dir, config_dir => $cfg, units => 4);
+    if ($Heavy::Shape::NO_WORDS != $nw) { $nowords++; print "FAIL row $r->{n} [$r->{fixture}] $show: the finding has no words (Heavy::Shape fails closed)\n" }
     if ($ms > 50) { $slow++; print "FAIL row $r->{n} took " . sprintf('%.0f', $ms) . " ms (limit 50): $show\n" }
 }
 my $secs = time - $t0;
 ok($bad == 0, sprintf('the corpus: %d rows, %d wrong', scalar @rows, $bad));
 ok(@rows >= 300, 'the corpus has hundreds of rows (' . scalar(@rows) . ')');
 ok($seen{$_}, "the corpus has $_ rows") for qw(light quick heavy install service unknown wrapped);
+ok($nowords == 0, 'every row has words on the finding that decides it (the log needs them)');
 ok($slow == 0, 'no single row takes more than 50 ms');
 ok($secs < 2, sprintf('the whole corpus classifies in under 2 s (%.2f s, %.2f ms a row)', $secs, $secs * 1000 / @rows));
 done();

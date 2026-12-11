@@ -124,6 +124,54 @@ where a line can only tighten (`heavy`, `install`, `service`), never loosen. `he
 SHA-256 of the repository's rules file (by its real path) in the `trusted` file of the config directory and prints the rules it now trusts; any edit makes it untrusted again.
 `heavy check-rules [FILE...]` reports every bad line with its number and exits 1.
 
+### `heavy --quick`
+
+`heavy --quick <seconds> <command>` is the escape hatch for a short single check (a one-file test, a linter, a type check)
+that should not wait in the line. It takes no units and waits for nothing, runs at nice 10 in its own process group, and its
+limit is capped at `HEAVY_QUICK_MAX` (default 120 s). It is otherwise the same job as any other: the sampler measures it and
+`HEAVY_ENFORCE` holds it to one core, the end sweep and `HEAVY_KEEP` apply, the caller's umask is given back. Inside a heavy
+job it is charged one unit of the job's lease; a forged `HEAVY_HELD` makes it no more than the plain quick run it is.
+
+It is audited, not free. Each run is written to the decisions log (`job.quick`). A run that took more than 30 s of wall
+time or averaged more than 1.5 cores (counted from a second of wall time on) is logged as `quick.misuse` and prints
+`heavy: this was not quick: next time use heavy -w N <seconds> <command>`. `Heavy::Log::quick_allowed(SESSION)` reads the
+last 256 KiB of the log and says whether a session is still within `HEAVY_QUICK_PER_HOUR` (default 20) runs an hour and at most three misuses; it is there for the guard that comes later, and nothing calls it yet.
+
+### The decisions log
+
+`heavy` keeps a log of what it decided, in `HEAVY_STATE_DIR` (default `${XDG_STATE_HOME:-~/.local/state}/heavy`):
+`decisions.jsonl` for decisions and `calls.jsonl` for the high-volume call records. One record is one JSON line, written with
+one `O_APPEND` write of under 4 KiB (so concurrent writers never interleave), into a directory of mode 0700 and files of mode
+0600. At `HEAVY_LOG_MAX` (default 8 MiB and 16 MiB; `N`, `NK`, `NM`) a file is rotated to `.1`, `.2`, `.3` under a lock.
+
+**A record holds the shape of a command and no values.** `mvn test -T 2` is `mvn test -T <1>`: program, verb, flag names
+and the count of the other arguments, plus the classifier's class and rule. No path, value or free text goes in; an unknown
+event or field is dropped. To find a command later without storing it, the record holds `h`, the first 16 hex digits of
+an HMAC-SHA-256 of the normalised command under a per-machine key (`key` in the state directory, mode 0600, never leaves
+the machine). `HEAVY_LOG=redacted` (or `log_commands = redacted` in the config's `guard.conf`) also stores the command, with
+URL credentials, header values, secret-named options and assignments, `-p` passwords and long token-like runs cut out and
+at most 512 bytes. There is no mode that stores a command whole.
+
+Logging fails open: a directory that cannot be made, a full disk, a FIFO or a symlink in the way, and the job runs
+on; the records are dropped and one line on stderr says so. The module is loaded only by a call that logs, so `heavy 5 true`
+does not compile it.
+
+`heavy log` reads it:
+
+```
+heavy log                       the last 20 records, oldest first
+heavy log -n all --since 2h     every record of the last two hours (90s, 30m, 2h, 7d, a plain number is minutes, or 2026-12-10)
+heavy log --ev quick.misuse     an event; also the part after the dot (misuse) or a prefix (quick.*), comma separated
+heavy log --mine                this Claude Code session; --session claude:ID for another
+heavy log --cmd 'mvn test -T 2' the runs of that command, found by its hash although the log never held the text
+heavy log --class heavy         by the classifier's verdict
+heavy log --summary [--json]    counts per event, class and session instead of lines
+heavy log --json                the records as they are stored; --calls reads calls.jsonl
+```
+
+It reads the rotated files too, skips damaged lines (a torn write) and says how many, and reads from the end of the
+files, so the last records of a log at its cap come back in milliseconds.
+
 ### Leftovers
 
 When a job ends (on its own, by its limit, or on a signal), `heavy` stops what it left behind (TERM, then KILL after
@@ -176,7 +224,9 @@ for t in tests/test_*.sh hooks/test_junk_identity_guard.sh; do bash "$t"; done
 command and its expected verdict per row, with fixtures beside it) and the `classify`, `check-rules` and `trust`
 subcommands. `tests/test_heavy.sh` takes about two minutes and uses its own `HEAVY_DIR`, so it neither waits on nor
 blocks the real queue; run it directly, never under `heavy` (a nested `heavy` would only run the command, not test
-it). `tests/test_mine.sh` needs `node`.
+it). `tests/test_log.sh` (about a minute) runs the unit tests in `tests/log/` (the writer, the shape of a command and the
+redaction, the queries), the concurrency and rotation tests (20 writers of 200 records, rotation under writers),
+fail-open cases, a corpus of fake secrets that must not reach a record, and `--quick`. `tests/test_mine.sh` needs `node`.
 
 ## Known limits
 

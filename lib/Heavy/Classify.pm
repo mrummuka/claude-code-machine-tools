@@ -24,6 +24,8 @@ use Heavy::Tools;
 use Heavy::Resolve;
 
 our $C;    # the state of one classify() call
+our $WORDS;    # the words of the simple command being classified (simple() and leaf() set it): every finding of it keeps them, as its
+               # `words`, which the log reads (Heavy::Shape). `cmd` is these words joined by blanks: the quoting is gone from it.
 my %SEV = (light => 0, unknown => 1, quick => 2, install => 3, heavy => 4, service => 5);
 my %DEF = (heavy => [2, undef, 900], install => [1, undef, 600], quick => [1, undef, 120], service => [1, undef, 3600]);
 my $MAX_DEPTH = 6;
@@ -66,6 +68,7 @@ sub classify {
     my $here = POSIX::getcwd() // '/';
     local $Heavy::Rules::ROOTS = {};      # what one call looks up in the file system is looked up once
     local $Heavy::Resolve::PKGDIRS = {};
+    local $WORDS;
     local $C = { units => $o{units} || $ENV{HEAVY_UNITS} || 4, cfg => $o{config_dir} // Heavy::Rules::config_dir(),
                  cwd => Heavy::Resolve::abspath($here, $o{cwd} // $here), depth => 0, vars => {},
                  heavy_paths => [ grep { defined } ref $o{heavy_path} ? @{$o{heavy_path}} : $o{heavy_path} ], funcs => {}, exported => {}, seen => {}, calling => {}, lay => {}, work => 0, pkgres => {} };
@@ -110,6 +113,7 @@ sub seq { my @r = @_; my $w = 0; $w = $_->{w} > $w ? $_->{w} : $w for @r; return
 sub mk {
     my ($verdict, $h, $reason, $norm, $st) = @_;
     my %f = (verdict => $verdict, reason => $reason, cmd => $norm);
+    $f{words} = [@$WORDS] if $WORDS;
     if (my $d = $DEF{$verdict}) {
         my $w = $h->{w} // $d->[0];
         $f{width} = $w > $C->{units} ? $C->{units} : $w;
@@ -132,11 +136,12 @@ sub summary {
     return { verdict => 'light', reason => 'x:empty', cmd => '', findings => [] } unless @f;
     my @un = grep { $_->{verdict} ne 'wrapped' } @f;
     @un = () if @un < @f && !grep { $_->{verdict} ne 'light' } @un;    # `cd x && heavy 600 mvn test`: all that matters is queued
-    unless (@un) { my ($w) = grep { $_->{verdict} eq 'wrapped' } @f; return { verdict => 'wrapped', reason => $w->{reason}, cmd => $w->{cmd}, findings => \@f } }
+    unless (@un) { my ($w) = grep { $_->{verdict} eq 'wrapped' } @f; return { verdict => 'wrapped', reason => $w->{reason}, cmd => $w->{cmd}, (map { $w->{$_} ? ($_ => $w->{$_}) : () } 'words'), findings => \@f } }
     my $i = 0;
     my ($top) = map { $_->[1] } sort { $SEV{$b->[1]{verdict}} <=> $SEV{$a->[1]{verdict}} || ($b->[1]{width} // 0) <=> ($a->[1]{width} // 0) || $a->[0] <=> $b->[0] }
                 map { [ $i++, $_ ] } @un;
     my %o = (verdict => $top->{verdict}, reason => $top->{reason}, cmd => $top->{cmd}, findings => \@f);
+    $o{words} = $top->{words} if $top->{words};
     if ($DEF{$top->{verdict}}) {
         my $w = $r->{w} > $C->{units} ? $C->{units} : $r->{w};
         $o{width} = $top->{width} > $w ? $top->{width} : $w;
@@ -156,6 +161,7 @@ sub collapse {
     my ($r, $reason, $norm, $st) = @_;
     my $s = summary($r);
     my %f = (verdict => $s->{verdict}, reason => $reason, cmd => $norm, via => $s->{reason});
+    $f{words} = [@$WORDS] if $WORDS;
     @f{qw(width mem limit advice)} = @$s{qw(width mem limit advice)} if $DEF{$s->{verdict}};
     delete @f{grep { !defined $f{$_} } keys %f};
     $f{has_limit} = 1 if $st && $st->{limit};
@@ -301,6 +307,7 @@ sub forges { my ($n, $v) = @_; return $FORGE{$n} || ($n eq 'HEAVY_ENFORCE' && $v
 sub simple {
     my ($w, $st) = @_;
     charge(10);
+    local $WORDS = [ map { $_->{s} } @$w ];
     local $C->{nest} = ($C->{nest} // 0) + 1;
     charge(1e9) if $C->{nest} > $MAX_NEST;
     my $guard;
@@ -389,6 +396,7 @@ sub leaf {
     my @args = map { $_->{s} } @$w[1 .. $#$w];
     ($nh, @args) = Heavy::Tools::normalise($nh, @args);
     my $norm = join ' ', $nh, @args;
+    local $WORDS = [$nh, @args];
     my $L = layers();
     my $own = Heavy::Rules::find($L->{repo_trusted}, $norm) // Heavy::Rules::find($L->{user}, $norm);
     charge_rules();

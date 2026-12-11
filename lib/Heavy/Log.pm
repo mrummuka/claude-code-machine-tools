@@ -41,6 +41,7 @@ my @FIELDS = (
     [nested => 'b'], [load => 'n'], [mem_used => 'n'], [pressure => 's'], [swapout_rate => 'n'], [thermal => 's'], [units_used => 'n'],
     [waiting => 'n'], [busy => 'b'], [busy_why => 's'], [decision => 's'], [held_s => 'n'], [source => 's'], [lease => 's'], [pool => 'n'],
     [outer => 'n'], [reason => 's'], [until => 'n'], [ids => 'a'], [project => 's'], [path => 's'], [sha => 's'],
+    [advice => 'a'], [bg => 'b'],
 );
 my %TYPE  = map { $_->[0] => $_->[1] } @FIELDS;
 my @ORDER = map { $_->[0] } @FIELDS;
@@ -52,11 +53,15 @@ my @COMMAND = qw(prog sub flags argc shape ncmd class rule h cmd);
 # own rows (job.* lifecycle events, held.*, probes ...) when their emitters exist.
 our %EVENTS;
 {
-    my $guard = [qw(dur_ms)];
+    # What the guard (docs/design/guard-hook.md) records of a call: reason is the code of the rule that decided (heavy, install,
+    # service, service-foreground, quick-nolimit, quick-width, quick-rate, self-trust, self-guard), advice the codes of what a
+    # passed call could do better (width, workers), width and limit what the guard would reserve (or the call declared), bg
+    # whether the call ran in the background.
+    my $guard = [qw(tool_use_id reason advice overrides width limit bg dur_ms)];
     my %e = (
-        'guard.pass' => [1, @$guard], 'guard.would_deny' => [1, qw(suggestion_shape dur_ms)], 'guard.deny' => [1, qw(suggestion_shape dur_ms)],
+        'guard.pass' => [1, @$guard], 'guard.would_deny' => [1, @$guard, 'suggestion_shape'], 'guard.deny' => [1, @$guard, 'suggestion_shape'],
         'guard.rewrite' => [1, @$guard], 'guard.rewrite_denied' => [1, @$guard], 'guard.mode' => [0, qw(mode prev)],
-        'guard.error' => [0, qw(stage error)],
+        'guard.error' => [0, qw(stage error tool_use_id)],
         'launch' => [0, qw(agent_type nested load mem_used pressure swapout_rate thermal power battery_pct low_power units_used waiting busy busy_why)],
         'gate.launch' => [0, qw(decision held_s why agent_type)], 'gate.busy' => [0, 'why'], 'gate.calm' => [0, 'why'],
         'probe.error' => [0, qw(source error)], 'probe.mismatch' => [0, qw(source error)],
@@ -380,6 +385,35 @@ sub quick_misuse {
     push @why, 'wall' if $wall > $max_wall;
     push @why, 'cores' if $wall >= 1 && $cores > $max_cores;
     return join ',', @why;
+}
+
+# The whole seconds since the start record of a call (call.start in calls.jsonl, found by its tool_use_id in the last 1 MiB), or
+# undef when there is none. The ids are Claude Code's own, so the match is on the text of the line.
+sub call_duration {
+    my ($id, %o) = @_;
+    return undef unless defined $id && $id =~ /^[\w-]{1,100}\z/;
+    my $path = state_dir() . '/' . $FILE{calls};
+    sysopen(my $h, $path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) or return undef;
+    return undef unless -f $h;
+    my $size = -s $h;
+    my $from = $size > 1048576 ? $size - 1048576 : 0;
+    sysseek($h, $from, 0);
+    my ($buf, $got) = ('', 0);
+    while ($got < 1048576 && (my $n = sysread($h, $buf, 65536, length $buf))) { $got += $n }
+    close $h;
+    my $needle = qq("tool_use_id":) . str($id, 100);
+    my $at = rindex($buf, $needle);
+    while ($at >= 0) {
+        my $s = rindex($buf, "\n", $at) + 1;
+        my $e = index($buf, "\n", $at);
+        my $line = substr($buf, $s, ($e < 0 ? length $buf : $e) - $s);
+        if ($line =~ /^\{"t":(\d+(?:\.\d+)?),"ev":"call\.start"/) {
+            my $d = ($o{now} // time) - $1;
+            return $d < 0 ? 0 : int($d);
+        }
+        $at = $at > 0 ? rindex($buf, $needle, $at - 1) : -1;
+    }
+    return undef;
 }
 
 # --- the --quick rate limit (heavy-v2.md 5.4) --------------------------------------------------------------------------------

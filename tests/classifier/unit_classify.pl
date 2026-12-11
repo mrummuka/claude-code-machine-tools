@@ -190,10 +190,10 @@ is(c('perl -e \'alarm 600; exec @ARGV\' mvn test')->{findings}[0]{cmd}, 'mvn tes
 {
     my $line = 'cd app && FOO=1 mvn test | tee log';
     my ($mvn) = grep { $_->{verdict} eq 'heavy' } @{ c($line)->{findings} };
-    is(join(',', @{ $mvn->{at} || [] }), index($line, 'mvn') . ',mvn', 'a finding has the offset and text of its first word (after the assignments)');
+    is(join(',', @{ $mvn->{at} || [] }), index($line, 'mvn') . ',mvn,' . (index($line, 'test') + 4), 'a finding has the offset and text of its first word (after the assignments), and where its last word ends');
     my $q = "x && sudo  'mvn' test";
     my ($f) = grep { $_->{verdict} eq 'heavy' } @{ c($q)->{findings} };
-    is(join(',', @{ $f->{at} || [] }), index($q, 'sudo') . ',sudo', 'the first word of the segment is the wrapper, not what it wraps');
+    is(join(',', @{ $f->{at} || [] }), index($q, 'sudo') . ',sudo,' . length($q), 'the first word of the segment is the wrapper, not what it wraps');
     ($f) = grep { $_->{verdict} eq 'heavy' } @{ c(q{sh -c 'mvn test'})->{findings} };
     ok(!$f->{at}, 'a command inside a string given to a shell has no offset in the line');
     ($f) = grep { $_->{verdict} eq 'heavy' } @{ c('f() { mvn test; }; f')->{findings} };

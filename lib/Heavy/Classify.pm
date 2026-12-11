@@ -24,8 +24,9 @@ use Heavy::Tools;
 use Heavy::Resolve;
 
 our $C;    # the state of one classify() call
-our $AT;    # [offset, raw text] of the first word of the simple command being classified, when it is in the line as given (not in a
-            # script, a function or a string passed to a shell): where the guard puts `heavy ...` in the line it suggests
+our $AT;    # [offset of the first word, its text, offset after the last word] of the simple command being classified, when it is in
+            # the line as given (not in a script, a function or a string passed to a shell): where the guard puts `heavy ...` in the
+            # line it suggests, and a flag the tool lacks
 our $WORDS;    # the words of the simple command being classified (simple() and leaf() set it): every finding of it keeps them, as its
                # `words`, which the log reads (Heavy::Shape). `cmd` is these words joined by blanks: the quoting is gone from it.
 my %SEV = (light => 0, unknown => 1, quick => 2, install => 3, heavy => 4, service => 5);
@@ -319,7 +320,7 @@ sub simple {
     my ($w, $st) = @_;
     charge(10);
     local $WORDS = [ map { $_->{s} } @$w ];
-    local $AT = $C->{depth} == 1 && !%{$C->{calling}} && defined $w->[0]{at} ? [ $w->[0]{at}, $w->[0]{raw} ] : undef;
+    local $AT = $C->{depth} == 1 && !%{$C->{calling}} && defined $w->[0]{at} && defined $w->[-1]{at} ? [ $w->[0]{at}, $w->[0]{raw}, $w->[-1]{at} + length $w->[-1]{raw} ] : undef;
     local $C->{nest} = ($C->{nest} // 0) + 1;
     charge(1e9) if $C->{nest} > $MAX_NEST;
     my $guard;

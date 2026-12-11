@@ -186,14 +186,16 @@ check "observe: heavy guard off is denied, reason self-guard" "$(dec permissionD
 ln -s "$BIN" "$T/work/h"
 for c in 'heavy  trust' 'command heavy trust' 'env X=1 heavy guard off' "sh -c 'heavy guard off'" '/opt/x/bin/heavy guard observe' './bin/heavy guard off' 'cd x && heavy trust' \
          'sudo -u me heavy guard enforce' "heavy 'guard' off" "eval 'heavy trust'" 'timeout 5 heavy trust' 'nohup heavy guard off' 'mvn test && heavy trust' \
-         './h trust' "$T/work/h guard off" 'heavy -w 1 60 heavy guard off' 'FOO=1 heavy trust ~/repo'; do
+         './h trust' "$T/work/h guard off" 'heavy -w 1 60 heavy guard off' 'FOO=1 heavy trust ~/repo' \
+         '/usr/bin/env heavy trust' '/usr/bin/sudo heavy trust' '/usr/bin/timeout 5 heavy trust' '/usr/bin/env -i X=1 heavy trust' '/usr/bin/nohup heavy guard off' \
+         './sudo heavy trust' '/usr/bin/env ./h trust' '/usr/bin/env /opt/x/bin/heavy guard observe'; do
   for m in observe enforce; do
     printf 'mode = %s\n' "$m" >"$HEAVY_CONFIG_DIR/guard.conf"
     pay "$c"; run
     check "$m: '$c' is denied" "$(dec permissionDecision)" deny
   done
 done
-for c in 'heavy guard report' 'heavy guard status' 'heavy guard' 'echo heavy trust' 'grep -r "heavy trust" docs' 'git commit -m "heavy guard off"' 'cat heavy trust' 'heavy 5 echo heavy trust' 'heavy log' 'heavy trustworthy' 'ls ./h'; do
+for c in '/usr/bin/echo heavy trust' '/usr/bin/env echo heavy trust' '/bin/cat heavy guard off' 'heavy guard report' 'heavy guard status' 'heavy guard' 'echo heavy trust' 'grep -r "heavy trust" docs' 'git commit -m "heavy guard off"' 'cat heavy trust' 'heavy 5 echo heavy trust' 'heavy log' 'heavy trustworthy' 'ls ./h'; do
   printf 'mode = observe\n' >"$HEAVY_CONFIG_DIR/guard.conf"
   pay "$c"; run
   check "observe: '$c' is not denied" "$(dec permissionDecision)" "-"

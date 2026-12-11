@@ -46,22 +46,23 @@ sub decide {
 }
 
 # `heavy trust` and `heavy guard enforce|observe|off` anywhere in a command (an agent does not change its own guard, or decide
-# which rules count). A speed bump, not a security boundary (heavy-v2.md 5.2). Returns the code or undef. The rule: any word of a
-# finding that names this checkout's heavy or heavy-guard (by its basename, by a path that resolves to the file, relative paths from
-# the call's directory included, or by a name found on the PATH that is a link to it) followed by `trust`, or by `guard` and a mode
-# switch. The classifier has already taken the wrappers (`env`, `sudo`, `command`, `sh -c` ...) apart, so the words are the real
-# command's own words after the wrapper. Words a command is called with, such as `echo heavy trust`, are not heads: they follow a
-# head that is not a wrapper.
+# which rules count). A speed bump, not a security boundary (heavy-v2.md 5.2). Returns the code or undef. The rule: a word of a
+# finding that is followed by `trust`, or by `guard` and a mode switch, and names this checkout's heavy or heavy-guard (by its
+# basename, by a path that resolves to the file, relative paths from the call's directory included, or by a name found on the PATH
+# that is a link to it; the file is looked up only for a word that is followed so). The first word of the finding is the command
+# or a wrapper (`env`, `sudo`, `timeout` ... , also by a path: its basename counts, so `/usr/bin/env` and `./sudo` are wrappers);
+# after a wrapper any word may be the head, after another command none is: words a command is called with, such as
+# `echo heavy trust`, are not heads.
 sub self_protection {
     my ($f, $cwd, $root) = @_;
     my @w = ref $f->{words} eq 'ARRAY' ? @{ $f->{words} } : ();
     require Heavy::Classify;
-    my $wrapped = @w && Heavy::Classify::is_wrapper($w[0]);
+    my $wrapped = @w && Heavy::Classify::is_wrapper(($w[0] =~ m{([^/]*)\z})[0]);
     for my $i (0 .. $#w - 1) {
         last if $i && !$wrapped;
-        next unless $w[$i] =~ m{(?:^|/)heavy\z} || is_heavy_path($w[$i], $cwd, $root);
-        return 'self-trust' if $w[ $i + 1 ] eq 'trust';
-        return 'self-guard' if $w[ $i + 1 ] eq 'guard' && $i + 2 <= $#w && $w[ $i + 2 ] =~ /^(?:enforce|observe|off)\z/;
+        my $code = $w[ $i + 1 ] eq 'trust' ? 'self-trust'
+                 : $w[ $i + 1 ] eq 'guard' && $i + 2 <= $#w && $w[ $i + 2 ] =~ /^(?:enforce|observe|off)\z/ ? 'self-guard' : next;
+        return $code if $w[$i] =~ m{(?:^|/)heavy\z} || is_heavy_path($w[$i], $cwd, $root);
     }
     return undef;
 }

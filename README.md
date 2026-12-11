@@ -93,7 +93,7 @@ mentions `heavy` in its command line does not qualify.
 ### Classifying a command
 
 `heavy classify` says what a shell command line would be to `heavy`, without running it. The classifier is the base of
-the guard and the log that come later; for now it is a command you can run and a table you can edit.
+the guard hook (below) and the log; it is also a command you can run and a table you can edit.
 
 ```
 $ heavy classify -- 'git status | grep M; ./mvnw -T 2 verify'
@@ -135,7 +135,7 @@ job it is charged one unit of the job's lease; a forged `HEAVY_HELD` makes it no
 It is audited, not free. Each run is written to the decisions log (`job.quick`). A run that took more than 30 s of wall
 time or averaged more than 1.5 cores (counted from a second of wall time on) is logged as `quick.misuse` and prints
 `heavy: this was not quick: next time use heavy -w N <seconds> <command>`. `Heavy::Log::quick_allowed(SESSION)` reads the
-last 256 KiB of the log and says whether a session is still within `HEAVY_QUICK_PER_HOUR` (default 20) runs an hour and at most three misuses; it is there for the guard that comes later, and nothing calls it yet.
+last 256 KiB of the log and says whether a session is still within `HEAVY_QUICK_PER_HOUR` (default 20) runs an hour and at most three misuses; the guard hook calls it for every `heavy --quick` it sees.
 
 ### The decisions log
 
@@ -171,6 +171,60 @@ heavy log --json                the records as they are stored; --calls reads ca
 
 It reads the rotated files too, skips damaged lines (a torn write) and says how many, and reads from the end of the
 files, so the last records of a log at its cap come back in milliseconds.
+
+### The guard hook
+
+`bin/heavy-guard` is a hook for an agent's shell calls (Claude Code `PreToolUse` and `PostToolUse` on the `Bash` tool). It
+reads the call as JSON on stdin, classifies the command with the classifier above, and decides by the table in
+[`docs/design/guard-hook.md`](docs/design/guard-hook.md) section 3: a `heavy`, `install` or `service` command that is not
+queued, or a `quick` one with no time limit, is one the guard would refuse, with the command to run instead.
+
+```
+"hooks": {
+  "PreToolUse":  [{"matcher": "Bash", "hooks": [{"type": "command", "command": "/path/to/claude-code-machine-tools/bin/heavy-guard --agent claude", "timeout": 5}]}],
+  "PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "/path/to/claude-code-machine-tools/bin/heavy-guard --agent claude --post", "timeout": 5, "async": true}]}]
+}
+```
+
+(`install.sh` and a plugin that wire this come later; for now the two entries above are the install.)
+
+**It starts in observe mode: it never denies and never says a word to the agent.** For every call the prefilter matches it logs
+`guard.would_deny` (or `guard.pass`) to the decisions log: the verdict, the rule, the reason code, the shape of the command, and
+the shape of the command it would have suggested. For every Bash call, matched or not, it logs a start record to `calls.jsonl`
+(`call.start`: the call id, the session, whether the prefilter matched, the program name), and the async post hook logs the end
+(`call.end`: the duration, the exit code when the payload has one, and for a call that took 30 s or more, the shape of the
+command). Nothing of a command's values is logged, in either file. `heavy log --calls` reads them.
+
+```
+heavy guard                          the mode, and where it is set
+heavy guard report [--since 7d]      what the guard saw: calls, passes, would-denies by rule (or --by session|class|head), whether
+                  [--by ...] [--fp]  the agent ran the wrapped form afterwards; --fp adds the review of would-denies that finished
+                  [--json]           in under 10 s (false-positive candidates, each with a rule line to consider) and of calls of
+                                     30 s or more that were called light (false-negative candidates); the evidence checklist last
+heavy report fn [--since 30d]        the false-negative candidates alone, with a corpus row for each
+heavy guard enforce [--force]        the guard denies; refused until the checklist is met, unless --force
+heavy guard observe | off            back to logging only, or to doing nothing at all
+```
+
+The mode lives in `guard.conf` in the config directory (`mode = observe|enforce|off`; `HEAVY_GUARD_MODE` overrides it for one
+process, for tests). A missing, unreadable, binary or oversized file, or any other word, means observe: a damaged file can never
+turn enforcement on. `observe_hint = yes` adds the suggestion to the call as a note (no decision). Every change by `heavy guard
+...` is logged as `guard.mode` with the mode before. The guard also refuses (denies in enforce mode, logs a would-deny in observe
+mode) a call that contains `heavy trust` or `heavy guard enforce|observe|off`: an agent does not change its own guard (a speed bump,
+not a security boundary).
+
+In enforce mode the deny message is one line of why, the command to run (the agent's own text with `heavy -w N T` put in front of
+each segment that needs the queue, and the worker flag its tool lacks after it), and at most three lines of options (run it in
+the background when the queue's wait and the limit outlast the call's timeout; what exit 75 and 142 mean).
+
+**It fails open.** Malformed input, a missing module, a classifier that dies, a log that cannot be written, a limit that is hit:
+the call goes on, exit 0, nothing on stdout, at most one line on stderr, and a `guard.error` record when the log can be
+written. A hang ends at a 3 s alarm. The fast path (a call the prefilter clears) loads only `strict`, `warnings`, `Fcntl` and a
+few small modules of `lib/Heavy`: no JSON parser, no `POSIX`, no `Time::HiRes`, no child process. The prefilter is one regex of
+every word that can start work the classifier knows (the built-in heads, the user's rules and the trusted repository rules), kept
+in `prefilter` in the config directory and made again when a rules file or the code is newer; a call from a repository that has
+its own `.heavy/rules` always goes on to the classifier, since an untrusted file may tighten. `tests/bench_guard.sh` measures
+the latency against a bare `perl -e1`.
 
 ### Leftovers
 
@@ -226,7 +280,11 @@ subcommands. `tests/test_heavy.sh` takes about two minutes and uses its own `HEA
 blocks the real queue; run it directly, never under `heavy` (a nested `heavy` would only run the command, not test
 it). `tests/test_log.sh` (about a minute) runs the unit tests in `tests/log/` (the writer, the shape of a command and the
 redaction, the queries), the concurrency and rotation tests (20 writers of 200 records, rotation under writers),
-fail-open cases, a corpus of fake secrets that must not reach a record, and `--quick`. `tests/test_mine.sh` needs `node`.
+fail-open cases, a corpus of fake secrets that must not reach a record, and `--quick`. `tests/test_guard.sh` (about 15 s) drives `bin/heavy-guard` with hook payloads: every row of the decision table in observe and
+enforce mode, the settings file, malformed input and every fail-open path, the hot path counted (modules loaded, children
+started), the calls log, 12 guards writing at once, a corpus of fake secrets that must not reach either log or any report, and
+`heavy guard`; `tests/guard/unit_report.pl` checks the reports against golden files (`GOLDEN=update` rewrites them).
+`tests/test_mine.sh` needs `node`.
 
 ## Known limits
 

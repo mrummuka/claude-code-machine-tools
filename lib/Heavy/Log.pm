@@ -57,7 +57,7 @@ our %EVENTS;
     # service, service-foreground, quick-nolimit, quick-width, quick-rate, self-trust, self-guard), advice the codes of what a
     # passed call could do better (width, workers), width and limit what the guard would reserve (or the call declared), bg
     # whether the call ran in the background.
-    my $guard = [qw(tool_use_id reason advice overrides width limit bg dur_ms)];
+    my $guard = [qw(tool_use_id agent_type reason advice overrides width limit bg dur_ms)];
     my %e = (
         'guard.pass' => [1, @$guard], 'guard.would_deny' => [1, @$guard, 'suggestion_shape'], 'guard.deny' => [1, @$guard, 'suggestion_shape'],
         'guard.rewrite' => [1, @$guard], 'guard.rewrite_denied' => [1, @$guard], 'guard.mode' => [0, qw(mode prev why)],
@@ -78,7 +78,7 @@ our %EVENTS;
         'container.detached' => [0, qw(ids project)], 'container.stopped' => [0, qw(ids project)],
         'trust.add' => [0, qw(path sha)], 'trust.invalid' => [0, qw(path sha)], 'report.summary' => [0],
         'log.mode' => [0, qw(mode prev)],
-        'call.start' => [0, qw(tool_use_id pre prog), file => 'calls'], 'call.end' => [1, qw(tool_use_id dur rc), file => 'calls'],
+        'call.start' => [0, qw(tool_use_id agent_type pre prog), file => 'calls'], 'call.end' => [1, qw(tool_use_id dur rc), file => 'calls'],
     );
     for my $ev (keys %e) {
         my ($cmd, @f) = @{ $e{$ev} };

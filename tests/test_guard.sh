@@ -101,6 +101,8 @@ deny_case "two heavy commands in one line are both wrapped" 'mvn test && pytest 
 deny_case "an assignment before the program stays before heavy" 'CI=1 mvn test' 'CI=1 heavy -w 3 1800 mvn test -T 3'
 deny_case "a redirection stays after the flag" 'mvn test > out.log 2>&1' 'heavy -w 3 1800 mvn test -T 3 > out.log 2>&1'
 deny_case "a flag the tool already has is not added (and sets the width)" 'mvn -T 2 test' 'heavy -w 2 1800 mvn -T 2 test'
+deny_case "a flag is not added after --" 'mvn test -- foo' 'heavy -w 3 1800 mvn test -- foo'
+check "enforce: ... the command line is exactly that" "$(dec permissionDecisionReason | sed -n 3p)" "  heavy -w 3 1800 mvn test -- foo"
 deny_case "a command inside a string given to a shell is suggested as its own words" 'bash -c "mvn test"' 'heavy -w 3 1800 mvn test -T 3'
 deny_case "a command and a script in one line: the line goes to sh -c" 'cd x && bash -c "mvn test"' "heavy -w 3 1800 sh -c 'cd x && bash -c \"mvn test\"'"
 deny_case "install" 'npm ci' 'heavy -w 1 600 npm ci'
@@ -225,6 +227,7 @@ pay 'review the code' tool=Agent; run
 check "an Agent (subagent launch) call: ignored, no record" "$RC/$OUT/$(ls "$S" 2>/dev/null | grep -c jsonl)" "0//0"
 pay 'mvn test' agent=agent-7 id=toolu_sub1; run
 check "a Bash call made inside a subagent is guarded like any other" "$(jf "$D" reason guard.would_deny)" heavy
+check "... and the kind of subagent is logged" "$(jf "$D" agent_type guard.would_deny)/$(jf "$C" agent_type call.start)" "general-purpose/general-purpose"
 pay 'mvn test' bg=1 timeout=600000 id=toolu_t1; run
 check "the call's own flags are read: background" "$(jf "$D" bg guard.would_deny)" 1
 printf '%s' '{"tool_name":"Bash","tool_input":{"description":"x"},"session_id":"s","tool_use_id":"toolu_nocmd"}' >"$T/nocmd"; run "$T/nocmd"
@@ -369,6 +372,18 @@ pay 'ls' event=post id=toolu_c2; printf '%s' 'not json' | "$GUARD" --agent claud
 "$GUARD" --bogus <"$T/pay" >"$T/o" 2>"$T/e"; check "an unknown option: exit 0, nothing on stdout" "$?/$(cat "$T/o")" "0/"
 "$GUARD" <"$T/pay" >"$T/o" 2>"$T/e"; check "no arguments: exit 0" "$?" 0
 
+# run through a symlink (the installed form), the guard finds its library
+ln -s "$GUARD" "$T/linked-guard"; fresh link2
+pay 'mvn test' id=toolu_ln1; OUT=$("$T/linked-guard" --agent claude <"$T/pay" 2>"$T/err"); RC=$?
+check "run through a symlink: exit 0, silent, and the decision is logged" "$RC/$OUT/$(cat "$T/err")/$(jf "$D" reason guard.would_deny)" "0///heavy"
+# rotation under guards: a small log limit, every line of every generation still parses
+fresh rotg
+pids=""
+for i in 1 2 3 4; do ( for j in $(seq 25); do perl "$ROOT/tests/guard/mkpayload.pl" 'mvn test' id="toolu_r${i}_$j" session="sess-$i" | HEAVY_LOG_MAX=6K perl -e 'alarm shift; exec @ARGV' 20 "$GUARD" --agent claude >/dev/null 2>&1; done ) & pids="$pids $!"; done
+wait $pids
+[ "$(ls "$S" | grep -c "jsonl\.[123]")" -ge 1 ]; check "4 guards x 25 calls under a 6 KiB log limit: the log rotated" "$?" 0
+check "... and every line of every generation parses" "$(cat "$S"/*.jsonl* 2>/dev/null | perl -MJSON::PP -e 'my ($n, $bad) = (0, 0); while (<STDIN>) { next unless /\S/; $n++; $bad++ unless eval { decode_json($_) } } print $n > 100 ? "$bad bad" : "only $n lines"')" "0 bad"
+
 # --- many guards at once: no record torn, none lost --------------------------------------------------------------------------------
 fresh conc
 pids=""
@@ -456,6 +471,7 @@ H guard observe
 check "guard observe: changes the file whatever the override says" "$(grep -c '^mode = observe$' "$HEAVY_CONFIG_DIR/guard.conf")" 1
 unset HEAVY_GUARD_MODE
 H guard bogus; check "guard: an unknown subcommand: exit 2 and the usage" "$RC/$(printf '%s' "$ERR" | grep -c usage)" "2/1"
+printf 'mode = banana\n' >"$HEAVY_CONFIG_DIR/guard.conf"; H guard status; has "guard status: an unknown mode in the file is shown as observe" "$OUT" "mode observe"; printf 'mode = observe\n' >"$HEAVY_CONFIG_DIR/guard.conf"
 H guard enforce --bogus; check "guard enforce: an unknown argument: exit 2" "$RC" 2
 H guard observe --force; check "guard observe --force: not an option, exit 2" "$RC" 2
 H report; check "report: no report named: exit 2" "$RC" 2

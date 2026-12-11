@@ -78,6 +78,15 @@ for my $kind (qw(ready young)) {
     is(join('', map { $_->{met} ? 1 : 0 } @$r), '00110', 'young: the first two items and item 5 fail (a few days of little data); the others hold vacuously');
     like((grep { $_->{n} == 5 } @$r)[0]{detail}, qr/not measurable/, '... and item 5 says it cannot be measured');
 }
+# a checklist item fails on its own when its figure is off
+{
+    for my $c (['ready-fp', '11011', 'ready, but 6 of 40 would-denies finished in under 10 s: only item 3 fails'], ['ready-overrun', '11110', 'ready, but 5 of 20 jobs overran: only item 5 fails']) {
+        $ENV{HEAVY_STATE_DIR} = "$T/state.$c->[0]"; Heavy::Log::reset();
+        Fixture::make($ENV{HEAVY_STATE_DIR}, $c->[0], $NOW);
+        my $r = Heavy::GuardReport::readiness(Heavy::GuardReport::collect(since => $NOW - 30 * 86400, now => $NOW));
+        is(join('', map { $_->{met} ? 1 : 0 } @$r), $c->[1], $c->[2]);
+    }
+}
 # a log with a damaged line, a wrong-shaped record and records out of time order
 {
     $ENV{HEAVY_STATE_DIR} = "$T/state.dmg"; Heavy::Log::reset();

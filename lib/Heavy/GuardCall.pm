@@ -125,7 +125,7 @@ sub call {
         my ($wf) = grep { $_->{verdict} eq 'wrapped' } @{ $r->{findings} || [] };
         ($w, $l) = ($wf->{declared_width}, $wf->{declared_limit}) if $wf;
     }
-    Heavy::Log::event($ev, %$f, sess => $ctx->{sess}, cwd => $cwd, tool_use_id => $ctx->{id}, reason => $d->{code}, advice => @advice ? \@advice : undef,
+    Heavy::Log::event($ev, %$f, sess => $ctx->{sess}, cwd => $cwd, tool_use_id => $ctx->{id}, agent_type => $ctx->{agent_type}, reason => $d->{code}, advice => @advice ? \@advice : undef,
                       overrides => @{ $d->{overrides} } ? $d->{overrides} : undef, width => $w, limit => $l, bg => $bg, suggestion_shape => $msg ? $msg->{shape} : undef,
                       dur_ms => sprintf('%.1f', (Time::HiRes::time() - $t0) * 1000));
 

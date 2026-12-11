@@ -89,6 +89,7 @@ sub body {
     my ($sid) = $raw =~ /"session_id"\s*:\s*"([\w-]{1,100})"/;
     my $sess = defined $sid ? "claude:$sid" : 'none';
     my ($cwd) = $raw =~ m{"cwd"\s*:\s*"(/[^"\\]{0,500})"};
+    my ($atype) = $raw =~ /"agent_type"\s*:\s*"([\w:.-]{1,40})"/;    # set when the call is made inside a subagent
     %CTX = (tool_use_id => $id, sess => $sess, cwd => $cwd);
     return post($root, $raw, $id, $sess, $cwd, $conf) if $post;
 
@@ -104,11 +105,11 @@ sub body {
 
     $STAGE = 'log';
     fault('log');
-    Heavy::Log::event('call.start', sess => $sess, cwd => $cwd, tool_use_id => $id, pre => $pre, prog => $prog);
+    Heavy::Log::event('call.start', sess => $sess, cwd => $cwd, tool_use_id => $id, pre => $pre, prog => $prog, agent_type => $atype);
     return undef unless $pre;
 
     require Heavy::GuardCall;
-    return Heavy::GuardCall::call({ raw => $raw, conf => $conf, config => $config, root => $root, id => $id, sess => $sess, cwd => $cwd, fault => \&fault });
+    return Heavy::GuardCall::call({ raw => $raw, conf => $conf, config => $config, root => $root, id => $id, sess => $sess, cwd => $cwd, agent_type => $atype, fault => \&fault });
 }
 
 # A repository's own rules can tighten a command whose head no other rule names, and the prefilter cannot know which repository

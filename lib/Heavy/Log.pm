@@ -54,7 +54,7 @@ my @COMMAND = qw(prog sub flags argc shape ncmd class rule h hi cmd);
 our %EVENTS;
 {
     # What the guard (docs/design/guard-hook.md) records of a call: reason is the code of the rule that decided (heavy, install,
-    # service, service-foreground, quick-nolimit, quick-width, quick-rate, self-trust, self-guard), advice the codes of what a
+    # service, service-foreground, quick-nolimit, quick-width, quick-rate, override, self-trust, self-guard), advice the codes of what a
     # passed call could do better (width, workers), width and limit what the guard would reserve (or the call declared), bg
     # whether the call ran in the background.
     my $guard = [qw(tool_use_id agent_type reason advice overrides width limit bg dur_ms)];

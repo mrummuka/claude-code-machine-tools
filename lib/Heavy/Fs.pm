@@ -1,6 +1,7 @@
 # Heavy::Fs: what every piece of heavy's state shares: it is for its owner only (tighten), text in it is one line (one_line),
-# and where it lives (state_dir, config_dir). The guard's fast path loads this and nothing more of the library. Loaded by bin/heavy on every start (the queue's files) and by Heavy::Log and Heavy::Redact (the decisions log),
-# so it stays this small. Core Perl only.
+# and where it lives (state_dir, config_dir, token_like, prog_name). Loaded by bin/heavy on every start (the queue's files) and by
+# Heavy::Log and Heavy::Redact (the decisions log), so it stays this small. The guard's fast path loads, besides this, only Heavy::Guard,
+# Heavy::GuardConf, Heavy::Log and Heavy::Prefilter (and strict, warnings, Fcntl). Core Perl only.
 package Heavy::Fs;
 use strict;
 use warnings;

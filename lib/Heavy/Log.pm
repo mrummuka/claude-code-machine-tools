@@ -368,9 +368,8 @@ sub keyed_hash {
 # whatever it says). Anything else is the shape only: there is no mode that keeps the text whole.
 sub redacted_mode {
     return $ENV{HEAVY_LOG} eq 'redacted' ? 1 : 0 if defined $ENV{HEAVY_LOG} && length $ENV{HEAVY_LOG};
-    require Heavy::Rules;
-    my $conf = Heavy::Rules::slurp(Heavy::Fs::config_dir() . '/guard.conf') // return 0;
-    return $conf =~ /^[ \t]*log_commands[ \t]*=[ \t]*redacted[ \t]*$/m ? 1 : 0;
+    require Heavy::GuardConf;    # the file's one reader: its first-line, comment and damaged-file rules
+    return (Heavy::GuardConf::load(Heavy::Fs::config_dir(), file_only => 1)->{log_commands} // '') eq 'redacted' ? 1 : 0;
 }
 
 # The shape, class, rule and hash fields of a command (a string or a list of words), for event(): Heavy::Shape.

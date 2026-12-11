@@ -11,6 +11,7 @@ use Heavy::Log;
 use Heavy::LogRead;
 
 my $SLACK = 3600;       # a record may be this much out of order with its file
+my $RUN = 200;          # the scan, newest first, ends after this many records in a row older than the window (one stray old record is not the end)
 my $WINDOW = 3600;      # a wrapped call within this long of a would-deny is "the agent ran the wrapped form"
 our %BUDGET = (p95_ms => 40);    # section 4: heavy-looking calls p95 40 ms (60 with a package.json resolution)
 
@@ -20,13 +21,15 @@ sub scan {
     require JSON::PP;
     my $js = JSON::PP->new->utf8;
     my $unreadable = '';
+    my $old_run = 0;
     for my $file (reverse grep { -e $_ || -l $_ } Heavy::Log::generation_paths($which)) {
         last if $since && ((stat $file)[9] // 0) < $since;
         Heavy::LogRead::each_line_reverse($file, \$unreadable, sub {
             my ($line) = @_;
             unless ($line =~ /^\{"t":(\d+(?:\.\d+)?),"ev":"([^"]*)"/) { $$damaged++ if $damaged && $line =~ /\S/; return 1 }
             my ($t, $ev) = ($1, $2);
-            return 0 if $since && $t < $since - $SLACK;
+            if ($since && $t < $since - $SLACK) { return $old_run++ >= $RUN ? 0 : 1 }
+            $old_run = 0;
             return 1 if $since && $t < $since;
             my $hit = 0;
             for my $n (@$needles) { if (index($line, $n) >= 0) { $hit = 1; last } }
@@ -48,6 +51,7 @@ sub collect {
     my $damaged = 0;
     scan('decisions', $since, ['"ev":"guard.', '"ev":"job.overrun"', '"ev":"job.end"'], sub {
         my ($r) = @_;
+        $r->{t} = $now if defined $r->{t} && $r->{t} > $now;    # a record from the future (a clock set ahead) is of now: it must not stretch the span
         my $ev = $r->{ev};
         if ($ev eq 'job.end') { $d{job_end}++; return }
         if ($ev eq 'job.overrun') { $d{job_overrun}++; return }
@@ -64,6 +68,7 @@ sub collect {
     }, \$damaged);
     scan('calls', $since, ['"ev":"call.start"', '"ev":"call.end"'], sub {
         my ($r) = @_;
+        $r->{t} = $now if defined $r->{t} && $r->{t} > $now;
         if ($r->{ev} eq 'call.start') { $d{starts}++; $d{matched_starts}++ if $r->{pre}; note_time(\%d, $r->{t}); return }
         $d{ends}{ $r->{tool_use_id} } = $r->{dur} if defined $r->{tool_use_id} && defined $r->{dur};
         push @{ $d{long} }, $r if defined $r->{dur} && $r->{dur} >= 30 && defined $r->{class};

@@ -98,6 +98,33 @@ for my $kind (qw(ready young)) {
     is($rc, 0, 'a log with damaged lines: the report still exits 0');
     like($out, qr/1 damaged line skipped/, '... and says how many lines it skipped');
 }
+# one record out of time order (a clock set back) does not end the scan; a record from the future is clamped to now
+{
+    $ENV{HEAVY_STATE_DIR} = "$T/state.ooo"; Heavy::Log::reset();
+    mkdir $ENV{HEAVY_STATE_DIR};
+    my @l;
+    for my $i (0 .. 49) {
+        push @l, Fixture::rec($NOW - 5 * 86400 + $i * 3600, 'guard.would_deny', sess => 'claude:a', class => 'heavy', rule => 'b:mvn', shape => 'mvn test <0>', reason => 'heavy', tool_use_id => "toolu_o$i");
+        push @l, Fixture::rec($NOW - 100 * 86400, 'guard.pass', sess => 'claude:a', class => 'light') if $i == 25;    # an old record in the middle
+    }
+    open my $h, '>', "$ENV{HEAVY_STATE_DIR}/decisions.jsonl" or die;
+    print $h @l;
+    close $h;
+    my $d = Heavy::GuardReport::collect(since => $NOW - 30 * 86400, now => $NOW);
+    is(scalar @{ $d->{denials} }, 50, 'an old record in the middle of the log: all 50 would-denies before it are read, not the 24 after it');
+    # a future-dated record must not make a young log look 7 days long
+    $ENV{HEAVY_STATE_DIR} = "$T/state.fut"; Heavy::Log::reset();
+    mkdir $ENV{HEAVY_STATE_DIR};
+    open $h, '>', "$ENV{HEAVY_STATE_DIR}/decisions.jsonl" or die;
+    print $h Fixture::rec($NOW - 3600, 'guard.would_deny', sess => 'claude:a', class => 'heavy', rule => 'b:mvn', shape => 'mvn test <0>', reason => 'heavy'),
+             Fixture::rec($NOW + 30 * 86400, 'guard.would_deny', sess => 'claude:a', class => 'heavy', rule => 'b:mvn', shape => 'mvn test <0>', reason => 'heavy');
+    close $h;
+    $d = Heavy::GuardReport::collect(since => $NOW - 30 * 86400, now => $NOW);
+    ok($d->{last} <= $NOW, 'a record dated in the future counts as now');
+    my $r = Heavy::GuardReport::readiness($d);
+    is($r->[0]{met} ? 1 : 0, 0, '... so it does not make a young log meet the 7-day span');
+    like($r->[0]{detail}, qr/^0\.0 days of records/, '... the span is what the log has');
+}
 # no logs at all
 {
     $ENV{HEAVY_STATE_DIR} = "$T/state.none"; Heavy::Log::reset();

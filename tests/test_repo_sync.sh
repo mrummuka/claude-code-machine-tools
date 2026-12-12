@@ -474,6 +474,10 @@ mkrepo df2; mkdir -p "$T/up/df2/build"; echo x > "$T/up/df2/build/x.txt"; g -C "
 g -C "$T/up/df2" rm -q -r build; echo file > "$T/up/df2/build"; g -C "$T/up/df2" add -A; g -C "$T/up/df2" commit -q -m "dir to file"; g -C "$T/up/df2" push -q origin HEAD:main 2>/dev/null
 echo precious > "$T/gits/df2/build/local.log"; before=$(head_of "$T/gits/df2")
 out=$(sync --repo "$T/gits/df2"); check "#54 ... but an untracked file inside that directory is" 'echo "$out" | grep -q "^$T/gits/df2: skipped: blocked-by-untracked build" && [ "$(cat $T/gits/df2/build/local.log)" = precious ]'
+mkrepo df3; mkdir -p "$T/up/df3/build"; echo x > "$T/up/df3/build/x.txt"; g -C "$T/up/df3" add -A; g -C "$T/up/df3" commit -q -m dir; g -C "$T/up/df3" push -q origin HEAD:main 2>/dev/null; git -C "$T/gits/df3" pull -q --ff-only 2>/dev/null
+g -C "$T/up/df3" rm -q -r build; echo file > "$T/up/df3/build"; g -C "$T/up/df3" add -A; g -C "$T/up/df3" commit -q -m "dir to file"; g -C "$T/up/df3" push -q origin HEAD:main 2>/dev/null
+echo '*.log' > "$T/gits/df3/.git/info/exclude"; echo precious > "$T/gits/df3/build/ign.log"
+out=$(sync --repo "$T/gits/df3"); check "#54 ... and so is an ignored file inside that directory (reported, not left to git's refusal)" 'echo "$out" | grep -q "^$T/gits/df3: skipped: blocked-by-untracked build" && [ "$(cat $T/gits/df3/build/ign.log)" = precious ]'
 # names are literal: an ignored file named a* (a tracked abc beside it), a[1], :(top)dir
 mkrepo lit; echo t > "$T/up/lit/abc"; echo t > "$T/up/lit/a1"; g -C "$T/up/lit" add -A; g -C "$T/up/lit" commit -q -m t; g -C "$T/up/lit" push -q origin HEAD:main 2>/dev/null; git -C "$T/gits/lit" pull -q --ff-only 2>/dev/null
 mkdir -p "$T/up/lit/a*" "$T/up/lit/a[1]" "$T/up/lit/:(top)dir"; echo y > "$T/up/lit/a*/x"; echo y > "$T/up/lit/a[1]/x"; echo y > "$T/up/lit/:(top)dir/x"
@@ -492,7 +496,13 @@ check "#54 an untracked file at an added path OUTSIDE the sparse cone is not a b
 mkdir -p "$T/up/sp/src/sub"; echo n > "$T/up/sp/src/sub/n.txt"; g -C "$T/up/sp" add -A; g -C "$T/up/sp" commit -q -m inside; g -C "$T/up/sp" push -q origin HEAD:main 2>/dev/null
 echo '/src/sub' >> "$T/gits/sp/.git/info/exclude"; echo mine > "$T/gits/sp/src/sub"; before=$(head_of "$T/gits/sp")
 out=$(sync --repo "$T/gits/sp")
-check "#54 --no-overwrite-ignore: an ignored file where upstream adds a directory INSIDE the cone is refused by git, not deleted" 'echo "$out" | grep -q "^$T/gits/sp: skipped: merge-failed" && [ "$(cat $T/gits/sp/src/sub)" = mine ] && [ "$(head_of $T/gits/sp)" = "$before" ]'
+check "#54 sparse: git does not honour --no-overwrite-ignore there, so an ignored file where upstream adds a directory is a blocker" 'echo "$out" | grep -q "^$T/gits/sp: skipped: blocked-by-untracked src/sub (ignored)" && [ "$(cat $T/gits/sp/src/sub)" = mine ] && [ "$(head_of $T/gits/sp)" = "$before" ]'
+# --no-overwrite-ignore is load-bearing: a git shim creates the ignored file in the instant between the blocker check and the merge
+realgit=$(command -v git); mkdir -p "$T/shim"
+printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = merge ] && echo mine > "%s/gits/nov/local"; done\nexec "%s" "$@"\n' "$T" "$realgit" > "$T/shim/git"; chmod +x "$T/shim/git"
+mkrepo nov; advance nov local/readme x; echo local > "$T/gits/nov/.git/info/exclude"
+out=$(PATH="$T/shim:$PATH" sync --repo "$T/gits/nov")
+check "#54 --no-overwrite-ignore: an ignored file that appears after the blocker check is refused by git, not deleted" 'echo "$out" | grep -q "^$T/gits/nov: skipped: merge-failed" && [ "$(cat $T/gits/nov/local)" = mine ]'
 
 # --- #55: environment, control characters, symlink counts
 printf '#!/bin/sh\nenv | grep "^REPO_SYNC_" | cut -d= -f1 | sort > "%s/env.helper"\nexit 1\n' "$T" > "$T/bin/git-remote-envdump"; chmod +x "$T/bin/git-remote-envdump"

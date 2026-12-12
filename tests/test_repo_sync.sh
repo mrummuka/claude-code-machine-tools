@@ -8,9 +8,10 @@ HOOK=${REPO_SYNC_HOOK:-$R/hooks/repo-sync-session.sh}
 # the pre-push hook exports GIT_DIR and friends: nothing of the caller's git environment may reach these repos
 for v in $(env | sed -n 's/^\(GIT_[A-Za-z_0-9]*\)=.*/\1/p'); do unset "$v"; done
 T=$(cd "$(mktemp -d)" && pwd -P)
-trap 'rm -rf "$T"' EXIT
+trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$T"' EXIT
 export HOME=$T/home GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null; mkdir -p "$HOME"
 fail=0; ok() { echo "ok   $*"; }; bad() { echo "FAIL $*"; fail=1; [ -z "${REPO_SYNC_TEST_FAILFAST:-}" ] || exit 1; }   # FAILFAST: the mutation loop stops at the first failure
+alive() { ps -o stat= -p "$1" 2>/dev/null | grep -qv '^Z'; }   # running (a zombie that is not yet reaped is not)
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 G="-c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c init.defaultBranch=main"
 g() { git $G "$@"; }
@@ -191,12 +192,13 @@ check "hang: the fetch is cut at its limit and reported as a timeout" 'echo "$ou
 check "hang: the next repo is still synced" 'echo "$out" | grep -qx "$HA/b-ok: updated 1 commits"'
 check "hang: took about the fetch limit, not the sleep" '[ $((SECONDS - start)) -lt 15 ] && [ $rc = 0 ]'
 sleep 0.3
-check "hang: the blocked helper is gone" '[ -s $T/hang.pid ] && ! kill -0 $(tail -1 $T/hang.pid) 2>/dev/null'
+sleep 0.7
+check "hang: the blocked helper is gone" '[ -s $T/hang.pid ] && ! alive $(tail -1 $T/hang.pid)'
 advance hang2 c.txt y; rm -f "$T/hang.pid"
 start=$SECONDS; out=$(PATH="$T/bin:$PATH" REPO_SYNC_FETCH_TIMEOUT=30 REPO_SYNC_TIMEOUT=3 REPO_SYNC_ROOT=$HA sync --all); rc=$?
 check "overall limit: cut at the limit, exit 0, says so" '[ $((SECONDS - start)) -lt 15 ] && [ $rc = 0 ] && echo "$out" | grep -q "stopped early (time limit of 3s)"'
-sleep 0.3
-check "overall limit: the blocked helper is gone" '[ -s $T/hang.pid ] && ! kill -0 $(tail -1 $T/hang.pid) 2>/dev/null'
+sleep 0.7
+check "overall limit: the blocked helper is gone" '[ -s $T/hang.pid ] && ! alive $(tail -1 $T/hang.pid)'
 
 # --- the SessionStart hook (the REAL hook script, with the tool under test)
 mkrepo hk; advance hk b.txt x
@@ -285,11 +287,13 @@ check "#46 out-of-time is reported by the CLI" 'echo "$out" | grep -q "^$T/gits/
 printf '#!/bin/sh\ntrap "" TERM\necho $$ >> "%s/hang.pid"\nwhile :; do sleep 1; done\n' "$T" > "$T/bin/git-remote-hang"; chmod +x "$T/bin/git-remote-hang"
 mkrepo orph; git -C "$T/gits/orph" remote set-url origin hang://x
 leftovers() { ps -Ao pid=,command= | grep -F "$T/" | grep -vE "grep|ps -Ao" | head -5; }
-leaks=0; for i in 1 2 3 4 5 6 7 8 9 10; do
-  (cd "$T/gits/orph" && PATH="$T/bin:$PATH" env REPO_SYNC_BIN="$BIN" REPO_SYNC_HOOK_LIMIT=1 perl -e 'alarm shift; exec @ARGV' 60 bash "$HOOK" </dev/null >/dev/null 2>&1)
+leaks=0 slow=0; for i in 1 2 3 4 5 6 7 8 9 10; do
+  s0=$SECONDS; (cd "$T/gits/orph" && PATH="$T/bin:$PATH" env REPO_SYNC_BIN="$BIN" REPO_SYNC_HOOK_LIMIT=1 perl -e 'alarm shift; exec @ARGV' 60 bash "$HOOK" </dev/null >/dev/null 2>&1)
+  [ $((SECONDS - s0)) -le 6 ] || slow=$((slow + 1))
   sleep 0.4; l=$(leftovers); if [ -n "$l" ]; then leaks=$((leaks + 1)); echo "  leftover after hook run $i: $l" | head -3; pkill -KILL -f "$T/" 2>/dev/null; fi
 done
 check "#47 hook limit, TERM-ignoring fetch helper: no process of the fixture remains (10 runs)" '[ $leaks = 0 ]'
+check "#47 ... and each run ended at about REPO_SYNC_HOOK_LIMIT (1 s), not at the fetch limit" '[ $slow = 0 ]'
 leaks=0; for i in 1 2 3 4 5 6 7 8 9 10; do
   PATH="$T/bin:$PATH" REPO_SYNC_TIMEOUT=1 perl -e 'alarm shift; exec @ARGV' 60 "$BIN" --repo "$T/gits/orph" >/dev/null 2>&1
   sleep 0.4; l=$(leftovers); if [ -n "$l" ]; then leaks=$((leaks + 1)); echo "  leftover after overall-limit run $i: $l" | head -3; pkill -KILL -f "$T/" 2>/dev/null; fi
@@ -380,6 +384,17 @@ check "#51 --dry-run leaves the index byte for byte as it was" 'echo "$out" | gr
 # --all: a linked worktree that is an immediate child of the root is not a main checkout
 W=$T/wtroot; mkdir -p "$W"; mkrepo wr; mv "$T/gits/wr" "$W/wr"; g -C "$W/wr" worktree add -q "$W/wr-linked" -b linked >/dev/null 2>&1
 out=$(REPO_SYNC_ROOT=$W sync --all); check "#51 --all: a linked worktree directly under the root is skipped, not synced as itself" '! echo "$out" | grep -q "wr-linked" && echo "$out" | grep -qx "repo-sync: 1 repos: 0 updated, 1 current, 0 skipped"'
+
+# --all: a linked worktree under the root whose main checkout is OUTSIDE the root must not make that main checkout be synced
+mkrepo wx; mkdir -p "$T/outmain"; mv "$T/gits/wx" "$T/outmain/wx"; advance wx n.txt 1; W2=$T/wtroot2; mkdir -p "$W2"
+g -C "$T/outmain/wx" worktree add -q "$W2/wx-linked" -b linked2 >/dev/null 2>&1
+out=$(REPO_SYNC_ROOT=$W2 sync --all); check "#51 --all: a linked worktree whose main checkout is outside the root: nothing is synced" '[ ! -e $T/outmain/wx/n.txt ] && ! echo "$out" | grep -q "outmain" && echo "$out" | grep -qx "repo-sync: 0 repos: 0 updated, 0 current, 0 skipped"'
+
+# hook: the hooksPath note under a repo line that is shown
+mkrepo hknote; advance hknote b.txt x; git -C "$T/gits/hknote" config core.hooksPath "$T/elsewhere/hooks"
+out=$(hook "$T/gits/hknote"); check "hook: the hooksPath note is shown under an updated line" 'echo "$out" | grep -q "hknote: updated 1 commits" && echo "$out" | grep -qx "  note: hooksPath points at $T/elsewhere/hooks"'
+mkrepo hknote2; git -C "$T/gits/hknote2" config core.hooksPath "$T/elsewhere/hooks"; git -C "$T/gits/hknote2" checkout -q -b feat; advance hknote2 b.txt x
+out=$(sync --repo "$T/gits/hknote2" --quiet); out2=$(hook "$T/gits/hknote2"); check "hook: the note is not shown under a silent repo line (CLI shows both)" 'echo "$out" | grep -q "note: hooksPath" && [ -z "$out2" ]'
 
 # --- #8: control characters never reach the output (one line per repo)
 mkrepo cc; cname=$(printf 'nl\nfoo\033[31m.txt'); advance cc "$cname" x; printf 'mine\n' > "$T/gits/cc/$cname"

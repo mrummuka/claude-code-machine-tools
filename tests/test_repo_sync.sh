@@ -231,7 +231,7 @@ out=$(HOOK_TOOL=$T/fake-states hook "$T/gits/hk" 2>&1); out2=$(HOOK_TOOL=$T/fake
 check "hook: silent for off-default-branch, dirty, fetch-failed, no-origin, no-default-branch, in-use, ahead, op-in-progress, out-of-time, symlink" '! echo "$out" | grep -qE "skipped: (off-default|dirty|fetch-failed|no-origin|no-default|in-use|ahead|op-in-progress|out-of-time|symlink)"'
 check "hook: merge-failed, diverged and updated are shown even when they come after the silent states (3 lines)" 'echo "$out" | grep -q "n: skipped: merge-failed" && echo "$out" | grep -q "l: skipped: diverged" && echo "$out" | grep -q "k: updated" && [ "$(echo "$out" | wc -l | tr -d " ")" = 3 ]'
 printf '#!/bin/sh\necho "/x/t: updated $REPO_SYNC_TIMEOUT commits"\n' > "$T/fake-lim"; chmod +x "$T/fake-lim"
-for v in abc 0 -3 "" 1.5; do out=$(HOOK_TOOL=$T/fake-lim hook "$T/gits/hk" REPO_SYNC_HOOK_LIMIT="$v"); check "#55 hook limit '$v' (not a positive integer): the default 20 s" '[ "$out" = "/x/t: updated 20 commits" ]'; done
+for v in abc 0 00 -3 "" 1.5 99999999999; do out=$(HOOK_TOOL=$T/fake-lim hook "$T/gits/hk" REPO_SYNC_HOOK_LIMIT="$v"); check "#55 hook limit '$v' (not a positive integer): the default 20 s" '[ "$out" = "/x/t: updated 20 commits" ]'; done
 out=$(HOOK_TOOL=$T/fake-lim hook "$T/gits/hk" REPO_SYNC_HOOK_LIMIT=7); check "#55 hook limit 7 is passed on" '[ "$out" = "/x/t: updated 7 commits" ]'
 mkrepo hkoff; advance hkoff b.txt x; git -C "$T/gits/hkoff" checkout -q -b feat
 out=$(hook "$T/gits/hkoff"); check "hook: a main checkout on a feature branch: silent" '[ -z "$out" ]'
@@ -346,6 +346,13 @@ PATH="$T/bin:$PATH" TMPDIR="$T/tmp" REPO_SYNC_TIMEOUT=3 sync --repo "$T/gits/evi
 check "#55 the registry never makes the run kill a group it did not start" 'alive $victim'
 kill -KILL -- "-$victim" 2>/dev/null; wait $victim 2>/dev/null
 clear_tmp
+# a tombstoned entry (the group ended normally) is never killed, even if its leader's start time still matches
+printf '#!/bin/sh\nr=$(ls -t "%s"/tmp/repo-sync-pg.* | head -1)\nv=$(cat "%s/victim.pgid"); ls=$(ps -o lstart= -p "$v" | sed "s/^ *//;s/ *$//")\necho "G $v $ls" >> "$r"; echo "D $v" >> "$r"\ntrap "" TERM\nwhile :; do sleep 1; done\n' "$T" "$T" > "$T/bin/git-remote-evil"
+perl -e 'setpgrp(0, 0); exec "sleep", "300"' & victim=$!; echo $victim > "$T/victim.pgid"; sleep 0.3
+PATH="$T/bin:$PATH" TMPDIR="$T/tmp" REPO_SYNC_TIMEOUT=3 sync --repo "$T/gits/evil" >/dev/null; pkill -KILL -f "$T/gits/evil" 2>/dev/null; sleep 0.3
+check "#55 a tombstoned registry entry is never killed" 'alive $victim'
+kill -KILL -- "-$victim" 2>/dev/null; wait $victim 2>/dev/null
+clear_tmp
 
 # --- #48: core.sshCommand and the caller's GIT_SSH_COMMAND are honoured; otherwise ssh is told not to prompt
 printf '#!/bin/sh\necho "$@" >> "%s/ssh.log"\nexit 1\n' "$T" > "$T/myssh"; chmod +x "$T/myssh"
@@ -456,7 +463,7 @@ for v in abc 0 -3 "" 1.5 99999999999; do
   check "#55 REPO_SYNC_TIMEOUT='$v' and FETCH_TIMEOUT='$v' are not positive integers: the defaults (60, 30)" '[ "$(REPO_SYNC_TIMEOUT="$v" REPO_SYNC_FETCH_TIMEOUT="$v" limits "$BIN" --repo "$T/plain")" = "total=60 fetch=30 margin=10" ]'
 done
 check "#55 the defaults for --all are 120 s overall" '[ "$(REPO_SYNC_ROOT=$T/nothing-here limits "$BIN" --all)" = "total=120 fetch=30 margin=10" ]'
-check "#55 valid values are used, a margin of 0 is allowed, leading zeros are decimal" '[ "$(REPO_SYNC_TIMEOUT=007 REPO_SYNC_FETCH_TIMEOUT=5 REPO_SYNC_MERGE_MARGIN=0 limits "$BIN" --repo "$T/plain")" = "total=7 fetch=5 margin=0" ]'
+check "#55 valid values are used, a margin of 0 is allowed, leading zeros are decimal" '[ "$(REPO_SYNC_TIMEOUT=010 REPO_SYNC_FETCH_TIMEOUT=5 REPO_SYNC_MERGE_MARGIN=0 limits "$BIN" --repo "$T/plain")" = "total=10 fetch=5 margin=0" ]'
 for v in abc -5 1.5; do check "#53 REPO_SYNC_MERGE_MARGIN='$v': the default 10" '[ "$(REPO_SYNC_MERGE_MARGIN="$v" limits "$BIN" --repo "$T/plain")" = "total=60 fetch=30 margin=10" ]'; done
 # merge-failed says whether the work tree may be half-updated
 mkrepo mfb; echo 'f*.bin filter=bad' > "$T/up/mfb/.gitattributes"; for i in 1 2 3; do echo $i > "$T/up/mfb/f$i.bin"; done; g -C "$T/up/mfb" add -A; g -C "$T/up/mfb" commit -q -m bad; g -C "$T/up/mfb" push -q origin HEAD:main 2>/dev/null

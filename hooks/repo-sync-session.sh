@@ -12,7 +12,7 @@ here=$(perl -MCwd=abs_path -e 'print abs_path(shift)' "$0" 2>/dev/null)
 tool=${REPO_SYNC_BIN:-${here%/*}/../bin/repo-sync}
 [ -x "$tool" ] || tool=$(command -v repo-sync 2>/dev/null)
 [ -n "$tool" ] || exit 0
-lim=${REPO_SYNC_HOOK_LIMIT:-20}; case $lim in ''|*[!0-9]*|0) lim=20 ;; esac   # a positive integer, else 20: never "no limit"
+lim=${REPO_SYNC_HOOK_LIMIT:-20}; case $lim in ''|*[!0-9]*) lim=20 ;; *) { [ ${#lim} -le 9 ] && [ $((10#$lim)) -ge 1 ]; } || lim=20 ;; esac   # a positive integer, else 20: never "no limit"
 out=$(REPO_SYNC_TIMEOUT=$lim REPO_SYNC_FETCH_TIMEOUT=${REPO_SYNC_FETCH_TIMEOUT:-15} \
       "$tool" --repo "$PWD" --quiet </dev/null 2>/dev/null)
 # keep a repo line only for these results, and the note lines under a kept repo line

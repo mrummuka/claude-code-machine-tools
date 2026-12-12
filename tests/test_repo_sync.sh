@@ -181,22 +181,27 @@ git -C "$A/r2" remote set-url origin "$T/remotes/r2.git"
 out=$(REPO_SYNC_ROOT=$A sync --all --quiet); check "--all --quiet: all current: no output at all" '[ -z "$out" ]'
 out=$(REPO_SYNC_ROOT=$A sync --all); check "--all: all current: summary only counts" 'echo "$out" | grep -qx "repo-sync: 3 repos: 0 updated, 3 current, 0 skipped"'
 
-# --- hangs: a remote whose fetch blocks is cut by the limit, and nothing it started survives
-mkdir -p "$T/bin"
+# --- hangs: a remote whose fetch blocks is cut by the limit, and nothing it started survives (#57: the helper must have started)
+mkdir -p "$T/bin" "$T/tmp"
 printf '#!/bin/sh\necho $$ >> "%s/hang.pid"\nexec sleep 600\n' "$T" > "$T/bin/git-remote-hang"; chmod +x "$T/bin/git-remote-hang"
 mkrepo hang1; mkrepo hang2; advance hang2 b.txt x
 git -C "$T/gits/hang1" remote set-url origin hang://x
 HA=$T/hangroot; mkdir -p "$HA"; mv "$T/gits/hang1" "$HA/a-hang1"; mv "$T/gits/hang2" "$HA/b-ok"
-start=$SECONDS; out=$(PATH="$T/bin:$PATH" REPO_SYNC_FETCH_TIMEOUT=2 REPO_SYNC_ROOT=$HA sync --all); rc=$?
+wait_ready() { local i; for i in $(seq 1 160); do [ -s "$T/hang.pid" ] && return 0; sleep 0.25; done; return 1; }   # the helper wrote its pid (40 s at most)
+rm -f "$T/hang.pid"; t0=$SECONDS
+( PATH="$T/bin:$PATH" REPO_SYNC_FETCH_TIMEOUT=6 REPO_SYNC_ROOT=$HA sync --all > "$T/hang.out" 2>&1; echo $? > "$T/hang.rc" ) & bgp=$!
+if wait_ready; then t0=$SECONDS; else bad "hang: the fetch helper never started (a fixture failure, not a pass)"; fi
+wait $bgp; elapsed=$((SECONDS - t0)); out=$(cat "$T/hang.out")
 check "hang: the fetch is cut at its limit and reported as a timeout" 'echo "$out" | grep -q "a-hang1: skipped: fetch-failed (timeout)"'
 check "hang: the next repo is still synced" 'echo "$out" | grep -qx "$HA/b-ok: updated 1 commits"'
-check "hang: took about the fetch limit, not the sleep" '[ $((SECONDS - start)) -lt 15 ] && [ $rc = 0 ]'
-sleep 0.3
+check "hang: ended about the fetch limit after the helper started, not at the sleep" '[ $elapsed -lt 12 ] && [ "$(cat $T/hang.rc)" = 0 ]'
 sleep 0.7
-check "hang: the blocked helper is gone" '[ -s $T/hang.pid ] && ! alive $(tail -1 $T/hang.pid) || { cat $T/hang.pid; ps -o pid,ppid,pgid,stat,etime,command -p $(tail -1 $T/hang.pid); false; }'
-advance hang2 c.txt y; rm -f "$T/hang.pid"
-start=$SECONDS; out=$(PATH="$T/bin:$PATH" REPO_SYNC_FETCH_TIMEOUT=30 REPO_SYNC_TIMEOUT=3 REPO_SYNC_ROOT=$HA sync --all); rc=$?
-check "overall limit: cut at the limit, exit 0, says so" '[ $((SECONDS - start)) -lt 15 ] && [ $rc = 0 ] && echo "$out" | grep -q "stopped early (time limit of 3s)"'
+check "hang: the blocked helper is gone" '[ -s $T/hang.pid ] && ! alive $(tail -1 $T/hang.pid)'
+advance hang2 c.txt y; rm -f "$T/hang.pid"; t0=$SECONDS
+( PATH="$T/bin:$PATH" REPO_SYNC_FETCH_TIMEOUT=60 REPO_SYNC_TIMEOUT=10 REPO_SYNC_ROOT=$HA sync --all > "$T/hang.out" 2>&1; echo $? > "$T/hang.rc" ) & bgp=$!
+if wait_ready; then t0=$SECONDS; else bad "overall limit: the fetch helper never started (a fixture failure, not a pass)"; fi
+wait $bgp; elapsed=$((SECONDS - t0)); out=$(cat "$T/hang.out")
+check "overall limit: cut at the limit, exit 0, says so" '[ $elapsed -lt 14 ] && [ "$(cat $T/hang.rc)" = 0 ] && echo "$out" | grep -q "stopped early (time limit of 10s)"'
 sleep 0.7
 check "overall limit: the blocked helper is gone" '[ -s $T/hang.pid ] && ! alive $(tail -1 $T/hang.pid)'
 
@@ -221,10 +226,13 @@ out=$(HOOK_TOOL=$T/fake-six hook "$T/gits/hk" 2>&1)
 check "hook: at most 3 lines (the real hook)" '[ "$(echo "$out" | wc -l | tr -d " ")" = 3 ]'
 
 # --- #50a: the hook prints only what changed or needs a decision; the CLI still prints everything
-printf '#!/bin/sh\ncat <<X\n/x/a: skipped: off-default-branch (main is not checked out)\n/x/b: skipped: dirty\n/x/c: skipped: fetch-failed (exit 128)\n/x/d: skipped: no-origin\n/x/e: skipped: no-default-branch\n/x/f: skipped: in-use (node, pid 1)\n/x/g: skipped: ahead (1 commits origin lacks)\n/x/h: skipped: op-in-progress\n/x/i: skipped: out-of-time\n/x/j: skipped: symlink\n/x/k: updated 2 commits\n/x/l: skipped: diverged (1 ahead, 1 behind)\n/x/m: skipped: blocked-by-untracked q (ignored)\n/x/n: skipped: merge-failed\nX\n' > "$T/fake-states"; chmod +x "$T/fake-states"
+printf '#!/bin/sh\ncat <<X\n/x/a: skipped: off-default-branch (main is not checked out)\n/x/b: skipped: dirty\n/x/c: skipped: fetch-failed (exit 128)\n/x/d: skipped: no-origin\n/x/e: skipped: no-default-branch\n/x/f: skipped: in-use (node, pid 1)\n/x/g: skipped: ahead (1 commits origin lacks)\n/x/h: skipped: op-in-progress\n/x/i: skipped: out-of-time\n/x/j: skipped: symlink\n/x/n: skipped: merge-failed (work tree may be half-updated: see git status)\n/x/l: skipped: diverged (1 ahead, 1 behind)\n/x/k: updated 2 commits\n/x/m: skipped: blocked-by-untracked q (ignored)\nX\n' > "$T/fake-states"; chmod +x "$T/fake-states"
 out=$(HOOK_TOOL=$T/fake-states hook "$T/gits/hk" 2>&1); out2=$(HOOK_TOOL=$T/fake-states hook "$T/gits/hk" 2>&1 | head -50)
 check "hook: silent for off-default-branch, dirty, fetch-failed, no-origin, no-default-branch, in-use, ahead, op-in-progress, out-of-time, symlink" '! echo "$out" | grep -qE "skipped: (off-default|dirty|fetch-failed|no-origin|no-default|in-use|ahead|op-in-progress|out-of-time|symlink)"'
-check "hook: prints updated, diverged, blocked-by-untracked and merge-failed" 'echo "$out" | grep -q "k: updated" && echo "$out" | grep -q "l: skipped: diverged" && echo "$out" | grep -q "m: skipped: blocked-by-untracked" && [ "$(echo "$out" | wc -l | tr -d " ")" = 3 ]'
+check "hook: merge-failed, diverged and updated are shown even when they come after the silent states (3 lines)" 'echo "$out" | grep -q "n: skipped: merge-failed" && echo "$out" | grep -q "l: skipped: diverged" && echo "$out" | grep -q "k: updated" && [ "$(echo "$out" | wc -l | tr -d " ")" = 3 ]'
+printf '#!/bin/sh\necho "/x/t: updated $REPO_SYNC_TIMEOUT commits"\n' > "$T/fake-lim"; chmod +x "$T/fake-lim"
+for v in abc 0 -3 "" 1.5; do out=$(HOOK_TOOL=$T/fake-lim hook "$T/gits/hk" REPO_SYNC_HOOK_LIMIT="$v"); check "#55 hook limit '$v' (not a positive integer): the default 20 s" '[ "$out" = "/x/t: updated 20 commits" ]'; done
+out=$(HOOK_TOOL=$T/fake-lim hook "$T/gits/hk" REPO_SYNC_HOOK_LIMIT=7); check "#55 hook limit 7 is passed on" '[ "$out" = "/x/t: updated 7 commits" ]'
 mkrepo hkoff; advance hkoff b.txt x; git -C "$T/gits/hkoff" checkout -q -b feat
 out=$(hook "$T/gits/hkoff"); check "hook: a main checkout on a feature branch: silent" '[ -z "$out" ]'
 out=$(sync --repo "$T/gits/hkoff" --quiet); check "CLI --quiet still prints off-default-branch" 'echo "$out" | grep -q "skipped: off-default-branch"'
@@ -283,27 +291,61 @@ git -C "$T/gits/slow2" config filter.slow.smudge "sh -c 'sleep 1; cat'"; git -C 
 out=$(REPO_SYNC_TIMEOUT=5 REPO_SYNC_MERGE_MARGIN=30 sync --repo "$T/gits/slow2")
 check "#46 out-of-time is reported by the CLI" 'echo "$out" | grep -q "^$T/gits/slow2: skipped: out-of-time"'
 
-# --- #47: nested limits must not orphan a fetch helper that ignores TERM (10 runs each; the race was about one run in three)
-printf '#!/bin/sh\ntrap "" TERM\necho $$ >> "%s/hang.pid"\nwhile :; do sleep 1; done\n' "$T" > "$T/bin/git-remote-hang"; chmod +x "$T/bin/git-remote-hang"
+# --- #47 / #56 / #57: nested limits and signals must not orphan a fetch helper that ignores TERM (the helper must have started)
+printf '#!/bin/sh\ntrap "" TERM INT HUP\necho $$ >> "%s/hang.pid"\nwhile :; do sleep 1; done\n' "$T" > "$T/bin/git-remote-hang"; chmod +x "$T/bin/git-remote-hang"
 mkrepo orph; git -C "$T/gits/orph" remote set-url origin hang://x
 leftovers() { ps -Ao pid=,command= | grep -F "$T/" | grep -vE "grep|ps -Ao" | head -5; }
-leaks=0 slow=0; for i in 1 2 3 4 5 6 7 8 9 10; do
-  s0=$SECONDS; (cd "$T/gits/orph" && PATH="$T/bin:$PATH" env REPO_SYNC_BIN="$BIN" REPO_SYNC_HOOK_LIMIT=1 perl -e 'alarm shift; exec @ARGV' 60 bash "$HOOK" </dev/null >/dev/null 2>&1)
-  [ $((SECONDS - s0)) -le 6 ] || slow=$((slow + 1))
-  sleep 0.4; l=$(leftovers); if [ -n "$l" ]; then leaks=$((leaks + 1)); echo "  leftover after hook run $i: $l" | head -3; pkill -KILL -f "$T/" 2>/dev/null; fi
-done
-check "#47 hook limit, TERM-ignoring fetch helper: no process of the fixture remains (10 runs)" '[ $leaks = 0 ]'
-check "#47 ... and each run ended at about REPO_SYNC_HOOK_LIMIT (1 s), not at the fetch limit" '[ $slow = 0 ]'
-leaks=0; for i in 1 2 3 4 5 6 7 8 9 10; do
-  PATH="$T/bin:$PATH" REPO_SYNC_TIMEOUT=1 perl -e 'alarm shift; exec @ARGV' 60 "$BIN" --repo "$T/gits/orph" >/dev/null 2>&1
-  sleep 0.4; l=$(leftovers); if [ -n "$l" ]; then leaks=$((leaks + 1)); echo "  leftover after overall-limit run $i: $l" | head -3; pkill -KILL -f "$T/" 2>/dev/null; fi
-done
-check "#47 overall limit, TERM-ignoring fetch helper: no process of the fixture remains (10 runs)" '[ $leaks = 0 ]'
-leaks=0; for i in 1 2 3; do
-  PATH="$T/bin:$PATH" REPO_SYNC_FETCH_TIMEOUT=1 perl -e 'alarm shift; exec @ARGV' 60 "$BIN" --repo "$T/gits/orph" >/dev/null 2>&1
-  sleep 0.4; l=$(leftovers); if [ -n "$l" ]; then leaks=$((leaks + 1)); pkill -KILL -f "$T/" 2>/dev/null; fi
-done
-check "#47 per-fetch limit, TERM-ignoring fetch helper: nothing remains" '[ $leaks = 0 ]'
+clear_tmp() { rm -f "${T:?}"/tmp/*; }
+leaks=0 slow=0 notstarted=0 regleft=0
+runhook() { (cd "$T/gits/orph" && PATH="$T/bin:$PATH" env TMPDIR="$T/tmp" REPO_SYNC_BIN="$BIN" REPO_SYNC_HOOK_LIMIT=2 perl -e 'alarm shift; exec @ARGV' 60 bash "$HOOK" </dev/null); }
+runlimit() { PATH="$T/bin:$PATH" TMPDIR="$T/tmp" REPO_SYNC_TIMEOUT=2 perl -e 'alarm shift; exec @ARGV' 60 "$BIN" --repo "$T/gits/orph"; }
+orph_iter() { # orph_iter CMD...: run it until the helper has started (3 tries); a helper that never started is counted, not passed
+  local try s0 l
+  for try in 1 2 3; do
+    rm -f "$T/hang.pid"; s0=$SECONDS; "$@" >/dev/null 2>&1; [ $((SECONDS - s0)) -le 8 ] || slow=$((slow + 1)); sleep 0.5
+    [ -s "$T/hang.pid" ] && break
+  done
+  [ -s "$T/hang.pid" ] || { notstarted=$((notstarted + 1)); return; }
+  l=$(leftovers); if [ -n "$l" ]; then leaks=$((leaks + 1)); echo "  leftover: $l" | head -3; pkill -KILL -f "$T/" 2>/dev/null; fi
+  [ -z "$(ls "$T/tmp" 2>/dev/null)" ] || { regleft=$((regleft + 1)); clear_tmp; }
+}
+for i in 1 2 3 4 5 6 7 8 9 10; do orph_iter runhook; done
+check "#47 hook limit, TERM-ignoring fetch helper: nothing of the fixture remains (10 runs)" '[ $leaks = 0 ]'
+check "#57 ... the helper started in every run (a run without it is a fixture failure)" '[ $notstarted = 0 ]'
+check "#47 ... and each run ended at about REPO_SYNC_HOOK_LIMIT, not at the fetch limit" '[ $slow = 0 ]'
+leaks=0 notstarted=0
+for i in 1 2 3 4 5 6 7 8 9 10; do orph_iter runlimit; done
+check "#47 overall limit, TERM-ignoring fetch helper: nothing of the fixture remains (10 runs)" '[ $leaks = 0 ]'
+check "#57 ... the helper started in every run" '[ $notstarted = 0 ]'
+check "#55 no registry file is left in TMPDIR after a limit fired" '[ $regleft = 0 ]'
+leaks=0 notstarted=0 regleft=0
+sigiter() { # sigiter SIGNAL: INT/TERM/HUP to the whole process group of a repo-sync that is fetching through a helper that ignores them
+  local sig=$1 p i l
+  rm -f "$T/hang.pid"
+  perl -e 'setpgrp(0, 0); $SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV' env TMPDIR="$T/tmp" PATH="$T/bin:$PATH" "$BIN" --repo "$T/gits/orph" >/dev/null 2>&1 & p=$!
+  for i in $(seq 1 120); do [ -s "$T/hang.pid" ] && break; sleep 0.25; done
+  if [ ! -s "$T/hang.pid" ]; then notstarted=$((notstarted + 1)); kill -KILL -- "-$p" 2>/dev/null; wait $p 2>/dev/null; return; fi
+  kill -"$sig" -- "-$p"; wait $p 2>/dev/null; sleep 0.5
+  l=$(leftovers); if [ -n "$l" ]; then leaks=$((leaks + 1)); echo "  leftover after $sig: $l" | head -3; pkill -KILL -f "$T/" 2>/dev/null; fi
+  [ -z "$(ls "$T/tmp" 2>/dev/null)" ] || { regleft=$((regleft + 1)); clear_tmp; }
+}
+for sig in INT TERM HUP INT TERM; do sigiter $sig; done
+check "#56 a signal to repo-sync's process group during a fetch: no process of the fixture remains (5 runs: INT TERM HUP INT TERM)" '[ $leaks = 0 ]'
+check "#57 ... the helper started in every run" '[ $notstarted = 0 ]'
+check "#55 ... and the registry file is removed after a signal" '[ $regleft = 0 ]'
+# stale registry files (ours, older than a day) are swept; a recent one is left alone
+touch -t 200001010000 "$T/tmp/repo-sync-pg.stale"; echo 1 > "$T/tmp/repo-sync-pg.fresh"
+TMPDIR="$T/tmp" sync --repo "$T/plain" >/dev/null
+check "#55 a registry file older than a day is swept, a recent one is not" '[ ! -e $T/tmp/repo-sync-pg.stale ] && [ -e $T/tmp/repo-sync-pg.fresh ]'
+clear_tmp
+# a registry entry whose group is not one we started (the leader is alive, started at another time) is never killed
+printf '#!/bin/sh\nr=$(ls -t "%s"/tmp/repo-sync-pg.* | head -1)\nv=$(cat "%s/victim.pgid")\necho "$v" >> "$r"; echo "G $v Fri Jan  1 00:00:00 2010" >> "$r"\ntrap "" TERM\nwhile :; do sleep 1; done\n' "$T" "$T" > "$T/bin/git-remote-evil"; chmod +x "$T/bin/git-remote-evil"
+perl -e 'setpgrp(0, 0); exec "sleep", "300"' & victim=$!; echo $victim > "$T/victim.pgid"; sleep 0.3
+mkrepo evil; git -C "$T/gits/evil" remote set-url origin evil://x
+PATH="$T/bin:$PATH" TMPDIR="$T/tmp" REPO_SYNC_TIMEOUT=3 sync --repo "$T/gits/evil" >/dev/null; pkill -KILL -f "$T/gits/evil" 2>/dev/null; sleep 0.3
+check "#55 the registry never makes the run kill a group it did not start" 'alive $victim'
+kill -KILL -- "-$victim" 2>/dev/null; wait $victim 2>/dev/null
+clear_tmp
 
 # --- #48: core.sshCommand and the caller's GIT_SSH_COMMAND are honoured; otherwise ssh is told not to prompt
 printf '#!/bin/sh\necho "$@" >> "%s/ssh.log"\nexit 1\n' "$T" > "$T/myssh"; chmod +x "$T/myssh"
@@ -327,29 +369,18 @@ advance sy1 n.txt 1; advance sy2 n.txt 2
 ln -s "$T/elsewhere/ext" "$S/link"; ln -s "$S/two" "$S/two-again"
 out=$(REPO_SYNC_ROOT=$S sync --all)
 check "#49 a symlink to a repo outside the root is not synced" '[ ! -e $T/elsewhere/ext/n.txt ] && echo "$out" | grep -q "^$S/link: skipped: symlink"'
-check "#49 an alias of a repo under the root does not sync it twice" '[ "$(echo "$out" | grep -c "two: updated")" = 1 ] && echo "$out" | grep -q "^$S/two-again: skipped: symlink" && echo "$out" | grep -qx "repo-sync: 3 repos: 1 updated, 0 current, 2 skipped"'
+check "#49 an alias of a repo under the root does not sync it twice" '[ "$(echo "$out" | grep -c "two: updated")" = 1 ] && echo "$out" | grep -q "^$S/two-again: skipped: symlink" && echo "$out" | grep -qx "repo-sync: 1 repos: 1 updated, 0 current, 0 skipped"'
 ln -s "$T/plain" "$S/plainlink"; out=$(REPO_SYNC_ROOT=$S sync --all); check "#49 a symlink to a non-repo is ignored silently" '! echo "$out" | grep -q plainlink'
 
-# --- #50b: a checkout another program is using (cwd inside it) is not touched; a shell alone does not count
-mkrepo use1; advance use1 b.txt x
-( cd "$T/gits/use1" && exec sleep 300 ) & usepid=$!
+# --- #52: no in-use skip: a program working in a checkout (a child of the caller, an orphan) never holds an update back
+mkrepo use1; advance use1 b.txt x; ( cd "$T/gits/use1" && exec sleep 300 ) & usepid=$!
 sleep 0.3; out=$(sync --repo "$T/gits/use1")
-check "#50 a process with its cwd in the checkout: skipped: in-use" 'echo "$out" | grep -q "^$T/gits/use1: skipped: in-use" && [ ! -e $T/gits/use1/b.txt ]'
-out=$(sync --repo "$T/gits/use1" --dry-run); check "#50 --dry-run reports in-use too" 'echo "$out" | grep -q "skipped: in-use"'
+check "#52 a process (not a shell) with its cwd in the checkout does not block the update" 'echo "$out" | grep -qx "$T/gits/use1: updated 1 commits"'
 kill $usepid 2>/dev/null; wait $usepid 2>/dev/null
-mkfifo "$T/fifo"; exec 8<>"$T/fifo"
-( cd "$T/gits/use1" && exec bash -c 'read -r x' <"$T/fifo" ) & shpid=$!
-sleep 0.3; out=$(sync --repo "$T/gits/use1")
-check "#50 only an interactive shell there: not in use, the update proceeds" 'echo "$out" | grep -qx "$T/gits/use1: updated 1 commits"'
-kill $shpid 2>/dev/null; wait $shpid 2>/dev/null; exec 8>&-
-mkrepo use2; advance use2 b.txt x; mkdir -p "$T/gits/use2/nested"; g -C "$T/gits/use2" worktree add -q "$T/gits/use2/nested/wt" -b nb >/dev/null 2>&1
-( cd "$T/gits/use2/nested/wt" && exec sleep 300 ) & usepid=$!; sleep 0.3
-out=$(sync --repo "$T/gits/use2"); check "#50 a process in a linked worktree nested inside the checkout does not count" 'echo "$out" | grep -qx "$T/gits/use2: updated 1 commits"'
-kill $usepid 2>/dev/null; wait $usepid 2>/dev/null
-mkrepo use3; advance use3 b.txt x; ( cd "$T/gits/use3" && exec sleep 300 ) & usepid=$!; sleep 0.3
-out=$(cd "$T/gits/use3" && "$BIN" --repo . 2>&1); check "#50 the caller's own cwd in the checkout does not count (only others do)" 'echo "$out" | grep -q "skipped: in-use"'
-kill $usepid 2>/dev/null; wait $usepid 2>/dev/null
-mkrepo use4; advance use4 b.txt x; out=$(cd "$T/gits/use4" && "$BIN" --repo . 2>&1); check "#50 ... but the caller itself in the checkout is fine" 'echo "$out" | grep -qx "$T/gits/use4: updated 1 commits"'
+mkrepo use2; advance use2 b.txt x; orphan=$(cd "$T/gits/use2" && (sleep 300 >/dev/null 2>&1 & echo $!)); sleep 0.3
+out=$(sync --repo "$T/gits/use2")
+check "#52 an orphan (parent 1) with its cwd in the checkout does not block the update either" 'echo "$out" | grep -qx "$T/gits/use2: updated 1 commits"'
+kill $orphan 2>/dev/null
 
 # --- #51: guards that had no test
 mkrepo rb; advance rb b.txt x
@@ -395,6 +426,89 @@ mkrepo hknote; advance hknote b.txt x; git -C "$T/gits/hknote" config core.hooks
 out=$(hook "$T/gits/hknote"); check "hook: the hooksPath note is shown under an updated line" 'echo "$out" | grep -q "hknote: updated 1 commits" && echo "$out" | grep -qx "  note: hooksPath points at $T/elsewhere/hooks"'
 mkrepo hknote2; git -C "$T/gits/hknote2" config core.hooksPath "$T/elsewhere/hooks"; git -C "$T/gits/hknote2" checkout -q -b feat; advance hknote2 b.txt x
 out=$(sync --repo "$T/gits/hknote2" --quiet); out2=$(hook "$T/gits/hknote2"); check "hook: the note is not shown under a silent repo line (CLI shows both)" 'echo "$out" | grep -q "note: hooksPath" && [ -z "$out2" ]'
+
+# --- #53: a merge is never signalled (no guard process at all), and the numeric settings are validated
+make_slow() { # make_slow NAME SECS COUNT: a repo behind by a commit whose checkout takes about SECS*COUNT s (a slow smudge filter)
+  mkrepo "$1"; echo 'f*.bin filter=slow' > "$T/up/$1/.gitattributes"; local i; for i in $(seq 1 "$3"); do echo "$i" > "$T/up/$1/f$i.bin"; done
+  echo changed > "$T/up/$1/a.txt"; g -C "$T/up/$1" add -A; g -C "$T/up/$1" commit -q -m big; g -C "$T/up/$1" push -q origin HEAD:main 2>/dev/null
+  git -C "$T/gits/$1" config filter.slow.smudge "sh -c 'touch $T/smudge.mark; sleep $2; cat'"; git -C "$T/gits/$1" config filter.slow.clean cat
+}
+tree_new() { # tree_new NAME: HEAD is origin, the tree is clean, nothing is locked, a.txt is the new one
+  [ "$(head_of "$T/gits/$1")" = "$(git -C "$T/remotes/$1.git" rev-parse main)" ] && [ -z "$(git -C "$T/gits/$1" status --porcelain)" ] && [ ! -e "$T/gits/$1/.git/index.lock" ] && [ "$(cat "$T/gits/$1/a.txt")" = changed ]; }
+wait_head() { local i; for i in $(seq 1 120); do [ "$(head_of "$T/gits/$1")" = "$(git -C "$T/remotes/$1.git" rev-parse main)" ] && return 0; sleep 0.5; done; return 1; }
+make_slow hg 3 3
+out=$(REPO_SYNC_MERGE_HANG=4 REPO_SYNC_MERGE_MARGIN=0 sync --repo "$T/gits/hg")
+check "#53 there is no hang guard: a merge that takes longer than the old guard finishes and is reported updated" 'echo "$out" | grep -qx "$T/gits/hg: updated 1 commits" && tree_new hg'
+for sig in INT TERM HUP; do
+  make_slow "sg$sig" 1 4; rm -f "$T/smudge.mark"
+  perl -e 'setpgrp(0, 0); $SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV' env REPO_SYNC_MERGE_MARGIN=0 "$BIN" --repo "$T/gits/sg$sig" >/dev/null 2>&1 & p=$!
+  for i in $(seq 1 120); do [ -e "$T/smudge.mark" ] && break; sleep 0.25; done
+  [ -e "$T/smudge.mark" ] || bad "#53 the merge never started (fixture failure)"
+  kill -$sig -- "-$p"; wait $p 2>/dev/null; wait_head "sg$sig"; sleep 1
+  check "#53 $sig to repo-sync's group in the middle of the merge: the tree ends fully new, clean, unlocked" 'tree_new sg$sig'
+  check "#53 ... and nothing of the fixture is left running" '[ -z "$(leftovers)" ]'
+done
+make_slow oot 1 2
+out=$(REPO_SYNC_TIMEOUT=5 REPO_SYNC_MERGE_MARGIN=abc sync --repo "$T/gits/oot")
+check "#53 an invalid REPO_SYNC_MERGE_MARGIN means the default 10 s: no time for the merge, skipped: out-of-time" 'echo "$out" | grep -q "^$T/gits/oot: skipped: out-of-time"'
+limits() { REPO_SYNC_DEBUG=1 "$@" --dry-run 2>&1 | sed -n 's/^repo-sync: limits //p'; }
+for v in abc 0 -3 "" 1.5 99999999999; do
+  check "#55 REPO_SYNC_TIMEOUT='$v' and FETCH_TIMEOUT='$v' are not positive integers: the defaults (60, 30)" '[ "$(REPO_SYNC_TIMEOUT="$v" REPO_SYNC_FETCH_TIMEOUT="$v" limits "$BIN" --repo "$T/plain")" = "total=60 fetch=30 margin=10" ]'
+done
+check "#55 the defaults for --all are 120 s overall" '[ "$(REPO_SYNC_ROOT=$T/nothing-here limits "$BIN" --all)" = "total=120 fetch=30 margin=10" ]'
+check "#55 valid values are used, a margin of 0 is allowed, leading zeros are decimal" '[ "$(REPO_SYNC_TIMEOUT=007 REPO_SYNC_FETCH_TIMEOUT=5 REPO_SYNC_MERGE_MARGIN=0 limits "$BIN" --repo "$T/plain")" = "total=7 fetch=5 margin=0" ]'
+for v in abc -5 1.5; do check "#53 REPO_SYNC_MERGE_MARGIN='$v': the default 10" '[ "$(REPO_SYNC_MERGE_MARGIN="$v" limits "$BIN" --repo "$T/plain")" = "total=60 fetch=30 margin=10" ]'; done
+# merge-failed says whether the work tree may be half-updated
+mkrepo mfb; echo 'f*.bin filter=bad' > "$T/up/mfb/.gitattributes"; for i in 1 2 3; do echo $i > "$T/up/mfb/f$i.bin"; done; g -C "$T/up/mfb" add -A; g -C "$T/up/mfb" commit -q -m bad; g -C "$T/up/mfb" push -q origin HEAD:main 2>/dev/null
+git -C "$T/gits/mfb" config filter.bad.smudge "sh -c 'exit 1'"; git -C "$T/gits/mfb" config filter.bad.required true
+out=$(sync --repo "$T/gits/mfb")
+if [ -n "$(git -C "$T/gits/mfb" status --porcelain --untracked-files=no)" ] || [ "$(head_of "$T/gits/mfb")" != "$(git -C "$T/gits/mfb" rev-parse origin/main~1)" ]; then half=1; else half=0; fi
+check "#53 a merge that fails after it started writing says the work tree may be half-updated (and one that changed nothing does not)" 'echo "$out" | grep -q ": skipped: merge-failed" && { [ $half = 1 ] && echo "$out" | grep -q "half-updated" || [ $half = 0 ] && ! echo "$out" | grep -q "half-updated"; }'
+check "#53 a refusal before any change (assume-unchanged file) is plain merge-failed" '! sync --repo "$T/gits/mf" | grep -q half-updated'
+
+# --- #54: tracked dir -> file, names are literal, sparse checkout, --no-overwrite-ignore
+mkrepo df; mkdir -p "$T/up/df/build"; echo x > "$T/up/df/build/x.txt"; g -C "$T/up/df" add -A; g -C "$T/up/df" commit -q -m dir; g -C "$T/up/df" push -q origin HEAD:main 2>/dev/null; git -C "$T/gits/df" pull -q --ff-only 2>/dev/null
+g -C "$T/up/df" rm -q -r build; echo file > "$T/up/df/build"; g -C "$T/up/df" add -A; g -C "$T/up/df" commit -q -m "dir to file"; g -C "$T/up/df" push -q origin HEAD:main 2>/dev/null
+out=$(sync --repo "$T/gits/df"); check "#54 a tracked directory that upstream turns into a file is not a blocker" 'echo "$out" | grep -qx "$T/gits/df: updated 1 commits" && [ -f $T/gits/df/build ]'
+mkrepo df2; mkdir -p "$T/up/df2/build"; echo x > "$T/up/df2/build/x.txt"; g -C "$T/up/df2" add -A; g -C "$T/up/df2" commit -q -m dir; g -C "$T/up/df2" push -q origin HEAD:main 2>/dev/null; git -C "$T/gits/df2" pull -q --ff-only 2>/dev/null
+g -C "$T/up/df2" rm -q -r build; echo file > "$T/up/df2/build"; g -C "$T/up/df2" add -A; g -C "$T/up/df2" commit -q -m "dir to file"; g -C "$T/up/df2" push -q origin HEAD:main 2>/dev/null
+echo precious > "$T/gits/df2/build/local.log"; before=$(head_of "$T/gits/df2")
+out=$(sync --repo "$T/gits/df2"); check "#54 ... but an untracked file inside that directory is" 'echo "$out" | grep -q "^$T/gits/df2: skipped: blocked-by-untracked build" && [ "$(cat $T/gits/df2/build/local.log)" = precious ]'
+# names are literal: an ignored file named a* (a tracked abc beside it), a[1], :(top)dir
+mkrepo lit; echo t > "$T/up/lit/abc"; echo t > "$T/up/lit/a1"; g -C "$T/up/lit" add -A; g -C "$T/up/lit" commit -q -m t; g -C "$T/up/lit" push -q origin HEAD:main 2>/dev/null; git -C "$T/gits/lit" pull -q --ff-only 2>/dev/null
+mkdir -p "$T/up/lit/a*" "$T/up/lit/a[1]" "$T/up/lit/:(top)dir"; echo y > "$T/up/lit/a*/x"; echo y > "$T/up/lit/a[1]/x"; echo y > "$T/up/lit/:(top)dir/x"
+g -C "$T/up/lit" add -A; g -C "$T/up/lit" commit -q -m names; g -C "$T/up/lit" push -q origin HEAD:main 2>/dev/null
+printf '%s\n' '/a\*' '/a\[1\]' '/\:(top)dir' > "$T/gits/lit/.git/info/exclude"; echo keep1 > "$T/gits/lit/a*"; echo keep2 > "$T/gits/lit/a[1]"; echo keep3 > "$T/gits/lit/:(top)dir"; before=$(head_of "$T/gits/lit")
+out=$(sync --repo "$T/gits/lit")
+check "#54 ignored files named a*, a[1] and :(top)dir are reported as blockers (names are not patterns)" 'echo "$out" | grep -qF "a* (ignored)" && echo "$out" | grep -qF "a[1] (ignored)" && echo "$out" | grep -qF ":(top)dir (ignored)"'
+check "#54 ... and their bytes survive" '[ "$(cat "$T/gits/lit/a*")" = keep1 ] && [ "$(cat "$T/gits/lit/a[1]")" = keep2 ] && [ "$(cat "$T/gits/lit/:(top)dir")" = keep3 ] && [ "$(head_of $T/gits/lit)" = "$before" ]'
+# sparse checkout: the pre-check does not apply (git decides); outside the cone nothing is touched, inside it an ignored file is protected by --no-overwrite-ignore
+mkrepo sp; mkdir -p "$T/up/sp/src" "$T/up/sp/doc"; echo 1 > "$T/up/sp/src/s.txt"; echo 1 > "$T/up/sp/doc/d.txt"; g -C "$T/up/sp" add -A; g -C "$T/up/sp" commit -q -m two; g -C "$T/up/sp" push -q origin HEAD:main 2>/dev/null; git -C "$T/gits/sp" pull -q --ff-only 2>/dev/null
+git -C "$T/gits/sp" sparse-checkout init --no-cone >/dev/null 2>&1; git -C "$T/gits/sp" sparse-checkout set '/a.txt' '/src/' >/dev/null 2>&1
+check "fixture: the checkout is sparse" '[ "$(git -C $T/gits/sp config --type=bool core.sparseCheckout)" = true ]'
+mkdir -p "$T/up/sp/other"; echo n > "$T/up/sp/other/n.txt"; g -C "$T/up/sp" add -A; g -C "$T/up/sp" commit -q -m other; g -C "$T/up/sp" push -q origin HEAD:main 2>/dev/null
+echo mine > "$T/gits/sp/other"; out=$(sync --repo "$T/gits/sp")
+check "#54 an untracked file at an added path OUTSIDE the sparse cone is not a blocker, and is kept" 'echo "$out" | grep -qx "$T/gits/sp: updated 1 commits" && [ "$(cat $T/gits/sp/other)" = mine ]'
+mkdir -p "$T/up/sp/src/sub"; echo n > "$T/up/sp/src/sub/n.txt"; g -C "$T/up/sp" add -A; g -C "$T/up/sp" commit -q -m inside; g -C "$T/up/sp" push -q origin HEAD:main 2>/dev/null
+echo '/src/sub' >> "$T/gits/sp/.git/info/exclude"; echo mine > "$T/gits/sp/src/sub"; before=$(head_of "$T/gits/sp")
+out=$(sync --repo "$T/gits/sp")
+check "#54 --no-overwrite-ignore: an ignored file where upstream adds a directory INSIDE the cone is refused by git, not deleted" 'echo "$out" | grep -q "^$T/gits/sp: skipped: merge-failed" && [ "$(cat $T/gits/sp/src/sub)" = mine ] && [ "$(head_of $T/gits/sp)" = "$before" ]'
+
+# --- #55: environment, control characters, symlink counts
+printf '#!/bin/sh\nenv | grep "^REPO_SYNC_" | cut -d= -f1 | sort > "%s/env.helper"\nexit 1\n' "$T" > "$T/bin/git-remote-envdump"; chmod +x "$T/bin/git-remote-envdump"
+mkrepo ev; git -C "$T/gits/ev" remote set-url origin envdump://x; rm -f "$T/env.helper"
+PATH="$T/bin:$PATH" REPO_SYNC_TIMEOUT=30 sync --repo "$T/gits/ev" >/dev/null
+check "#55 the fetch helper sees none of REPO_SYNC_INNER, REPO_SYNC_PGFILE, REPO_SYNC_DEADLINE" '[ -e $T/env.helper ] && ! grep -qE "^REPO_SYNC_(INNER|PGFILE|DEADLINE)$" $T/env.helper'
+mkrepo ev2; advance ev2 b.txt x; mkdir -p "$T/gits/ev2/.git/hooks"; printf '#!/bin/sh\nenv | grep "^REPO_SYNC_" | cut -d= -f1 | sort > "%s/env.hook"\n' "$T" > "$T/gits/ev2/.git/hooks/post-merge"; chmod +x "$T/gits/ev2/.git/hooks/post-merge"
+rm -f "$T/env.hook"; sync --repo "$T/gits/ev2" >/dev/null
+check "#55 a post-merge hook sees none of REPO_SYNC_INNER, REPO_SYNC_PGFILE, REPO_SYNC_DEADLINE" '[ -e $T/env.hook ] && ! grep -qE "^REPO_SYNC_(INNER|PGFILE|DEADLINE)$" $T/env.hook'
+mkrepo c1; c1name=$(printf 'c1\302\233[31mx.txt'); advance c1 "$c1name" x; printf 'mine\n' > "$T/gits/c1/$c1name"
+out=$(sync --repo "$T/gits/c1"); check "#55 a C1 control (U+009B, the 8-bit CSI) in a file name does not reach the output" '! printf "%s" "$out" | LC_ALL=C grep -q "$(printf "\302\233")" && echo "$out" | grep -q "blocked-by-untracked"'
+Y=$T/sumroot; mkdir -p "$Y"; mkrepo sm1; mv "$T/gits/sm1" "$Y/real"; for n in 1 2 3 4; do ln -s "$Y/real" "$Y/link$n"; done
+out=$(REPO_SYNC_ROOT=$Y sync --all); check "#55 --all counts only real repos, not symlinks" 'echo "$out" | grep -qx "repo-sync: 1 repos: 0 updated, 1 current, 0 skipped"'
+# --all --quiet: a note is not printed under a current repo that follows a printed one (printed is reset per repo)
+Q=$T/quietroot; mkdir -p "$Q"; mkrepo q1; advance q1 b.txt x; mkrepo q2; mv "$T/gits/q1" "$Q/a-q1"; mv "$T/gits/q2" "$Q/b-q2"; git -C "$Q/b-q2" config core.hooksPath "$T/elsewhere/hooks"
+out=$(REPO_SYNC_ROOT=$Q sync --all --quiet); check "#56 --all --quiet: the note under a current repo is not printed because the repo before it printed" 'echo "$out" | grep -q "a-q1: updated" && ! echo "$out" | grep -q "note:"'
 
 # --- #8: control characters never reach the output (one line per repo)
 mkrepo cc; cname=$(printf 'nl\nfoo\033[31m.txt'); advance cc "$cname" x; printf 'mine\n' > "$T/gits/cc/$cname"

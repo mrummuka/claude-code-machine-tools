@@ -193,7 +193,7 @@ check "hang: the next repo is still synced" 'echo "$out" | grep -qx "$HA/b-ok: u
 check "hang: took about the fetch limit, not the sleep" '[ $((SECONDS - start)) -lt 15 ] && [ $rc = 0 ]'
 sleep 0.3
 sleep 0.7
-check "hang: the blocked helper is gone" '[ -s $T/hang.pid ] && ! alive $(tail -1 $T/hang.pid)'
+check "hang: the blocked helper is gone" '[ -s $T/hang.pid ] && ! alive $(tail -1 $T/hang.pid) || { cat $T/hang.pid; ps -o pid,ppid,pgid,stat,etime,command -p $(tail -1 $T/hang.pid); false; }'
 advance hang2 c.txt y; rm -f "$T/hang.pid"
 start=$SECONDS; out=$(PATH="$T/bin:$PATH" REPO_SYNC_FETCH_TIMEOUT=30 REPO_SYNC_TIMEOUT=3 REPO_SYNC_ROOT=$HA sync --all); rc=$?
 check "overall limit: cut at the limit, exit 0, says so" '[ $((SECONDS - start)) -lt 15 ] && [ $rc = 0 ] && echo "$out" | grep -q "stopped early (time limit of 3s)"'

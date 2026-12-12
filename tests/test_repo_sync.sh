@@ -10,7 +10,7 @@ for v in $(env | sed -n 's/^\(GIT_[A-Za-z_0-9]*\)=.*/\1/p'); do unset "$v"; done
 T=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$T"' EXIT
 export HOME=$T/home GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null; mkdir -p "$HOME"
-fail=0; ok() { echo "ok   $*"; }; bad() { echo "FAIL $*"; fail=1; }
+fail=0; ok() { echo "ok   $*"; }; bad() { echo "FAIL $*"; fail=1; [ -z "${REPO_SYNC_TEST_FAILFAST:-}" ] || exit 1; }   # FAILFAST: the mutation loop stops at the first failure
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 G="-c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c init.defaultBranch=main"
 g() { git $G "$@"; }
@@ -221,7 +221,7 @@ check "hook: at most 3 lines (the real hook)" '[ "$(echo "$out" | wc -l | tr -d 
 # --- #50a: the hook prints only what changed or needs a decision; the CLI still prints everything
 printf '#!/bin/sh\ncat <<X\n/x/a: skipped: off-default-branch (main is not checked out)\n/x/b: skipped: dirty\n/x/c: skipped: fetch-failed (exit 128)\n/x/d: skipped: no-origin\n/x/e: skipped: no-default-branch\n/x/f: skipped: in-use (node, pid 1)\n/x/g: skipped: ahead (1 commits origin lacks)\n/x/h: skipped: op-in-progress\n/x/i: skipped: out-of-time\n/x/j: skipped: symlink\n/x/k: updated 2 commits\n/x/l: skipped: diverged (1 ahead, 1 behind)\n/x/m: skipped: blocked-by-untracked q (ignored)\n/x/n: skipped: merge-failed\nX\n' > "$T/fake-states"; chmod +x "$T/fake-states"
 out=$(HOOK_TOOL=$T/fake-states hook "$T/gits/hk" 2>&1); out2=$(HOOK_TOOL=$T/fake-states hook "$T/gits/hk" 2>&1 | head -50)
-check "hook: silent for off-default-branch, dirty, fetch-failed, no-origin, no-default-branch, in-use, ahead, op-in-progress, out-of-time, symlink" '! echo "$out" | grep -qE "off-default|dirty|fetch-failed|no-origin|no-default|in-use|ahead|op-in-progress|out-of-time|symlink"'
+check "hook: silent for off-default-branch, dirty, fetch-failed, no-origin, no-default-branch, in-use, ahead, op-in-progress, out-of-time, symlink" '! echo "$out" | grep -qE "skipped: (off-default|dirty|fetch-failed|no-origin|no-default|in-use|ahead|op-in-progress|out-of-time|symlink)"'
 check "hook: prints updated, diverged, blocked-by-untracked and merge-failed" 'echo "$out" | grep -q "k: updated" && echo "$out" | grep -q "l: skipped: diverged" && echo "$out" | grep -q "m: skipped: blocked-by-untracked" && [ "$(echo "$out" | wc -l | tr -d " ")" = 3 ]'
 mkrepo hkoff; advance hkoff b.txt x; git -C "$T/gits/hkoff" checkout -q -b feat
 out=$(hook "$T/gits/hkoff"); check "hook: a main checkout on a feature branch: silent" '[ -z "$out" ]'

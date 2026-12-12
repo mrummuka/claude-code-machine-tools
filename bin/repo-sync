@@ -14,11 +14,12 @@
 # whatever that checkout's working tree holds. A main checkout nobody fast-forwards (it "might be in use") serves a
 # stale hook for months.
 #
-# Per repo: `git fetch origin`, then `git merge --ff-only` of the default branch (origin/HEAD, else main, else master),
-# ONLY if all of these hold: that branch is the checked-out one; no merge, rebase, cherry-pick, revert or bisect is in
-# progress; the tracked files are clean (nothing staged, nothing modified); the local branch has no commit origin lacks;
-# no untracked file sits where the update would write one. Otherwise the repo is left exactly as it is and one line
-# says why. Never done: reset, checkout -f, clean, stash, --force, touching another branch, a linked worktree, a stash
+# Per repo: `git fetch origin`, then `git merge --ff-only --no-overwrite-ignore` of the default branch (origin/HEAD,
+# else main, else master), ONLY if all of these hold: that branch is the checked-out one; no merge, rebase, cherry-pick,
+# revert or bisect is in progress; the tracked files are clean (nothing staged, nothing modified); the local branch has
+# no commit origin lacks; no untracked or ignored file or symlink sits where the update would write a file or needs a
+# directory; no other program (not a shell, not our own ancestry) has its working directory in the checkout; there is
+# time left for the merge. Otherwise the repo is left exactly as it is and one line says why. Never done: reset, checkout -f, clean, stash, --force, touching another branch, a linked worktree, a stash
 # or a remote, deleting or moving a file. The only network use is `git fetch`; no error text of git is echoed (a remote
 # URL can hold a credential).
 #
@@ -26,11 +27,17 @@
 #   updated <n> commits | would update <n> commits | current
 #   skipped: dirty | off-default-branch | ahead | diverged | op-in-progress | blocked-by-untracked <paths>
 #            | fetch-failed (timeout|exit N) | no-origin | no-default-branch | merge-failed | not-a-repo | bare
+#            | in-use | out-of-time | symlink
 # and, read-only, `note: hooksPath points at <path>` under a repo whose absolute core.hooksPath leads outside its own
 # .githooks/.husky. Then one summary line. Exit 0 whatever the results (a skip is information); 2 for a usage error.
 #
 # Limits (REPO_SYNC_TIMEOUT overall, default 120 s for --all, 60 s otherwise; REPO_SYNC_FETCH_TIMEOUT per fetch, 30 s):
-# each runs in its own process group that is killed whole, so nothing a fetch started outlives the command.
+# every limited command runs in its own process group, and the group ids are written to a registry file that the
+# outermost limit owns; when the run is torn down, every registered group is KILLed, so nothing a fetch started
+# outlives the command, whichever limit fires first. The ONE thing never signalled is a running `git merge`: it runs
+# in a group of its own, outside the registry, and is started only if at least REPO_SYNC_MERGE_MARGIN seconds (10)
+# of the overall budget are left; a killed merge would leave a half-updated work tree. A merge ends by itself (a
+# hang guard of 10 minutes only).
 # Test: tests/test_repo_sync.sh
 set -u
 
@@ -48,26 +55,49 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-# limit SECONDS CMD...: run CMD in its own process group; at the limit (or on TERM/HUP/INT to us) kill the whole
-# group, TERM then KILL; exit 124 at the limit. After a normal exit the group is swept too.
+# limit [-a] SECONDS CMD...: run CMD in its own process group, whose id goes into the registry ($REPO_SYNC_PGFILE).
+# At the limit: TERM to the group, and 0.5 s later KILL (with -a, the outermost limit, KILL to EVERY registered group).
+# On TERM/HUP/INT to the limit itself (an outer limit tearing the run down): KILL the registered groups at once, so the
+# result never depends on which of two nested grace periods ends first. Exit 124 at the limit. After a normal exit the
+# group is swept too.
 limit() {
   perl -e '
-    my $t = shift; my $pid = fork; die "fork: $!" unless defined $pid;
+    my $all = $ARGV[0] eq "-a" ? shift : 0; my $t = shift; my $reg = $ENV{REPO_SYNC_PGFILE};
+    my $pid = fork; die "fork: $!" unless defined $pid;
     if (!$pid) { setpgrp(0, 0); exec @ARGV or exit 127 }
-    my $kill = sub { kill "TERM", -$pid; select(undef, undef, undef, 0.5); kill "KILL", -$pid };
-    $SIG{ALRM} = sub { $kill->(); waitpid $pid, 0; exit 124 };
-    $SIG{TERM} = $SIG{HUP} = $SIG{INT} = sub { $kill->(); waitpid $pid, 0; exit 143 };
+    setpgrp($pid, $pid);
+    if ($reg && open(my $f, ">>", $reg)) { print $f "$pid\n"; close $f }
+    my $groups = sub { my %g = ($pid => 1); if ($reg && open(my $f, "<", $reg)) { while (<$f>) { chomp; $g{$_} = 1 if /^\d+$/ } } keys %g };
+    my $killall = sub { kill "KILL", -$_ for $groups->() };
+    $SIG{ALRM} = sub { kill "TERM", -$pid; select(undef, undef, undef, 0.5); $all ? $killall->() : kill("KILL", -$pid); waitpid $pid, 0; exit 124 };
+    $SIG{TERM} = $SIG{HUP} = $SIG{INT} = sub { $killall->(); waitpid $pid, 0; exit 143 };
     alarm $t; waitpid $pid, 0; my $st = $?; kill "KILL", -$pid;
     exit($st & 127 ? 128 + ($st & 127) : $st >> 8);
-  ' "$@"
+  ' -- "$@"
 }
 
-# The outer call only sets the limit and runs this script again inside it.
+# run_merge CMD...: run git merge in a group of its own that is in no registry and that no limit signals. Only a hang
+# guard (REPO_SYNC_MERGE_HANG, default 600 s) can end it early.
+run_merge() {
+  perl -e '
+    my $t = shift; my $pid = fork; die "fork: $!" unless defined $pid;
+    if (!$pid) { setpgrp(0, 0); open STDIN, "<", "/dev/null"; exec @ARGV or exit 127 }
+    setpgrp($pid, $pid);
+    $SIG{ALRM} = sub { kill "TERM", -$pid; select(undef, undef, undef, 2); kill "KILL", -$pid; waitpid $pid, 0; exit 124 };
+    alarm $t; waitpid $pid, 0; exit($? >> 8);
+  ' -- "${REPO_SYNC_MERGE_HANG:-600}" "$@"
+}
+
+# The outer call only sets the limit and the registry, and runs this script again inside it.
 if [ -z "${REPO_SYNC_INNER:-}" ]; then
   if [ "$mode" = all ]; then total=${REPO_SYNC_TIMEOUT:-120}; else total=${REPO_SYNC_TIMEOUT:-60}; fi
   args=(); [ "$mode" = all ] && args+=(--all) || args+=(--repo "$path")
   [ $dry = 1 ] && args+=(--dry-run); [ $quiet = 1 ] && args+=(--quiet)
-  REPO_SYNC_INNER=1 limit "$total" bash "$0" "${args[@]}"; rc=$?
+  dl=$(( $(date +%s) + total )); [ "${REPO_SYNC_DEADLINE:-0}" -gt 0 ] && [ "$REPO_SYNC_DEADLINE" -lt "$dl" ] && dl=$REPO_SYNC_DEADLINE
+  REPO_SYNC_PGFILE=$(mktemp "${TMPDIR:-/tmp}/repo-sync-pg.XXXXXX") || exit 0
+  export REPO_SYNC_PGFILE REPO_SYNC_DEADLINE=$dl
+  REPO_SYNC_INNER=1 limit -a "$total" bash "$0" "${args[@]}"; rc=$?
+  rm -f "$REPO_SYNC_PGFILE"
   [ $rc = 0 ] || echo "repo-sync: stopped early ($( [ $rc = 124 ] && echo "time limit of ${total}s" || echo "exit $rc" ))" >&2
   exit 0
 fi
@@ -76,18 +106,21 @@ fi
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR \
       GIT_PREFIX GIT_NAMESPACE GIT_QUARANTINE_PATH
 export GIT_TERMINAL_PROMPT=0
-export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}"
 FETCH_T=${REPO_SYNC_FETCH_TIMEOUT:-30}
+MARGIN=${REPO_SYNC_MERGE_MARGIN:-10}
+DEADLINE=${REPO_SYNC_DEADLINE:-0}
 M=""   # the main checkout being handled
 gi() { git -C "$M" -c gc.auto=0 -c maintenance.auto=false -c merge.autoStash=false "$@"; }
 
 n_repos=0 n_updated=0 n_current=0 n_skipped=0 printed=0 lines=0
+# san TEXT: TEXT without control characters (a file name can hold a newline or an ESC): one line per repo, always
+san() { printf '%s' "$1" | LC_ALL=C tr '\001-\037\177' '?'; }
 # report KIND TEXT: KIND is updated, current or skipped (it only drives the counts and --quiet)
 report() {
   n_repos=$((n_repos + 1))
   case $1 in updated) n_updated=$((n_updated + 1)) ;; current) n_current=$((n_current + 1)) ;; *) n_skipped=$((n_skipped + 1)) ;; esac
   printed=0
-  if [ "$1" != current ] || [ $quiet = 0 ]; then echo "$M: $2"; printed=1; lines=$((lines + 1)); fi
+  if [ "$1" != current ] || [ $quiet = 0 ]; then echo "$(san "$M"): $(san "$2")"; printed=1; lines=$((lines + 1)); fi
 }
 
 # main_of PATH: print the main checkout of the repo PATH is in (a linked worktree resolves to its main checkout).
@@ -118,14 +151,74 @@ hooks_note() {
   mr=$(cd "$M" && pwd -P)
   case $rp in "$mr"/.githooks|"$mr"/.githooks/*|"$mr"/.husky|"$mr"/.husky/*) return 0 ;; esac
   [ $quiet = 0 ] || [ $printed = 1 ] || return 0
-  echo "  note: hooksPath points at $hp"; lines=$((lines + 1))
+  echo "  note: hooksPath points at $(san "$hp")"; lines=$((lines + 1))
+}
+
+# blocking_paths: for every path the update would ADD, the existing thing that is in its way: the path itself, or a
+# leading component that is not a real directory (a file, a symlink, a dangling symlink), unless git tracks it (a tracked
+# file that upstream turns into a directory is git's business). Untracked and ignored things alike: git treats ignored
+# files as expendable. One path per NUL-terminated record on stdout.
+blocking_paths() {
+  local f c rest p seen=$'\n'
+  while IFS= read -r -d '' f; do
+    c=""; rest=$f
+    while :; do
+      case $rest in */*) c=${c:+$c/}${rest%%/*}; rest=${rest#*/} ;; *) c=${c:+$c/}$rest; rest="" ;; esac
+      p=$M/$c
+      [ -e "$p" ] || [ -L "$p" ] || break   # nothing there, so nothing deeper either
+      if [ -L "$p" ] || [ ! -d "$p" ] || [ -z "$rest" ]; then
+        if [ -z "$rest" ] || ! gi ls-files --error-unmatch -- "$c" >/dev/null 2>&1; then
+          case $seen in *$'\n'"$c"$'\n'*) ;; *) seen=$seen$c$'\n'; printf '%s\0' "$c" ;; esac
+        fi
+        break
+      fi
+      [ -n "$rest" ] || break
+    done
+  done < <(gi diff -z --no-renames --name-only --diff-filter=A HEAD "refs/remotes/origin/$1" 2>/dev/null)
+}
+
+# take_snapshot: one lsof listing of every process's working directory per run (hard limit 10 s), and our own ancestry.
+# If lsof fails nobody is reported as using a checkout: the check is a courtesy, not a guard.
+INUSE_SNAP="" INUSE_TAKEN=0 ANC=""
+take_snapshot() {
+  local p=$$ anc="$$"
+  INUSE_TAKEN=1
+  while [ "${p:-0}" -gt 1 ]; do p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' '); [ -n "$p" ] || break; anc="$anc $p"; done
+  ANC=$anc
+  INUSE_SNAP=$( (cd / && limit 10 lsof -a -d cwd -Fpcn 2>/dev/null) )
+}
+# in_use: print "<program>, pid N" for a program, other than a shell and other than our own ancestry, that has its working
+# directory in the main checkout (outside any linked worktree nested in it); nothing if there is none. Needs take_snapshot.
+in_use() {
+  local mr wts
+  [ -n "$INUSE_SNAP" ] || return 0
+  mr=$(cd "$M" && pwd -P)
+  wts=$(gi worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | while IFS= read -r w; do [ "$w" != "$mr" ] && printf '%s\n' "$w"; done)
+  printf '%s\n' "$INUSE_SNAP" | WTS="$wts" ANC="$ANC" ROOT="$mr" awk '
+    BEGIN { n = split(ENVIRON["ANC"], a, " "); for (i = 1; i <= n; i++) skip[a[i]] = 1
+            m = split(ENVIRON["WTS"], w, "\n"); root = ENVIRON["ROOT"] }
+    /^p/ { pid = substr($0, 2); comm = ""; next }
+    /^c/ { comm = substr($0, 2); next }
+    /^n/ { d = substr($0, 2)
+           if (d != root && index(d, root "/") != 1) next
+           if (pid in skip) next
+           if (comm ~ /^-?(sh|bash|zsh|fish|dash|ksh|tcsh|csh|login|lsof)$/) next
+           for (i = 1; i <= m; i++) if (w[i] != "" && (d == w[i] || index(d, w[i] "/") == 1)) next
+           print comm ", pid " pid; exit }'
 }
 
 sync_repo() {
-  local d branch behind ahead counts f rc blockers=() nb
+  local d branch behind ahead counts f rc nb who left i
+  local blockers=()
   gi remote get-url origin >/dev/null 2>&1 || { report skipped "skipped: no-origin"; hooks_note; return; }
   if [ $dry = 0 ]; then
-    limit "$FETCH_T" git -C "$M" -c gc.auto=0 -c maintenance.auto=false fetch --quiet origin >/dev/null 2>&1; rc=$?
+    # ssh must not prompt, but a configured core.sshCommand (or the caller's GIT_SSH_COMMAND / GIT_SSH) is used untouched
+    (
+      if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ] && [ -z "$(gi config --get core.sshCommand 2>/dev/null)" ]; then
+        export GIT_SSH_COMMAND="ssh -o BatchMode=yes"
+      fi
+      limit "$FETCH_T" git -C "$M" -c gc.auto=0 -c maintenance.auto=false fetch --quiet origin >/dev/null 2>&1
+    ); rc=$?
     if [ $rc != 0 ]; then
       report skipped "skipped: fetch-failed ($( [ $rc = 124 ] && echo timeout || echo "exit $rc" ))"; hooks_note; return
     fi
@@ -152,16 +245,26 @@ sync_repo() {
   if [ -n "$(gi --no-optional-locks status --porcelain --untracked-files=no 2>/dev/null)" ]; then
     report skipped "skipped: dirty"; hooks_note; return
   fi
-  # an untracked (or ignored) file where the update would write one: git would refuse; name the paths, touch nothing
-  while IFS= read -r -d '' f; do
-    if [ -e "$M/$f" ] || [ -L "$M/$f" ]; then blockers+=("$f"); fi
-  done < <(gi diff -z --no-renames --name-only --diff-filter=A HEAD "refs/remotes/origin/$d" 2>/dev/null)
+  # a file, symlink or ignored file in the way of what the update writes: name it, touch nothing
+  while IFS= read -r -d '' f; do blockers+=("$f"); done < <(blocking_paths "$d")
   if [ ${#blockers[@]} -gt 0 ]; then
-    nb=${#blockers[@]}
-    report skipped "skipped: blocked-by-untracked ${blockers[*]:0:5}$( [ "$nb" -gt 5 ] && echo " (+$((nb - 5)) more)" )"; hooks_note; return
+    nb=${#blockers[@]}; list=""
+    for ((i = 0; i < nb && i < 5; i++)); do
+      f=${blockers[$i]}; list="$list ${f}"
+      gi check-ignore -q --no-index -- "$f" 2>/dev/null && list="$list (ignored)"
+    done
+    report skipped "skipped: blocked-by-untracked${list}$( [ "$nb" -gt 5 ] && echo " (+$((nb - 5)) more)" )"; hooks_note; return
   fi
+  [ $INUSE_TAKEN = 1 ] || take_snapshot
+  who=$(in_use)
+  if [ -n "$who" ]; then report skipped "skipped: in-use ($who)"; hooks_note; return; fi
   if [ $dry = 1 ]; then report updated "would update $behind commits"; hooks_note; return; fi
-  if gi merge --ff-only --quiet "refs/remotes/origin/$d" >/dev/null 2>&1; then
+  if [ "$DEADLINE" -gt 0 ]; then
+    left=$((DEADLINE - $(date +%s)))
+    if [ "$left" -lt "$MARGIN" ]; then report skipped "skipped: out-of-time (${left}s left, a merge needs ${MARGIN}s)"; hooks_note; return; fi
+  fi
+  if run_merge git -C "$M" -c gc.auto=0 -c maintenance.auto=false -c merge.autoStash=false \
+       merge --ff-only --no-overwrite-ignore --quiet "refs/remotes/origin/$d" >/dev/null 2>&1; then
     report updated "updated $behind commits"
   else
     report skipped "skipped: merge-failed"
@@ -171,11 +274,16 @@ sync_repo() {
 
 if [ "$mode" = all ]; then
   root=${REPO_SYNC_ROOT:-$HOME/gits}
-  for dir in "$root"/*/; do
-    dir=${dir%/}
+  seen=$'\n'
+  for dir in "$root"/*; do
     [ -d "$dir" ] && [ "$(basename "$dir")" != worktrees ] || continue
+    if [ -L "$dir" ]; then   # a link is not an immediate child: it may lead anywhere, or to a repo that is listed itself
+      M=$dir; main_of "$dir" >/dev/null 2>&1 && report skipped "skipped: symlink"
+      continue
+    fi
     M=$(main_of "$dir") || continue
     [ "$(cd "$M" 2>/dev/null && pwd -P)" = "$(cd "$dir" && pwd -P)" ] || continue   # a linked worktree or a submodule: not a main checkout
+    case $seen in *$'\n'"$M"$'\n'*) continue ;; esac; seen=$seen$M$'\n'
     sync_repo
   done
   if [ $quiet = 0 ] || [ $lines -gt 0 ]; then
@@ -185,8 +293,7 @@ else
   M=$(main_of "$path"); rc=$?
   if [ $rc != 0 ]; then
     M=$path; reason=$( [ $rc = 2 ] && echo bare || echo not-a-repo )
-    [ $quiet = 1 ] || echo "$M: skipped: $reason"
-    [ $quiet = 1 ] || echo "repo-sync: 0 repos: 0 updated, 0 current, 1 skipped"
+    [ $quiet = 1 ] || { echo "$(san "$M"): skipped: $reason"; echo "repo-sync: 0 repos: 0 updated, 0 current, 1 skipped"; }
     exit 0
   fi
   sync_repo

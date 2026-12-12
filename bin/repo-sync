@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# repo-sync: keep the MAIN checkout of every repo current with its origin, without ever risking local work.
+#
+#   repo-sync [--all | --repo PATH] [--dry-run] [--quiet]
+#
+#   --repo PATH   any path inside a repo or one of its linked worktrees; the repo's main checkout is the target
+#                 (the default is `--repo .`)
+#   --all         every git repo that is an immediate child of ${REPO_SYNC_ROOT:-$HOME/gits} (the `worktrees`
+#                 directory, bare repos and linked worktrees are skipped)
+#   --dry-run     report what would happen and change nothing: no fetch, so "would update" reads the refs as of the last fetch
+#   --quiet       print only repos that changed or were skipped for a reason other than "current"
+#
+# Why: a repo's core.hooksPath can be an absolute path into its main checkout, so every push from every worktree runs
+# whatever that checkout's working tree holds. A main checkout nobody fast-forwards (it "might be in use") serves a
+# stale hook for months.
+#
+# Per repo: `git fetch origin`, then `git merge --ff-only` of the default branch (origin/HEAD, else main, else master),
+# ONLY if all of these hold: that branch is the checked-out one; no merge, rebase, cherry-pick, revert or bisect is in
+# progress; the tracked files are clean (nothing staged, nothing modified); the local branch has no commit origin lacks;
+# no untracked file sits where the update would write one. Otherwise the repo is left exactly as it is and one line
+# says why. Never done: reset, checkout -f, clean, stash, --force, touching another branch, a linked worktree, a stash
+# or a remote, deleting or moving a file. The only network use is `git fetch`; no error text of git is echoed (a remote
+# URL can hold a credential).
+#
+# One line per repo: `<path>: <result>`, result being one of
+#   updated <n> commits | would update <n> commits | current
+#   skipped: dirty | off-default-branch | ahead | diverged | op-in-progress | blocked-by-untracked <paths>
+#            | fetch-failed (timeout|exit N) | no-origin | no-default-branch | merge-failed | not-a-repo | bare
+# and, read-only, `note: hooksPath points at <path>` under a repo whose absolute core.hooksPath leads outside its own
+# .githooks/.husky. Then one summary line. Exit 0 whatever the results (a skip is information); 2 for a usage error.
+#
+# Limits (REPO_SYNC_TIMEOUT overall, default 120 s for --all, 60 s otherwise; REPO_SYNC_FETCH_TIMEOUT per fetch, 30 s):
+# each runs in its own process group that is killed whole, so nothing a fetch started outlives the command.
+# Test: tests/test_repo_sync.sh
+set -u
+
+usage() { echo "usage: repo-sync [--all | --repo PATH] [--dry-run] [--quiet]" >&2; exit 2; }
+mode=repo path=. dry=0 quiet=0 sawmode=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --all) [ -z "$sawmode" ] || usage; mode=all; sawmode=1 ;;
+    --repo) [ -z "$sawmode" ] && [ $# -ge 2 ] || usage; mode=repo; path=$2; sawmode=1; shift ;;
+    --dry-run) dry=1 ;;
+    --quiet) quiet=1 ;;
+    -h|--help) usage ;;
+    *) usage ;;
+  esac
+  shift
+done
+
+# limit SECONDS CMD...: run CMD in its own process group; at the limit (or on TERM/HUP/INT to us) kill the whole
+# group, TERM then KILL; exit 124 at the limit. After a normal exit the group is swept too.
+limit() {
+  perl -e '
+    my $t = shift; my $pid = fork; die "fork: $!" unless defined $pid;
+    if (!$pid) { setpgrp(0, 0); exec @ARGV or exit 127 }
+    my $kill = sub { kill "TERM", -$pid; select(undef, undef, undef, 0.5); kill "KILL", -$pid };
+    $SIG{ALRM} = sub { $kill->(); waitpid $pid, 0; exit 124 };
+    $SIG{TERM} = $SIG{HUP} = $SIG{INT} = sub { $kill->(); waitpid $pid, 0; exit 143 };
+    alarm $t; waitpid $pid, 0; my $st = $?; kill "KILL", -$pid;
+    exit($st & 127 ? 128 + ($st & 127) : $st >> 8);
+  ' "$@"
+}
+
+# The outer call only sets the limit and runs this script again inside it.
+if [ -z "${REPO_SYNC_INNER:-}" ]; then
+  if [ "$mode" = all ]; then total=${REPO_SYNC_TIMEOUT:-120}; else total=${REPO_SYNC_TIMEOUT:-60}; fi
+  args=(); [ "$mode" = all ] && args+=(--all) || args+=(--repo "$path")
+  [ $dry = 1 ] && args+=(--dry-run); [ $quiet = 1 ] && args+=(--quiet)
+  REPO_SYNC_INNER=1 limit "$total" bash "$0" "${args[@]}"; rc=$?
+  [ $rc = 0 ] || echo "repo-sync: stopped early ($( [ $rc = 124 ] && echo "time limit of ${total}s" || echo "exit $rc" ))" >&2
+  exit 0
+fi
+
+# Git must see only the repo it is pointed at, whatever hook or test called us (GIT_DIR is exported into hooks).
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR \
+      GIT_PREFIX GIT_NAMESPACE GIT_QUARANTINE_PATH
+export GIT_TERMINAL_PROMPT=0
+export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}"
+FETCH_T=${REPO_SYNC_FETCH_TIMEOUT:-30}
+M=""   # the main checkout being handled
+gi() { git -C "$M" -c gc.auto=0 -c maintenance.auto=false -c merge.autoStash=false "$@"; }
+
+n_repos=0 n_updated=0 n_current=0 n_skipped=0 printed=0 lines=0
+# report KIND TEXT: KIND is updated, current or skipped (it only drives the counts and --quiet)
+report() {
+  n_repos=$((n_repos + 1))
+  case $1 in updated) n_updated=$((n_updated + 1)) ;; current) n_current=$((n_current + 1)) ;; *) n_skipped=$((n_skipped + 1)) ;; esac
+  printed=0
+  if [ "$1" != current ] || [ $quiet = 0 ]; then echo "$M: $2"; printed=1; lines=$((lines + 1)); fi
+}
+
+# main_of PATH: print the main checkout of the repo PATH is in (a linked worktree resolves to its main checkout).
+# rc 1: not a repo; rc 2: a bare repo (no work tree).
+main_of() {
+  local gc block p
+  gc=$(git -C "$1" rev-parse --git-common-dir 2>/dev/null) || return 1
+  case $gc in /*) ;; *) gc=$(cd "$1" && cd "$gc" && pwd -P) || return 1 ;; esac
+  block=$(git --git-dir="$gc" worktree list --porcelain 2>/dev/null | awk '/^$/ { exit } { print }')
+  p=$(printf '%s\n' "$block" | sed -n '1s/^worktree //p')
+  [ -n "$p" ] || return 1
+  if printf '%s\n' "$block" | grep -qx bare; then return 2; fi
+  printf '%s\n' "$p"
+}
+
+# a git-dir item exists (merge/rebase/... state)
+in_git_dir() {
+  local p; p=$(gi rev-parse --git-path "$1" 2>/dev/null) || return 1
+  case $p in /*) ;; *) p=$M/$p ;; esac
+  [ -e "$p" ]
+}
+
+hooks_note() {
+  local hp rp mr
+  hp=$(gi config --type=path --get core.hooksPath 2>/dev/null) || return 0
+  case $hp in /*) ;; *) return 0 ;; esac
+  rp=$(cd "$hp" 2>/dev/null && pwd -P) || rp=$hp
+  mr=$(cd "$M" && pwd -P)
+  case $rp in "$mr"/.githooks|"$mr"/.githooks/*|"$mr"/.husky|"$mr"/.husky/*) return 0 ;; esac
+  [ $quiet = 0 ] || [ $printed = 1 ] || return 0
+  echo "  note: hooksPath points at $hp"; lines=$((lines + 1))
+}
+
+sync_repo() {
+  local d branch behind ahead counts f rc blockers=() nb
+  gi remote get-url origin >/dev/null 2>&1 || { report skipped "skipped: no-origin"; hooks_note; return; }
+  if [ $dry = 0 ]; then
+    limit "$FETCH_T" git -C "$M" -c gc.auto=0 -c maintenance.auto=false fetch --quiet origin >/dev/null 2>&1; rc=$?
+    if [ $rc != 0 ]; then
+      report skipped "skipped: fetch-failed ($( [ $rc = 124 ] && echo timeout || echo "exit $rc" ))"; hooks_note; return
+    fi
+  fi
+  d=$(gi symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null); d=${d#refs/remotes/origin/}
+  if [ -z "$d" ]; then
+    for f in main master; do gi rev-parse -q --verify "refs/remotes/origin/$f" >/dev/null 2>&1 && { d=$f; break; }; done
+  fi
+  if [ -z "$d" ] || ! gi rev-parse -q --verify "refs/remotes/origin/$d" >/dev/null 2>&1 \
+       || ! gi rev-parse -q --verify "refs/heads/$d" >/dev/null 2>&1; then
+    report skipped "skipped: no-default-branch"; hooks_note; return
+  fi
+  if in_git_dir MERGE_HEAD || in_git_dir CHERRY_PICK_HEAD || in_git_dir REVERT_HEAD || in_git_dir BISECT_LOG \
+     || in_git_dir rebase-merge || in_git_dir rebase-apply || in_git_dir sequencer; then
+    report skipped "skipped: op-in-progress"; hooks_note; return
+  fi
+  branch=$(gi symbolic-ref -q --short HEAD 2>/dev/null)
+  if [ "$branch" != "$d" ]; then report skipped "skipped: off-default-branch ($d is not checked out)"; hooks_note; return; fi
+  counts=$(gi rev-list --left-right --count "refs/heads/$d...refs/remotes/origin/$d" 2>/dev/null) || { report skipped "skipped: no-default-branch"; hooks_note; return; }
+  ahead=${counts%%[[:space:]]*}; behind=${counts##*[[:space:]]}
+  if [ "$ahead" != 0 ] && [ "$behind" != 0 ]; then report skipped "skipped: diverged ($ahead ahead, $behind behind)"; hooks_note; return; fi
+  if [ "$ahead" != 0 ]; then report skipped "skipped: ahead ($ahead commits origin lacks)"; hooks_note; return; fi
+  if [ "$behind" = 0 ]; then report current "current"; hooks_note; return; fi
+  if [ -n "$(gi --no-optional-locks status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+    report skipped "skipped: dirty"; hooks_note; return
+  fi
+  # an untracked (or ignored) file where the update would write one: git would refuse; name the paths, touch nothing
+  while IFS= read -r -d '' f; do
+    if [ -e "$M/$f" ] || [ -L "$M/$f" ]; then blockers+=("$f"); fi
+  done < <(gi diff -z --no-renames --name-only --diff-filter=A HEAD "refs/remotes/origin/$d" 2>/dev/null)
+  if [ ${#blockers[@]} -gt 0 ]; then
+    nb=${#blockers[@]}
+    report skipped "skipped: blocked-by-untracked ${blockers[*]:0:5}$( [ "$nb" -gt 5 ] && echo " (+$((nb - 5)) more)" )"; hooks_note; return
+  fi
+  if [ $dry = 1 ]; then report updated "would update $behind commits"; hooks_note; return; fi
+  if gi merge --ff-only --quiet "refs/remotes/origin/$d" >/dev/null 2>&1; then
+    report updated "updated $behind commits"
+  else
+    report skipped "skipped: merge-failed"
+  fi
+  hooks_note
+}
+
+if [ "$mode" = all ]; then
+  root=${REPO_SYNC_ROOT:-$HOME/gits}
+  for dir in "$root"/*/; do
+    dir=${dir%/}
+    [ -d "$dir" ] && [ "$(basename "$dir")" != worktrees ] || continue
+    M=$(main_of "$dir") || continue
+    [ "$(cd "$M" 2>/dev/null && pwd -P)" = "$(cd "$dir" && pwd -P)" ] || continue   # a linked worktree or a submodule: not a main checkout
+    sync_repo
+  done
+  if [ $quiet = 0 ] || [ $lines -gt 0 ]; then
+    echo "repo-sync: $n_repos repos: $n_updated $( [ $dry = 1 ] && echo "would update" || echo updated ), $n_current current, $n_skipped skipped"
+  fi
+else
+  M=$(main_of "$path"); rc=$?
+  if [ $rc != 0 ]; then
+    M=$path; reason=$( [ $rc = 2 ] && echo bare || echo not-a-repo )
+    [ $quiet = 1 ] || echo "$M: skipped: $reason"
+    [ $quiet = 1 ] || echo "repo-sync: 0 repos: 0 updated, 0 current, 1 skipped"
+    exit 0
+  fi
+  sync_repo
+  [ $quiet = 1 ] || echo "repo-sync: $n_repos repos: $n_updated $( [ $dry = 1 ] && echo "would update" || echo updated ), $n_current current, $n_skipped skipped"
+fi
+exit 0

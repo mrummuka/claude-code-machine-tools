@@ -69,18 +69,20 @@ if [ "$mode" = all ]; then TOTAL=$(num "${REPO_SYNC_TIMEOUT:-}" 120 1); else TOT
 FETCH_T=$(num "${REPO_SYNC_FETCH_TIMEOUT:-}" 30 1)
 MARGIN=$(num "${REPO_SYNC_MERGE_MARGIN:-}" 10 0)
 
-# limit [-a] [-s] SECONDS CMD...: run CMD in its own process group, whose id (and start time) goes into the registry
-# ($REPO_SYNC_PGFILE). With -s the command does not see our REPO_SYNC_* bookkeeping. At the limit: TERM to the group,
-# and 0.5 s later KILL (with -a, the outermost limit, KILL to every registered group that is still ours). On TERM/HUP/INT
-# to the limit itself (an outer limit tearing the run down): KILL the registered groups at once, so the result never
-# depends on which of two nested grace periods ends first. Exit 124 at the limit. After a normal exit the group is swept.
+# limit REG [-a] SECONDS CMD...: run CMD in its own process group, whose id (and start time) goes into the registry file
+# REG. At the limit: TERM to the group, and 0.5 s later KILL (with -a, the outermost limit: KILL to every registered group
+# that is still ours). On TERM/HUP/INT to the limit itself (an outer limit tearing the run down): KILL the registered
+# groups at once, so the result never depends on which of two nested grace periods ends first. Exit 124 at the limit.
+# The outermost limit also KILLs every registered group that is still ours when its command ends by itself, so a fetch
+# whose guard died with a killed subshell cannot go on unlimited. Every path ends with the group's D tombstone.
 limit() {
+  local reg=$1; shift
   perl -e '
-    my ($all, $scrub) = (0, 0);
-    while (@ARGV && $ARGV[0] =~ /^-[as]$/) { my $f = shift; $all = 1 if $f eq "-a"; $scrub = 1 if $f eq "-s" }
-    my $t = shift; my $reg = $ENV{REPO_SYNC_PGFILE}; my $mypg = getpgrp();
+    my $reg = shift; my $all = 0;
+    while (@ARGV && $ARGV[0] =~ /^-a$/) { shift; $all = 1 }
+    my $t = shift; my $mypg = getpgrp();
     my $pid = fork; die "fork: $!" unless defined $pid;
-    if (!$pid) { setpgrp(0, 0); delete @ENV{qw(REPO_SYNC_INNER REPO_SYNC_PGFILE REPO_SYNC_DEADLINE)} if $scrub; exec @ARGV or exit 127 }
+    if (!$pid) { setpgrp(0, 0); exec @ARGV or exit 127 }
     setpgrp($pid, $pid);
     my $lstart = sub { my $s = `ps -o lstart= -p $_[0] 2>/dev/null`; $s =~ s/^\s+|\s+$//g; $s };
     my $note = sub { if ($reg && open(my $f, ">>", $reg)) { print $f $_[0]; close $f } };
@@ -96,11 +98,11 @@ limit() {
       }
       @out };
     my $killall = sub { kill "KILL", -$pid; kill "KILL", -$_ for $ours->() };
-    $SIG{ALRM} = sub { kill "TERM", -$pid; select(undef, undef, undef, 0.5); $all ? $killall->() : kill("KILL", -$pid); waitpid $pid, 0; exit 124 };
-    $SIG{TERM} = $SIG{HUP} = $SIG{INT} = sub { $killall->(); waitpid $pid, 0; exit 143 };
-    alarm $t; waitpid $pid, 0; my $st = $?; kill "KILL", -$pid; $note->("D $pid\n");
+    $SIG{ALRM} = sub { kill "TERM", -$pid; select(undef, undef, undef, 0.5); $all ? $killall->() : kill("KILL", -$pid); waitpid $pid, 0; $note->("D $pid\n"); exit 124 };
+    $SIG{TERM} = $SIG{HUP} = $SIG{INT} = sub { $killall->(); waitpid $pid, 0; $note->("D $pid\n"); exit 143 };
+    alarm $t; waitpid $pid, 0; my $st = $?; $all ? $killall->() : kill("KILL", -$pid); $note->("D $pid\n");
     exit($st & 127 ? 128 + ($st & 127) : $st >> 8);
-  ' -- "$@"
+  ' -- "$reg" "$@"
 }
 
 # run_merge CMD...: the merge becomes this process (it is the foreground child, no guard process) in a group of its own,
@@ -108,7 +110,6 @@ limit() {
 run_merge() {
   perl -e '
     setpgrp(0, 0); open STDIN, "<", "/dev/null";
-    delete @ENV{qw(REPO_SYNC_INNER REPO_SYNC_PGFILE REPO_SYNC_DEADLINE)};
     exec @ARGV or exit 127;
   ' -- "$@"
 }
@@ -122,10 +123,9 @@ if [ -z "${REPO_SYNC_INNER:-}" ]; then
   case ${REPO_SYNC_DEADLINE:-} in ''|*[!0-9]*) ;; *) [ "${#REPO_SYNC_DEADLINE}" -le 12 ] && [ "$REPO_SYNC_DEADLINE" -gt 0 ] && [ "$REPO_SYNC_DEADLINE" -lt "$dl" ] && dl=$REPO_SYNC_DEADLINE ;; esac
   tmpd=${TMPDIR:-/tmp}
   find "$tmpd" -maxdepth 1 -name 'repo-sync-pg.*' -user "$(id -un)" -mmin +1440 -exec rm -f {} + 2>/dev/null   # leftovers of runs that were killed outright
-  REPO_SYNC_PGFILE=$(mktemp "$tmpd/repo-sync-pg.XXXXXX") || exit 0
-  trap 'rm -f "$REPO_SYNC_PGFILE"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
-  export REPO_SYNC_PGFILE REPO_SYNC_DEADLINE=$dl
-  REPO_SYNC_INNER=1 limit -a "$TOTAL" bash "$0" "${args[@]}"; rc=$?
+  reg=$(mktemp "$tmpd/repo-sync-pg.XXXXXX") || exit 0
+  trap 'rm -f "$reg"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
+  REPO_SYNC_INNER=1 REPO_SYNC_PGFILE=$reg REPO_SYNC_DEADLINE=$dl limit "$reg" -a "$TOTAL" bash "$0" "${args[@]}"; rc=$?
   [ $rc = 0 ] || echo "repo-sync: stopped early ($( [ $rc = 124 ] && echo "time limit of ${TOTAL}s" || echo "exit $rc" ))" >&2
   exit 0
 fi
@@ -134,14 +134,18 @@ fi
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR \
       GIT_PREFIX GIT_NAMESPACE GIT_QUARANTINE_PATH
 export GIT_TERMINAL_PROMPT=0
-case ${REPO_SYNC_DEADLINE:-} in ''|*[!0-9]*) DEADLINE=0 ;; *) DEADLINE=$((10#$REPO_SYNC_DEADLINE)) ;; esac   # an epoch time, set by the outer call
+# the outer call's bookkeeping: read once, then removed, so no git call, hook or filter below ever sees it
+REG=${REPO_SYNC_PGFILE:-}
+case ${REPO_SYNC_DEADLINE:-} in ''|*[!0-9]*) DEADLINE=0 ;; *) DEADLINE=$((10#$REPO_SYNC_DEADLINE)) ;; esac   # an epoch time
+unset REPO_SYNC_INNER REPO_SYNC_PGFILE REPO_SYNC_DEADLINE
 M=""   # the main checkout being handled
 # --literal-pathspecs: a file name with * ? [ or a leading : is a name, never a pattern
 gi() { git -C "$M" --literal-pathspecs -c gc.auto=0 -c maintenance.auto=false -c merge.autoStash=false "$@"; }
 
 n_repos=0 n_updated=0 n_current=0 n_skipped=0 printed=0 lines=0
-# san TEXT: TEXT without control characters (a file name can hold a newline, an ESC, or the 8-bit CSI U+009B): one line per repo, always
-san() { printf '%s' "$1" | perl -pe 'BEGIN { binmode STDIN } s/[\x00-\x1f\x7f]/?/g; s/\xc2[\x80-\x9f]/?/g'; }
+# san TEXT: TEXT without control characters (a file name can hold a newline, an ESC, the 8-bit CSI U+009B, or a bidi
+# override such as U+202E that reorders the rest of the line): one line per repo, always
+san() { printf '%s' "$1" | perl -pe 'BEGIN { binmode STDIN } s/[\x00-\x1f\x7f]/?/g; s/\xc2[\x80-\x9f]/?/g; s/\xe2\x80[\x8e\x8f\xaa-\xae]/?/g; s/\xe2\x81[\xa6-\xa9]/?/g; s/\xd8\x9c/?/g'; }
 # emit TEXT: print one output line for the repo being handled
 emit() { echo "$(san "$M"): $(san "$1")"; printed=1; lines=$((lines + 1)); }
 # report KIND TEXT: KIND is updated, current or skipped (it drives the counts and --quiet)
@@ -183,37 +187,60 @@ hooks_note() {
   echo "  note: hooksPath points at $(san "$hp")"; lines=$((lines + 1))
 }
 
-# blocking_paths DEFAULT: for every path the update would ADD, the existing thing that is in its way: the path itself
+# blocking_paths DEFAULT SPARSE: for every path the update would ADD, the existing thing that is in its way: the path itself
 # (a file, a symlink, a dangling symlink, or a directory that holds an untracked or ignored file), or a leading component
 # that is not a real directory, unless git tracks that component (a tracked file that upstream turns into a directory,
 # or a tracked directory into a file, is git's business). Untracked and ignored things alike: git treats ignored files as
-# expendable. Names are literal (gi uses --literal-pathspecs). One path per NUL-terminated record on stdout.
+# expendable, and it overwrites an untracked file inside the cone of a sparse checkout without a word. In a sparse
+# checkout only what git could write (the paths inside the cone) or an ignored path counts: git keeps an untracked file
+# outside the cone. Names are literal. One path per NUL-terminated record on stdout. A constant number of git calls
+# whatever the number of added paths (one perl process does the walk and batches the questions).
 blocking_paths() {
-  local f c rest p seen=$'\n'
-  while IFS= read -r -d '' f; do
-    c=""; rest=$f
-    while :; do
-      case $rest in */*) c=${c:+$c/}${rest%%/*}; rest=${rest#*/} ;; *) c=${c:+$c/}$rest; rest="" ;; esac
-      p=$M/$c
-      [ -e "$p" ] || [ -L "$p" ] || break   # nothing there, so nothing deeper either
-      if [ -z "$rest" ]; then   # the added path itself
-        # a real directory is no blocker unless it holds an untracked or ignored file (--others without --exclude-standard lists both)
-        if [ -d "$p" ] && [ ! -L "$p" ] && [ -z "$(gi ls-files --others -- "$c" | head -n 1)" ]; then break; fi
-        case $seen in *$'\n'"$c"$'\n'*) ;; *) seen=$seen$c$'\n'; printf '%s\0' "$c" ;; esac
-        break
-      fi
-      if [ -L "$p" ] || [ ! -d "$p" ]; then
-        if ! gi ls-files --error-unmatch -- "$c" >/dev/null 2>&1; then
-          case $seen in *$'\n'"$c"$'\n'*) ;; *) seen=$seen$c$'\n'; printf '%s\0' "$c" ;; esac
-        fi
-        break
-      fi
-    done
-  done < <(gi diff -z --no-renames --name-only --diff-filter=A HEAD "refs/remotes/origin/$1" 2>/dev/null)
+  perl -e '
+    use strict; use warnings; use File::Temp qw(tempfile);
+    my ($M, $d, $sparse) = @ARGV;
+    open(STDERR, ">", "/dev/null");
+    my @git = ("git", "-C", $M, "--literal-pathspecs", "-c", "gc.auto=0", "-c", "maintenance.auto=false");
+    sub out { my @r; open(my $fh, "-|", @_) or return (); local $/ = "\0"; @r = <$fh>; close $fh; chomp @r; return @r }
+    sub chunks { my ($n, @l) = @_; my @c; push @c, [splice @l, 0, $n] while @l; return @c }
+    sub prefixes { my @q = split m{/}, $_[0]; my ($pre, @r) = (""); for my $x (@q) { $pre = $pre eq "" ? $x : "$pre/$x"; push @r, $pre } return @r }
+    my @added = out(@git, "diff", "-z", "--no-renames", "--name-only", "--diff-filter=A", "HEAD", "refs/remotes/origin/$d");
+    my (%seen, @c);   # @c: [kind, path], kind F: the added path itself exists; L: a leading component is not a directory
+    for my $f (@added) {
+      my @p = split m{/}, $f; my $c = "";
+      for my $i (0 .. $#p) {
+        $c = $c eq "" ? $p[$i] : "$c/$p[$i]";
+        my $abs = "$M/$c";
+        last unless -e $abs || -l $abs;
+        if ($i == $#p) { push @c, ["F", $c] unless $seen{$c}++; last }
+        if (-l $abs || !-d $abs) { push @c, ["L", $c] unless $seen{$c}++; last }
+      }
+    }
+    my @dirs = map { $_->[1] } grep { $_->[0] eq "F" && -d "$M/$_->[1]" && !-l "$M/$_->[1]" } @c;
+    my %isdir = map { $_ => 1 } @dirs; my %holds;   # a real directory blocks only if it holds an untracked or ignored file
+    for my $ch (chunks(400, @dirs)) { for my $o (out(@git, "ls-files", "-z", "--others", "--", @$ch)) { $isdir{$_} and $holds{$_} = 1 for prefixes($o) } }
+    my @leads = map { $_->[1] } grep { $_->[0] eq "L" } @c; my %tracked;
+    for my $ch (chunks(400, @leads)) { for my $o (out(@git, "ls-files", "-z", "--", @$ch)) { $tracked{$_} = 1 for prefixes($o) } }
+    my @b = map { $_->[1] } grep { my ($k, $c) = @$_; $k eq "F" ? (!$isdir{$c} || $holds{$c}) : !$tracked{$c} } @c;
+    if ($sparse eq "true" && @b) {
+      my ($tf, $tn) = tempfile(UNLINK => 1); print $tf map { "$_\0" } @b; close $tf;
+      my ($tg, $tgn) = tempfile(UNLINK => 1); print $tg map { "./$_\0" } @b; close $tg;
+      my $q = q{f=$1; shift; exec "$@" < "$f"};
+      my (%in, %ign, $ok);
+      if (open(my $fh, "-|", "sh", "-c", $q, "sh", $tn, @git, "sparse-checkout", "check-rules", "-z")) {
+        local $/ = "\0"; my @r = <$fh>; chomp @r; $in{$_} = 1 for @r; $ok = close $fh;
+      }
+      if (open(my $fh, "-|", "sh", "-c", $q, "sh", $tgn, "git", "-C", $M, "check-ignore", "-z", "--stdin", "--no-index")) {
+        local $/ = "\0"; my @r = <$fh>; chomp @r; for (@r) { (my $n = $_) =~ s{^\./}{}; $ign{$n} = 1 } close $fh;
+      }
+      @b = grep { !$ok || $in{$_} || $ign{$_} } @b;   # no answer from check-rules (an old git): everything counts
+    }
+    print map { "$_\0" } @b;
+  ' -- "$M" "$1" "${2:-}"
 }
 
 sync_repo() {
-  local d branch behind ahead counts f rc nb left i list sparse
+  local d branch behind ahead counts f rc nb left i list sparse pre
   local blockers=()
   gi remote get-url origin >/dev/null 2>&1 || { report skipped "skipped: no-origin"; hooks_note; return; }
   if [ $dry = 0 ]; then
@@ -222,7 +249,7 @@ sync_repo() {
       if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ] && [ -z "$(gi config --get core.sshCommand 2>/dev/null)" ]; then
         export GIT_SSH_COMMAND="ssh -o BatchMode=yes"
       fi
-      limit -s "$FETCH_T" git -C "$M" -c gc.auto=0 -c maintenance.auto=false fetch --quiet origin >/dev/null 2>&1
+      limit "$REG" "$FETCH_T" git -C "$M" -c gc.auto=0 -c maintenance.auto=false fetch --quiet origin >/dev/null 2>&1
     ); rc=$?
     if [ $rc != 0 ]; then
       report skipped "skipped: fetch-failed ($( [ $rc = 124 ] && echo timeout || echo "exit $rc" ))"; hooks_note; return
@@ -247,18 +274,17 @@ sync_repo() {
   if [ "$ahead" != 0 ] && [ "$behind" != 0 ]; then report skipped "skipped: diverged ($ahead ahead, $behind behind)"; hooks_note; return; fi
   if [ "$ahead" != 0 ]; then report skipped "skipped: ahead ($ahead commits origin lacks)"; hooks_note; return; fi
   if [ "$behind" = 0 ]; then report current "current"; hooks_note; return; fi
+  # moving the ref under another worktree that has the branch checked out would show the update reversed there, as staged
+  if gi worktree list --porcelain 2>/dev/null | awk -v b="branch refs/heads/$d" 'BEGIN { RS = ""; FS = "\n" } NR > 1 { for (i = 1; i <= NF; i++) if ($i == b) found = 1 } END { exit !found }'; then
+    report skipped "skipped: default-branch-in-other-worktree"; hooks_note; return
+  fi
   if [ -n "$(gi --no-optional-locks status --porcelain --untracked-files=no 2>/dev/null)" ]; then
     report skipped "skipped: dirty"; hooks_note; return
   fi
-  # a file, symlink or ignored file in the way of what the update writes: name it, touch nothing. In a sparse checkout
-  # the paths outside the cone are not written, so an untracked (not ignored) file is left to git there: it writes
-  # nothing outside the cone and refuses an untracked file inside it.
-  # (git does NOT honour --no-overwrite-ignore in a sparse checkout, so an ignored file is still a blocker there.)
+  # a file, symlink or ignored file in the way of what the update writes: name it, touch nothing (git overwrites an
+  # untracked file inside the cone of a sparse checkout, and ignores --no-overwrite-ignore there)
   sparse=$(gi config --type=bool core.sparseCheckout 2>/dev/null)
-  while IFS= read -r -d '' f; do
-    if [ "$sparse" = true ] && ! git -C "$M" --no-literal-pathspecs check-ignore -q --no-index -- "./$f" 2>/dev/null; then continue; fi
-    blockers+=("$f")
-  done < <(blocking_paths "$d")
+  while IFS= read -r -d '' f; do blockers+=("$f"); done < <(blocking_paths "$d" "$sparse")
   if [ ${#blockers[@]} -gt 0 ]; then
     nb=${#blockers[@]}; list=""
     for ((i = 0; i < nb && i < 5; i++)); do
@@ -272,10 +298,11 @@ sync_repo() {
     left=$((DEADLINE - $(date +%s)))
     if [ "$left" -lt "$MARGIN" ]; then report skipped "skipped: out-of-time (${left}s left, a merge needs ${MARGIN}s)"; hooks_note; return; fi
   fi
+  pre=$(gi rev-parse HEAD 2>/dev/null; gi --no-optional-locks status --porcelain 2>/dev/null)
   if run_merge git -C "$M" --literal-pathspecs -c gc.auto=0 -c maintenance.auto=false -c merge.autoStash=false \
        merge --ff-only --no-overwrite-ignore --quiet "refs/remotes/origin/$d" >/dev/null 2>&1; then
     report updated "updated $behind commits"
-  elif [ -n "$(gi --no-optional-locks status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+  elif [ "$pre" != "$(gi rev-parse HEAD 2>/dev/null; gi --no-optional-locks status --porcelain 2>/dev/null)" ]; then
     report skipped "skipped: merge-failed (work tree may be half-updated: see git status)"
   else
     report skipped "skipped: merge-failed"

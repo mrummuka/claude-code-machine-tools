@@ -617,9 +617,8 @@ check "#59 a core.fsmonitor hook (run by git status) sees none of REPO_SYNC_INNE
 
 # #59.4 / #60 the limit function itself, from the tool's own text: the tombstone on every path, and the registry never signals group 0 or 1
 limfn() { sed -n '/^limit() {/,/^}/p' "$BIN"; }
-limrun() { # limrun REG ARGS...: run limit (ARGS: [-a] SECONDS CMD...) from the tool's text in a fresh bash, registry REG
-  local reg=$1; shift
-  if grep -q 'local reg=' "$BIN"; then bash -c "$(limfn)"$'\n''limit "$@"' _ "$reg" "$@"; else REPO_SYNC_PGFILE=$reg bash -c "$(limfn)"$'\n''limit "$@"' _ "$@"; fi
+limrun() { # limrun REG ARGS...: run limit (REG [-a] SECONDS CMD...) from the tool's own text in a fresh bash
+  bash -c "$(limfn)"$'\n''limit "$@"' _ "$@"
 }
 : > "$T/reg.alrm"; limrun "$T/reg.alrm" 1 sleep 5; rc=$?; gp=$(sed -n 's/^G \([0-9][0-9]*\) .*/\1/p' "$T/reg.alrm" | head -1)
 check "#59 the limit that fires its alarm exits 124 and registers its group" '[ $rc = 124 ] && [ -n "$gp" ]'

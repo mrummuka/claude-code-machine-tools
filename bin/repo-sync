@@ -233,9 +233,9 @@ blocking_paths() {
       File::Find::find({ no_chdir => 1, wanted => sub {
         if ($found) { $File::Find::prune = 1; return }
         my $rel = substr($File::Find::name, length($M) + 1);
-        if ($rel ne $top && $idx{$rel}) { $File::Find::prune = 1; return }
+        if ($rel ne $top && $idx{$rel}) { $File::Find::prune = 1; return }   # tracked: a file, or a submodule not to enter
         return if -d $File::Find::name && !-l $File::Find::name;
-        $found = 1 unless $idx{$rel};
+        $found = 1;
       } }, "$M/$top");
       $found };
     my @b = map { $_->[1] } grep { my ($k, $c) = @$_; $k eq "F" ? (!$isdir->($c) || $holds->($c)) : !$under{$c} } @c;

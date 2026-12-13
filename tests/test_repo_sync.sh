@@ -519,6 +519,8 @@ git -C "$T/gits/mfb" config filter.bad.smudge "sh -c 'exit 1'"; git -C "$T/gits/
 out=$(sync --repo "$T/gits/mfb")
 check "#53 a merge that fails after it started writing (a failing required filter) says the work tree may be half-updated" 'echo "$out" | grep -q "^$T/gits/mfb: skipped: merge-failed (work tree may be half-updated: see git status)$" && [ -n "$(git -C $T/gits/mfb status --porcelain --untracked-files=no)" ]'
 check "#53 a refusal before any change (assume-unchanged file) is plain merge-failed" '! sync --repo "$T/gits/mf" | grep -q half-updated'
+echo scratch > "$T/gits/mf/scratch.txt"; out=$(sync --repo "$T/gits/mf"); rm -f "$T/gits/mf/scratch.txt"
+check "#59 ... also with an unrelated untracked file present before and after (the before/after compare includes untracked files on both sides)" 'echo "$out" | grep -qx "$T/gits/mf: skipped: merge-failed"'
 
 # --- #54: tracked dir -> file, names are literal, sparse checkout, --no-overwrite-ignore
 mkrepo df; mkdir -p "$T/up/df/build"; echo x > "$T/up/df/build/x.txt"; g -C "$T/up/df" add -A; g -C "$T/up/df" commit -q -m dir; g -C "$T/up/df" push -q origin HEAD:main 2>/dev/null; git -C "$T/gits/df" pull -q --ff-only 2>/dev/null

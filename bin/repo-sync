@@ -17,7 +17,9 @@
 # else main, else master), ONLY if all of these hold: that branch is the checked-out one; no merge, rebase, cherry-pick,
 # revert or bisect is in progress; the tracked files are clean (nothing staged, nothing modified); the local branch has
 # no commit origin lacks; no untracked or ignored file or symlink sits where the update would write a file or needs a
-# directory (in a sparse checkout an untracked, not ignored, file is left to git: it writes nothing outside the cone); there is time left for the merge. Otherwise the
+# directory (in a sparse checkout too: git overwrites untracked files inside the cone; only paths outside it, which git
+# never writes, do not count); the default branch is not also checked out in a linked worktree; there is time left for the
+# merge. Otherwise the
 # repo is left exactly as it is and one line says why. Never done: reset, checkout -f, clean, stash, --force, touching
 # another branch, a linked worktree, a stash or a remote, deleting or moving a file. The only network use is
 # `git fetch`; no error text of git is echoed (a remote URL can hold a credential).
@@ -26,7 +28,7 @@
 #   updated <n> commits | would update <n> commits | current
 #   skipped: dirty | off-default-branch | ahead | diverged | op-in-progress | blocked-by-untracked <paths>
 #            | fetch-failed (timeout|exit N) | no-origin | no-default-branch | merge-failed | not-a-repo | bare
-#            | out-of-time | symlink
+#            | out-of-time | symlink | default-branch-in-other-worktree
 # `merge-failed`: git refused or failed. With "(work tree may be half-updated: see git status)" git had started to write
 # before it failed (a failing filter or hook); without it nothing was changed.
 # and, read-only, `note: hooksPath points at <path>` under a repo whose absolute core.hooksPath leads outside its own
@@ -139,8 +141,11 @@ REG=${REPO_SYNC_PGFILE:-}
 case ${REPO_SYNC_DEADLINE:-} in ''|*[!0-9]*) DEADLINE=0 ;; *) DEADLINE=$((10#$REPO_SYNC_DEADLINE)) ;; esac   # an epoch time
 unset REPO_SYNC_INNER REPO_SYNC_PGFILE REPO_SYNC_DEADLINE
 M=""   # the main checkout being handled
+# GIT: the one way git is run here (main_of, every read-only call, the fetch, the blocker walk, the merge), so every call
+# gets the same options and, the bookkeeping variables being gone by now, the same scrubbed environment.
 # --literal-pathspecs: a file name with * ? [ or a leading : is a name, never a pattern
-gi() { git -C "$M" --literal-pathspecs -c gc.auto=0 -c maintenance.auto=false -c merge.autoStash=false "$@"; }
+GIT=(git --literal-pathspecs -c gc.auto=0 -c maintenance.auto=false -c merge.autoStash=false)
+gi() { "${GIT[@]}" -C "$M" "$@"; }
 
 n_repos=0 n_updated=0 n_current=0 n_skipped=0 printed=0 lines=0
 # san TEXT: TEXT without control characters (a file name can hold a newline, an ESC, the 8-bit CSI U+009B, or a bidi
@@ -160,9 +165,9 @@ report() {
 # rc 1: not a repo; rc 2: a bare repo (no work tree).
 main_of() {
   local gc block p
-  gc=$(git -C "$1" rev-parse --git-common-dir 2>/dev/null) || return 1
+  gc=$("${GIT[@]}" -C "$1" rev-parse --git-common-dir 2>/dev/null) || return 1
   case $gc in /*) ;; *) gc=$(cd "$1" && cd "$gc" && pwd -P) || return 1 ;; esac
-  block=$(git --git-dir="$gc" worktree list --porcelain 2>/dev/null | awk '/^$/ { exit } { print }')
+  block=$("${GIT[@]}" --git-dir="$gc" worktree list --porcelain 2>/dev/null | awk '/^$/ { exit } { print }')
   p=$(printf '%s\n' "$block" | sed -n '1s/^worktree //p')
   [ -n "$p" ] || return 1
   if printf '%s\n' "$block" | grep -qx bare; then return 2; fi
@@ -191,17 +196,17 @@ hooks_note() {
 # (a file, a symlink, a dangling symlink, or a directory that holds an untracked or ignored file), or a leading component
 # that is not a real directory, unless git tracks that component (a tracked file that upstream turns into a directory,
 # or a tracked directory into a file, is git's business). Untracked and ignored things alike: git treats ignored files as
-# expendable, and it overwrites an untracked file inside the cone of a sparse checkout without a word. In a sparse
-# checkout only what git could write, the paths inside the cone, counts: git keeps an untracked file outside it. Names are literal. One path per NUL-terminated record on stdout. A constant number of git calls
-# whatever the number of added paths (one perl process does the walk and batches the questions).
+# expendable. In a sparse checkout (SPARSE "true") the same holds inside the cone, where git overwrites or deletes an
+# untracked file without a word; only paths outside the cone, which git never writes, do not count (when git cannot say
+# what is inside, everything counts). Names are literal. One path per NUL-terminated record on stdout.
+# Cost: a constant number of git calls whatever the number of added paths: the diff, at most one read of the index (what
+# is tracked; a directory is then walked on disk for a file the index lacks), at most one `sparse-checkout check-rules`.
 blocking_paths() {
   perl -e '
-    use strict; use warnings; use File::Temp qw(tempfile);
-    my ($M, $d, $sparse) = @ARGV;
+    use strict; use warnings; use File::Temp qw(tempfile); use File::Find ();
+    my ($M, $d, $sparse, @git) = @ARGV; push @git, "-C", $M;
     open(STDERR, ">", "/dev/null");
-    my @git = ("git", "-C", $M, "--literal-pathspecs", "-c", "gc.auto=0", "-c", "maintenance.auto=false");
     sub out { my @r; open(my $fh, "-|", @_) or return (); local $/ = "\0"; @r = <$fh>; close $fh; chomp @r; return @r }
-    sub chunks { my ($n, @l) = @_; my @c; push @c, [splice @l, 0, $n] while @l; return @c }
     sub prefixes { my @q = split m{/}, $_[0]; my ($pre, @r) = (""); for my $x (@q) { $pre = $pre eq "" ? $x : "$pre/$x"; push @r, $pre } return @r }
     my @added = out(@git, "diff", "-z", "--no-renames", "--name-only", "--diff-filter=A", "HEAD", "refs/remotes/origin/$d");
     my (%seen, @c);   # @c: [kind, path], kind F: the added path itself exists; L: a leading component is not a directory
@@ -215,12 +220,25 @@ blocking_paths() {
         if (-l $abs || !-d $abs) { push @c, ["L", $c] unless $seen{$c}++; last }
       }
     }
-    my @dirs = map { $_->[1] } grep { $_->[0] eq "F" && -d "$M/$_->[1]" && !-l "$M/$_->[1]" } @c;
-    my %isdir = map { $_ => 1 } @dirs; my %holds;   # a real directory blocks only if it holds an untracked or ignored file
-    for my $ch (chunks(400, @dirs)) { for my $o (out(@git, "ls-files", "-z", "--others", "--", @$ch)) { $isdir{$_} and $holds{$_} = 1 for prefixes($o) } }
-    my @leads = map { $_->[1] } grep { $_->[0] eq "L" } @c; my %tracked;
-    for my $ch (chunks(400, @leads)) { for my $o (out(@git, "ls-files", "-z", "--", @$ch)) { $tracked{$_} = 1 for prefixes($o) } }
-    my @b = map { $_->[1] } grep { my ($k, $c) = @$_; $k eq "F" ? (!$isdir{$c} || $holds{$c}) : !$tracked{$c} } @c;
+    my $isdir = sub { -d "$M/$_[0]" && !-l "$M/$_[0]" };
+    my (%idx, %under);   # %idx: the index entries; %under: every entry and every leading directory of one
+    if (grep { $_->[0] eq "L" || $isdir->($_->[1]) } @c) {
+      for my $o (out(@git, "ls-files", "-z")) { $idx{$o} = 1; $under{$_} = 1 for prefixes($o) }
+    }
+    # a real directory blocks only if it holds a file or symlink the index lacks (what `ls-files --others` lists, ignored
+    # ones included); below an index entry (a submodule) nothing is ours to judge. Names compare byte for byte: a mismatch
+    # (a case-insensitive or normalising file system) can only add a blocker, never hide one.
+    my $holds = sub {
+      my $top = $_[0]; my $found = 0;
+      File::Find::find({ no_chdir => 1, wanted => sub {
+        if ($found) { $File::Find::prune = 1; return }
+        my $rel = substr($File::Find::name, length($M) + 1);
+        if ($rel ne $top && $idx{$rel}) { $File::Find::prune = 1; return }
+        return if -d $File::Find::name && !-l $File::Find::name;
+        $found = 1 unless $idx{$rel};
+      } }, "$M/$top");
+      $found };
+    my @b = map { $_->[1] } grep { my ($k, $c) = @$_; $k eq "F" ? (!$isdir->($c) || $holds->($c)) : !$under{$c} } @c;
     if ($sparse eq "true" && @b) {
       my ($tf, $tn) = tempfile(UNLINK => 1); print $tf map { "$_\0" } @b; close $tf;
       my (%in, $ok);
@@ -230,7 +248,7 @@ blocking_paths() {
       @b = grep { !$ok || $in{$_} } @b;   # no answer from check-rules (an old git): everything counts
     }
     print map { "$_\0" } @b;
-  ' -- "$M" "$1" "${2:-}"
+  ' -- "$M" "$1" "${2:-}" "${GIT[@]}"
 }
 
 sync_repo() {
@@ -243,7 +261,7 @@ sync_repo() {
       if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ] && [ -z "$(gi config --get core.sshCommand 2>/dev/null)" ]; then
         export GIT_SSH_COMMAND="ssh -o BatchMode=yes"
       fi
-      limit "$REG" "$FETCH_T" git -C "$M" -c gc.auto=0 -c maintenance.auto=false fetch --quiet origin >/dev/null 2>&1
+      limit "$REG" "$FETCH_T" "${GIT[@]}" -C "$M" fetch --quiet origin >/dev/null 2>&1
     ); rc=$?
     if [ $rc != 0 ]; then
       report skipped "skipped: fetch-failed ($( [ $rc = 124 ] && echo timeout || echo "exit $rc" ))"; hooks_note; return
@@ -283,7 +301,7 @@ sync_repo() {
     nb=${#blockers[@]}; list=""
     for ((i = 0; i < nb && i < 5; i++)); do
       f=${blockers[$i]}; list="$list ${f}"
-      git -C "$M" --no-literal-pathspecs check-ignore -q --no-index -- "./$f" 2>/dev/null && list="$list (ignored)"   # check-ignore refuses literal pathspecs; "./" keeps a name like :(top)x from being magic
+      gi --no-literal-pathspecs check-ignore -q --no-index -- "./$f" 2>/dev/null && list="$list (ignored)"   # check-ignore refuses literal pathspecs; "./" keeps a name like :(top)x from being magic
     done
     report skipped "skipped: blocked-by-untracked${list}$( [ "$nb" -gt 5 ] && echo " (+$((nb - 5)) more)" )"; hooks_note; return
   fi
@@ -293,7 +311,7 @@ sync_repo() {
     if [ "$left" -lt "$MARGIN" ]; then report skipped "skipped: out-of-time (${left}s left, a merge needs ${MARGIN}s)"; hooks_note; return; fi
   fi
   pre=$(gi rev-parse HEAD 2>/dev/null; gi --no-optional-locks status --porcelain 2>/dev/null)
-  if run_merge git -C "$M" --literal-pathspecs -c gc.auto=0 -c maintenance.auto=false -c merge.autoStash=false \
+  if run_merge "${GIT[@]}" -C "$M" \
        merge --ff-only --no-overwrite-ignore --quiet "refs/remotes/origin/$d" >/dev/null 2>&1; then
     report updated "updated $behind commits"
   elif [ "$pre" != "$(gi rev-parse HEAD 2>/dev/null; gi --no-optional-locks status --porcelain 2>/dev/null)" ]; then

@@ -85,6 +85,7 @@ limit() {
     my $lstart = sub { my $s = `ps -o lstart= -p $_[0] 2>/dev/null`; $s =~ s/^\s+|\s+$//g; $s };
     my $note = sub { if ($reg && open(my $f, ">>", $reg)) { print $f $_[0]; close $f } };
     $note->("G $pid " . $lstart->($pid) . "\n");
+    # (a "D" tombstone only matters if the id was reused by another group before the teardown; no test can arrange a pid wrap)
     my $ours = sub {   # registered groups that are still ours: never group 0/1, never the one this process is in
       my (%g, %done, @out);
       if ($reg && open(my $f, "<", $reg)) { while (<$f>) { chomp; if (/^G (\d+) (.*)$/) { $g{$1} = $2 } elsif (/^D (\d+)$/) { $done{$1} = 1 } } }

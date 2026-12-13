@@ -418,7 +418,8 @@ Per repo it runs `git fetch origin` (30 s limit) and then `git merge --ff-only -
   file that upstream turns into a directory, or a tracked directory into a file, is fine). This holds in a **sparse** checkout too,
   where git itself overwrites an untracked file inside the cone and ignores `--no-overwrite-ignore`; only the paths outside the
   cone, which git never writes, are not counted. An untracked file outside the cone at an added path is kept,
-  but git then lists it as modified, and the next runs say `dirty`;
+  but git then lists it as modified, and the next runs say `dirty`. The check asks git a fixed number of questions however many
+  paths the update adds (one read of the index, one `sparse-checkout check-rules`), so a large update costs no more git calls;
 - the default branch is not also checked out in a linked worktree (moving the ref under it would show the update reversed
   there as staged changes);
 - at least `REPO_SYNC_MERGE_MARGIN` seconds (10) of the overall time budget are left.
@@ -428,8 +429,9 @@ data, and a plain `git pull` has the same tiny window.
 
 It never runs `reset`, `checkout -f`, `clean`, `stash` or anything with `--force`, never touches another branch, a linked worktree,
 a stash or a remote, and never deletes or moves a file. No text of git's own errors is printed (a remote URL can hold a credential),
-and control characters in file or path names (including the 8-bit C1 range, U+0080 to U+009F) are replaced by `?`, so a repo is
-always one line. ssh is run with `BatchMode=yes` unless the caller has set `GIT_SSH_COMMAND` or `GIT_SSH`, or the repo has
+and control characters in file or path names (including the 8-bit C1 range, U+0080 to U+009F, and the bidirectional controls
+U+200E, U+200F, U+061C, U+202A to U+202E and U+2066 to U+2069, which reorder the rest of a terminal line) are replaced by `?`, so a
+repo is always one line and reads in order. ssh is run with `BatchMode=yes` unless the caller has set `GIT_SSH_COMMAND` or `GIT_SSH`, or the repo has
 `core.sshCommand`, which is then used untouched.
 
 One line per repo, then a summary:
@@ -462,7 +464,9 @@ Every limited command runs in its own process group, and the group ids (with the
 swept. When the run is torn down, every registered group that is still ours (its leader is gone, or it started when it was
 registered) is killed, so nothing a fetch started outlives the command, whichever limit fires first or whichever process of the
 run dies alone (a helper that ignores TERM included). The bookkeeping variables `REPO_SYNC_INNER`, `REPO_SYNC_PGFILE` and
-`REPO_SYNC_DEADLINE` are read once and then removed, so no git call, fetch helper, filter or hook sees them.
+`REPO_SYNC_DEADLINE` are read once and then removed before the first git call, and every git call (the read-only ones, the fetch,
+the blocker check, the merge) goes through one wrapper, so no git command, fetch helper, `core.fsmonitor` program, filter or hook
+sees them.
 
 A running `git merge` is the exception, **never signalled**, and it has no guard process: killed half-way it would leave a
 half-updated work tree that reads as "dirty" for good. So the merge is a plain foreground child in a group of its own, outside the
@@ -474,9 +478,11 @@ finishes by itself. A merge that hangs for good (a smudge filter or hook waiting
 
 `hooks/repo-sync-session.sh` runs `repo-sync --repo "$PWD" --quiet` with a 20 s limit (`REPO_SYNC_HOOK_LIMIT`, a positive integer) and
 prints at most 3 lines. The fetch gets the limit minus the merge margin minus one second (9 s by default, at least 3 s; a
-caller's `REPO_SYNC_FETCH_TIMEOUT` does not apply), so a fetch that finishes always leaves the merge its time. It prints **only** what changed or needs a decision: `updated`, `diverged`, `blocked-by-untracked`,
+caller's `REPO_SYNC_FETCH_TIMEOUT` does not apply), so a fetch that finishes always leaves the merge its time, and a fetch that
+hangs is cut by its own share (`fetch-failed (timeout)`), never by the hook's limit. `out-of-time` is still possible (a very slow
+start, a margin larger than the limit): the hook is silent about it, the command line prints it. It prints **only** what changed or needs a decision: `updated`, `diverged`, `blocked-by-untracked`,
 `merge-failed`. It is silent for `off-default-branch`, `dirty`, `fetch-failed`, `no-origin`, `no-default-branch`, `ahead`,
-`op-in-progress`, `out-of-time`, `symlink` and `current`, because a line that appears at every session start is soon ignored, and the
+`op-in-progress`, `out-of-time`, `symlink`, `default-branch-in-other-worktree` and `current`, because a line that appears at every session start is soon ignored, and the
 session's context gets it too. The command line prints everything. The hook never fails the session: it always exits 0. To run it at
 the start of every session, add this to `~/.claude/settings.json` (the install links the hook, it does not edit the file):
 

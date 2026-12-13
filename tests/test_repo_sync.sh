@@ -329,10 +329,25 @@ sigiter() { # sigiter SIGNAL: INT/TERM/HUP to the whole process group of a repo-
   l=$(leftovers); if [ -n "$l" ]; then leaks=$((leaks + 1)); echo "  leftover after $sig: $l" | head -3; pkill -KILL -f "$T/" 2>/dev/null; fi
   [ -z "$(ls "$T/tmp" 2>/dev/null)" ] || { regleft=$((regleft + 1)); clear_tmp; }
 }
+sigsingle() { # TERM to repo-sync's own process only (not its group): it defers to the limit, which tears everything down at its alarm
+  local p i l
+  rm -f "$T/hang.pid"
+  perl -e 'setpgrp(0, 0); $SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV' env TMPDIR="$T/tmp" PATH="$T/bin:$PATH" REPO_SYNC_TIMEOUT=4 "$BIN" --repo "$T/gits/orph" >/dev/null 2>&1 & p=$!
+  for i in $(seq 1 120); do [ -s "$T/hang.pid" ] && break; sleep 0.25; done
+  if [ ! -s "$T/hang.pid" ]; then notstarted=$((notstarted + 1)); kill -KILL -- "-$p" 2>/dev/null; wait $p 2>/dev/null; return; fi
+  kill -TERM "$p"; wait $p 2>/dev/null; sleep 0.5
+  l=$(leftovers); if [ -n "$l" ]; then leaks=$((leaks + 1)); echo "  leftover after a single TERM: $l" | head -3; pkill -KILL -f "$T/" 2>/dev/null; fi
+  [ -z "$(ls "$T/tmp" 2>/dev/null)" ] || { regleft=$((regleft + 1)); clear_tmp; }
+}
 for sig in INT TERM HUP INT TERM; do sigiter $sig; done
 check "#56 a signal to repo-sync's process group during a fetch: no process of the fixture remains (5 runs: INT TERM HUP INT TERM)" '[ $leaks = 0 ]'
 check "#57 ... the helper started in every run" '[ $notstarted = 0 ]'
 check "#55 ... and the registry file is removed after a signal" '[ $regleft = 0 ]'
+leaks=0 notstarted=0 regleft=0
+sigsingle
+check "#55 a TERM to repo-sync's own process only: it waits for the limit's teardown, nothing of the fixture remains" '[ $leaks = 0 ]'
+check "#57 ... the helper started" '[ $notstarted = 0 ]'
+check "#55 ... and the registry file is removed" '[ $regleft = 0 ]'
 # stale registry files (ours, older than a day) are swept; a recent one is left alone
 touch -t 200001010000 "$T/tmp/repo-sync-pg.stale"; echo 1 > "$T/tmp/repo-sync-pg.fresh"
 TMPDIR="$T/tmp" sync --repo "$T/plain" >/dev/null
@@ -466,11 +481,10 @@ check "#55 the defaults for --all are 120 s overall" '[ "$(REPO_SYNC_ROOT=$T/not
 check "#55 valid values are used, a margin of 0 is allowed, leading zeros are decimal" '[ "$(REPO_SYNC_TIMEOUT=010 REPO_SYNC_FETCH_TIMEOUT=5 REPO_SYNC_MERGE_MARGIN=0 limits "$BIN" --repo "$T/plain")" = "total=10 fetch=5 margin=0" ]'
 for v in abc -5 1.5; do check "#53 REPO_SYNC_MERGE_MARGIN='$v': the default 10" '[ "$(REPO_SYNC_MERGE_MARGIN="$v" limits "$BIN" --repo "$T/plain")" = "total=60 fetch=30 margin=10" ]'; done
 # merge-failed says whether the work tree may be half-updated
-mkrepo mfb; echo 'f*.bin filter=bad' > "$T/up/mfb/.gitattributes"; for i in 1 2 3; do echo $i > "$T/up/mfb/f$i.bin"; done; g -C "$T/up/mfb" add -A; g -C "$T/up/mfb" commit -q -m bad; g -C "$T/up/mfb" push -q origin HEAD:main 2>/dev/null
+mkrepo mfb; echo 'f*.bin filter=bad' > "$T/up/mfb/.gitattributes"; for i in 1 2 3; do echo $i > "$T/up/mfb/f$i.bin"; done; echo changed > "$T/up/mfb/a.txt"; g -C "$T/up/mfb" add -A; g -C "$T/up/mfb" commit -q -m bad; g -C "$T/up/mfb" push -q origin HEAD:main 2>/dev/null
 git -C "$T/gits/mfb" config filter.bad.smudge "sh -c 'exit 1'"; git -C "$T/gits/mfb" config filter.bad.required true
 out=$(sync --repo "$T/gits/mfb")
-if [ -n "$(git -C "$T/gits/mfb" status --porcelain --untracked-files=no)" ] || [ "$(head_of "$T/gits/mfb")" != "$(git -C "$T/gits/mfb" rev-parse origin/main~1)" ]; then half=1; else half=0; fi
-check "#53 a merge that fails after it started writing says the work tree may be half-updated (and one that changed nothing does not)" 'echo "$out" | grep -q ": skipped: merge-failed" && { [ $half = 1 ] && echo "$out" | grep -q "half-updated" || [ $half = 0 ] && ! echo "$out" | grep -q "half-updated"; }'
+check "#53 a merge that fails after it started writing (a failing required filter) says the work tree may be half-updated" 'echo "$out" | grep -q "^$T/gits/mfb: skipped: merge-failed (work tree may be half-updated: see git status)$" && [ -n "$(git -C $T/gits/mfb status --porcelain --untracked-files=no)" ]'
 check "#53 a refusal before any change (assume-unchanged file) is plain merge-failed" '! sync --repo "$T/gits/mf" | grep -q half-updated'
 
 # --- #54: tracked dir -> file, names are literal, sparse checkout, --no-overwrite-ignore
@@ -485,6 +499,8 @@ mkrepo df3; mkdir -p "$T/up/df3/build"; echo x > "$T/up/df3/build/x.txt"; g -C "
 g -C "$T/up/df3" rm -q -r build; echo file > "$T/up/df3/build"; g -C "$T/up/df3" add -A; g -C "$T/up/df3" commit -q -m "dir to file"; g -C "$T/up/df3" push -q origin HEAD:main 2>/dev/null
 echo '*.log' > "$T/gits/df3/.git/info/exclude"; echo precious > "$T/gits/df3/build/ign.log"
 out=$(sync --repo "$T/gits/df3"); check "#54 ... and so is an ignored file inside that directory (reported, not left to git's refusal)" 'echo "$out" | grep -q "^$T/gits/df3: skipped: blocked-by-untracked build" && [ "$(cat $T/gits/df3/build/ign.log)" = precious ]'
+mkrepo dd; mkdir -p "$T/up/dd/d"; echo 1 > "$T/up/dd/d/x"; echo 2 > "$T/up/dd/d/y"; g -C "$T/up/dd" add -A; g -C "$T/up/dd" commit -q -m two; g -C "$T/up/dd" push -q origin HEAD:main 2>/dev/null; echo mine > "$T/gits/dd/d"
+out=$(sync --repo "$T/gits/dd"); check "#54 two added files below one blocking file: the blocker is named once" 'echo "$out" | grep -qx "$T/gits/dd: skipped: blocked-by-untracked d"'
 # names are literal: an ignored file named a* (a tracked abc beside it), a[1], :(top)dir
 mkrepo lit; echo t > "$T/up/lit/abc"; echo t > "$T/up/lit/a1"; g -C "$T/up/lit" add -A; g -C "$T/up/lit" commit -q -m t; g -C "$T/up/lit" push -q origin HEAD:main 2>/dev/null; git -C "$T/gits/lit" pull -q --ff-only 2>/dev/null
 mkdir -p "$T/up/lit/a*" "$T/up/lit/a[1]" "$T/up/lit/:(top)dir"; echo y > "$T/up/lit/a*/x"; echo y > "$T/up/lit/a[1]/x"; echo y > "$T/up/lit/:(top)dir/x"

@@ -196,8 +196,8 @@ blocking_paths() {
       p=$M/$c
       [ -e "$p" ] || [ -L "$p" ] || break   # nothing there, so nothing deeper either
       if [ -z "$rest" ]; then   # the added path itself
-        if [ -d "$p" ] && [ ! -L "$p" ] && [ -z "$(gi ls-files --others -- "$c" | head -n 1)" ] \
-           && [ -z "$(gi ls-files --others --ignored --exclude-standard -- "$c" | head -n 1)" ]; then break; fi
+        # a real directory is no blocker unless it holds an untracked or ignored file (--others without --exclude-standard lists both)
+        if [ -d "$p" ] && [ ! -L "$p" ] && [ -z "$(gi ls-files --others -- "$c" | head -n 1)" ]; then break; fi
         case $seen in *$'\n'"$c"$'\n'*) ;; *) seen=$seen$c$'\n'; printf '%s\0' "$c" ;; esac
         break
       fi
@@ -284,7 +284,6 @@ sync_repo() {
 
 if [ "$mode" = all ]; then
   root=${REPO_SYNC_ROOT:-$HOME/gits}
-  seen=$'\n'
   for dir in "$root"/*; do
     [ -d "$dir" ] && [ "$(basename "$dir")" != worktrees ] || continue
     if [ -L "$dir" ]; then   # a link is not an immediate child: it may lead anywhere, or to a repo that is listed itself
@@ -293,7 +292,6 @@ if [ "$mode" = all ]; then
     fi
     M=$(main_of "$dir") || continue
     [ "$(cd "$M" 2>/dev/null && pwd -P)" = "$(cd "$dir" && pwd -P)" ] || continue   # a linked worktree or a submodule: not a main checkout
-    case $seen in *$'\n'"$M"$'\n'*) continue ;; esac; seen=$seen$M$'\n'
     sync_repo
   done
   if [ $quiet = 0 ] || [ $lines -gt 0 ]; then

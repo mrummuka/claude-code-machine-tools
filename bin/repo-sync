@@ -192,8 +192,7 @@ hooks_note() {
 # that is not a real directory, unless git tracks that component (a tracked file that upstream turns into a directory,
 # or a tracked directory into a file, is git's business). Untracked and ignored things alike: git treats ignored files as
 # expendable, and it overwrites an untracked file inside the cone of a sparse checkout without a word. In a sparse
-# checkout only what git could write (the paths inside the cone) or an ignored path counts: git keeps an untracked file
-# outside the cone. Names are literal. One path per NUL-terminated record on stdout. A constant number of git calls
+# checkout only what git could write, the paths inside the cone, counts: git keeps an untracked file outside it. Names are literal. One path per NUL-terminated record on stdout. A constant number of git calls
 # whatever the number of added paths (one perl process does the walk and batches the questions).
 blocking_paths() {
   perl -e '
@@ -224,16 +223,11 @@ blocking_paths() {
     my @b = map { $_->[1] } grep { my ($k, $c) = @$_; $k eq "F" ? (!$isdir{$c} || $holds{$c}) : !$tracked{$c} } @c;
     if ($sparse eq "true" && @b) {
       my ($tf, $tn) = tempfile(UNLINK => 1); print $tf map { "$_\0" } @b; close $tf;
-      my ($tg, $tgn) = tempfile(UNLINK => 1); print $tg map { "./$_\0" } @b; close $tg;
-      my $q = q{f=$1; shift; exec "$@" < "$f"};
-      my (%in, %ign, $ok);
-      if (open(my $fh, "-|", "sh", "-c", $q, "sh", $tn, @git, "sparse-checkout", "check-rules", "-z")) {
+      my (%in, $ok);
+      if (open(my $fh, "-|", "sh", "-c", q{f=$1; shift; exec "$@" < "$f"}, "sh", $tn, @git, "sparse-checkout", "check-rules", "-z")) {
         local $/ = "\0"; my @r = <$fh>; chomp @r; $in{$_} = 1 for @r; $ok = close $fh;
       }
-      if (open(my $fh, "-|", "sh", "-c", $q, "sh", $tgn, "git", "-C", $M, "check-ignore", "-z", "--stdin", "--no-index")) {
-        local $/ = "\0"; my @r = <$fh>; chomp @r; for (@r) { (my $n = $_) =~ s{^\./}{}; $ign{$n} = 1 } close $fh;
-      }
-      @b = grep { !$ok || $in{$_} || $ign{$_} } @b;   # no answer from check-rules (an old git): everything counts
+      @b = grep { !$ok || $in{$_} } @b;   # no answer from check-rules (an old git): everything counts
     }
     print map { "$_\0" } @b;
   ' -- "$M" "$1" "${2:-}"

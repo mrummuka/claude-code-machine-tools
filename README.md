@@ -417,7 +417,7 @@ Per repo it runs `git fetch origin` (30 s limit) and then `git merge --ff-only -
   directory (every leading path component is looked at, names are taken literally, `a*` is a name and not a pattern; a tracked
   file that upstream turns into a directory, or a tracked directory into a file, is fine). This holds in a **sparse** checkout too,
   where git itself overwrites an untracked file inside the cone and ignores `--no-overwrite-ignore`; only the paths outside the
-  cone, which git never writes, are not counted (unless ignored). An untracked file outside the cone at an added path is kept,
+  cone, which git never writes, are not counted. An untracked file outside the cone at an added path is kept,
   but git then lists it as modified, and the next runs say `dirty`;
 - the default branch is not also checked out in a linked worktree (moving the ref under it would show the update reversed
   there as staged changes);

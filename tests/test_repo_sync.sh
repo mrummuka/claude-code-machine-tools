@@ -641,6 +641,19 @@ printf 'G 1 %s\nG 0 x\nG -1 y\n' "$init_ls" > "$T/reg.bad"
 PERL5OPT="-I$T/stub -MKillStub" KILL_LOG="$T/kill.log" limrun "$T/reg.bad" -a 1 sleep 5; rc=$?
 check "#60 the registry guard: a registered group 1, 0 or -1 is never signalled (kill stubbed; the stub was active)" '[ $rc = 124 ] && grep -q "^CALL KILL" $T/kill.log && ! grep -q "^BAD" $T/kill.log'
 
+# #58 fail closed: when git cannot say what is inside the cone (an old git without check-rules), an untracked file counts as a blocker
+printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = check-rules ] && exit 129; done\nexec "%s" "$@"\n' "$realgit" > "$T/shimd/git-norules"; mkdir -p "$T/shimnr"; cp "$T/shimd/git-norules" "$T/shimnr/git"; chmod +x "$T/shimnr/git"
+mksparse spc6 cone; advance spc6 in/new theirs; echo mine > "$T/gits/spc6/in/new"
+out=$(PATH="$T/shimnr:$PATH" sync --repo "$T/gits/spc6"); check "#58 no answer from check-rules: an untracked file in the cone is still a blocker (fail closed)" 'echo "$out" | grep -qx "$T/gits/spc6: skipped: blocked-by-untracked in/new" && [ "$(cat $T/gits/spc6/in/new)" = mine ]'
+# names are literal in the batched walk too: a clean tracked directory d* that upstream turns into a file, next to an untracked file dx
+mkrepo df4; mkdir -p "$T/up/df4/d*"; echo x > "$T/up/df4/d*/x.txt"; g -C "$T/up/df4" add -A; g -C "$T/up/df4" commit -q -m dir; g -C "$T/up/df4" push -q origin HEAD:main 2>/dev/null; git -C "$T/gits/df4" pull -q --ff-only 2>/dev/null
+g -C "$T/up/df4" rm -q -r 'd*'; echo file > "$T/up/df4/d*"; g -C "$T/up/df4" add -A; g -C "$T/up/df4" commit -q -m "dir to file"; g -C "$T/up/df4" push -q origin HEAD:main 2>/dev/null
+echo mine > "$T/gits/df4/dx"
+out=$(sync --repo "$T/gits/df4"); check "#59 a directory named d* with no untracked file in it is no blocker because of an untracked dx beside it (names are literal)" 'echo "$out" | grep -qx "$T/gits/df4: updated 1 commits"'
+# the tombstone on the signal path
+: > "$T/reg.sig"; bash -c "$(limfn)"$'\n''limit "$@"' _ "$T/reg.sig" 60 sleep 60 & lp=$!; sleep 1; lpid=$(pgrep -P $lp | head -1); kill -TERM "$lpid" 2>/dev/null; wait $lp 2>/dev/null; sleep 0.3
+gp=$(sed -n 's/^G \([0-9][0-9]*\) .*/\1/p' "$T/reg.sig" | head -1)
+check "#59 a limit that is torn down by a TERM also writes the tombstone (and its group is gone)" '[ -n "$gp" ] && grep -qx "D $gp" $T/reg.sig && ! kill -0 -- "-$gp" 2>/dev/null'
 # #59.5 bidi controls are replaced too
 mkrepo bd; for n in 1 2 3 4; do case $n in 1) nm=$(printf 'e\342\200\256x.txt');; 2) nm=$(printf 'i\342\201\246y.txt');; 3) nm=$(printf 'm\342\200\216z.txt');; 4) nm=$(printf 'a\330\234w.txt');; esac; advance bd "$nm" x; printf 'mine\n' > "$T/gits/bd/$nm"; done
 out=$(sync --repo "$T/gits/bd")

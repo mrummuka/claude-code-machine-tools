@@ -593,7 +593,7 @@ mksparse spc3 cone; advance spc3 in/d theirs; mkdir -p "$T/gits/spc3/in/d"; echo
 out=$(sync --repo "$T/gits/spc3"); check "#58 cone: an untracked directory in the cone where upstream adds a file is a blocker, directory intact" 'echo "$out" | grep -qx "$T/gits/spc3: skipped: blocked-by-untracked in/d" && [ "$(cat $T/gits/spc3/in/d/f)" = mine ] && [ "$(head_of $T/gits/spc3)" = "$before" ]'
 mksparse spn1 nocone; advance spn1 in/new theirs; echo mine > "$T/gits/spn1/in/new"; before=$(head_of "$T/gits/spn1")
 out=$(sync --repo "$T/gits/spn1"); check "#58 no-cone: an untracked file in the cone where upstream adds a file is a blocker, content intact" 'echo "$out" | grep -qx "$T/gits/spn1: skipped: blocked-by-untracked in/new" && [ "$(cat $T/gits/spn1/in/new)" = mine ] && [ "$(head_of $T/gits/spn1)" = "$before" ]'
-mksparse spc4 cone; advance spc4 out/new theirs; echo mine > "$T/gits/spc4/out/new"
+mksparse spc4 cone; advance spc4 out/new theirs; mkdir -p "$T/gits/spc4/out"; echo mine > "$T/gits/spc4/out/new"
 out=$(sync --repo "$T/gits/spc4"); check "#58 cone: an untracked file OUTSIDE the cone at an added path is not a blocker (git never writes it), and is kept" 'echo "$out" | grep -qx "$T/gits/spc4: updated 1 commits" && [ "$(cat $T/gits/spc4/out/new)" = mine ]'
 mksparse spc5 cone; advance spc5 in/ok theirs; out=$(sync --repo "$T/gits/spc5"); check "#58 cone: a clean update with an added file in the cone still works" 'echo "$out" | grep -qx "$T/gits/spc5: updated 1 commits" && [ "$(cat $T/gits/spc5/in/ok)" = theirs ]'
 

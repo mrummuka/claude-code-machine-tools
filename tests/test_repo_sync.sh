@@ -604,6 +604,17 @@ mksparse spc4 cone; advance spc4 out/new theirs; mkdir -p "$T/gits/spc4/out"; ec
 out=$(sync --repo "$T/gits/spc4"); check "#58 cone: an untracked file OUTSIDE the cone at an added path is not a blocker (git never writes it), and is kept" 'echo "$out" | grep -qx "$T/gits/spc4: updated 1 commits" && [ "$(cat $T/gits/spc4/out/new)" = mine ]'
 mksparse spc5 cone; advance spc5 in/ok theirs; out=$(sync --repo "$T/gits/spc5"); check "#58 cone: a clean update with an added file in the cone still works" 'echo "$out" | grep -qx "$T/gits/spc5: updated 1 commits" && [ "$(cat $T/gits/spc5/in/ok)" = theirs ]'
 
+# #63 no-cone sparse checkout: git's decision about a leading component depends on the path added below it, so the
+# check-rules answer for the component itself proves nothing; in a sparse checkout every blocker counts, even outside the cone
+mknc() { # mknc NAME PATTERN...: a no-cone sparse checkout holding a.txt and nothing else upstream has
+  mkrepo "$1"; local n=$1; shift
+  git -C "$T/gits/$n" sparse-checkout init --no-cone >/dev/null 2>&1; git -C "$T/gits/$n" sparse-checkout set "$@" >/dev/null 2>&1
+}
+mknc spn2 '/a.txt' '/in/sub/'; advance spn2 in/sub/x theirs; mkdir -p "$T/gits/spn2/in"; echo mine > "$T/gits/spn2/in/sub"; before=$(head_of "$T/gits/spn2")
+out=$(sync --repo "$T/gits/spn2"); check "#63 no-cone /in/sub/: an untracked file where upstream adds a directory is a blocker, bytes kept" 'echo "$out" | grep -qx "$T/gits/spn2: skipped: blocked-by-untracked in/sub" && [ -f $T/gits/spn2/in/sub ] && [ "$(cat $T/gits/spn2/in/sub)" = mine ] && [ "$(head_of $T/gits/spn2)" = "$before" ]'
+mknc spn3 '*.txt'; advance spn3 docs/b.txt theirs; echo mine > "$T/gits/spn3/docs"; before=$(head_of "$T/gits/spn3")
+out=$(sync --repo "$T/gits/spn3"); check "#63 no-cone *.txt: an untracked file docs where upstream adds docs/b.txt is a blocker, bytes kept" 'echo "$out" | grep -qx "$T/gits/spn3: skipped: blocked-by-untracked docs" && [ -f $T/gits/spn3/docs ] && [ "$(cat $T/gits/spn3/docs)" = mine ] && [ "$(head_of $T/gits/spn3)" = "$before" ]'
+
 # #59.2 a fetch must not outlive the run when the inner bash or the fetch subshell is killed alone (TERM, then HUP)
 printf '#!/bin/sh\ntrap "" TERM INT HUP\necho $$ >> "%s/hang.pid"\nwhile :; do sleep 1; done\n' "$T" > "$T/bin/git-remote-hang"; chmod +x "$T/bin/git-remote-hang"
 alone() { # alone WHICH SIG: WHICH is sub (the fetch subshell) or inner (the inner bash); 0 if nothing of the fixture remains after the run ended

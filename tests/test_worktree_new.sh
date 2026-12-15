@@ -161,6 +161,11 @@ check "new: git lists the worktree" 'git -C $T/gits/p1 worktree list | grep -q "
 mkrepo p3 trunk; advance p3 t.txt t trunk
 out=$(run p3 feat); rc=$?
 check "new: the default ref is origin's default branch (trunk), not a fixed name" '[ $rc = 0 ] && [ "$(git -C $T/gits/worktrees/p3/feat rev-parse HEAD)" = "$(git -C $T/remotes/p3.git rev-parse trunk)" ] && [ -f $T/gits/worktrees/p3/feat/t.txt ]'
+# no origin/HEAD at all: origin/main is the fallback
+# (a fetch sets origin/HEAD again unless the remote's own HEAD points nowhere)
+mkrepo p4; git -C "$T/remotes/p4.git" symbolic-ref HEAD refs/heads/nowhere; git -C "$T/gits/p4" remote set-head origin -d >/dev/null 2>&1
+out=$(run p4 feat); rc=$?
+check "new: no origin/HEAD: falls back to origin/main" '[ $rc = 0 ] && [ "$(git -C $T/gits/worktrees/p4/feat rev-parse HEAD)" = "$(git -C $T/remotes/p4.git rev-parse main)" ]'
 # an explicit ref: a tag, a commit, a remote branch
 git -C "$T/up/p1" tag -a v1 -m v1 HEAD~1 2>/dev/null; g -C "$T/up/p1" push -q origin v1 2>/dev/null
 out=$(run p1 fromtag v1); rc=$?
@@ -237,7 +242,7 @@ check "without WORKTREE_GITS: \$HOME/gits is the default" '[ $rc = 0 ] && [ -f "
 # --- the fetch has a hard limit, and what it started does not outlive the command
 # the helper tells us it is up through a FIFO we hold open read-write: a blocking read with a limit, no polling
 mkdir -p "$T/bin"; mkfifo "$T/hang.fifo"; exec 3<>"$T/hang.fifo"
-printf '#!/bin/sh\necho $$ >> "%s/hang.pid"\necho up > "%s/hang.fifo"\nexec sleep 600\n' "$T" "$T" > "$T/bin/git-remote-hang"; chmod +x "$T/bin/git-remote-hang"
+printf '#!/bin/sh\ntrap "" TERM\necho $$ >> "%s/hang.pid"\necho up > "%s/hang.fifo"\nexec sleep 600\n' "$T" "$T" > "$T/bin/git-remote-hang"; chmod +x "$T/bin/git-remote-hang"
 mkrepo hang1; git -C "$T/gits/hang1" remote set-url origin hang://x
 rm -f "$T/hang.pid"; t0=$SECONDS
 out=$(PATH="$T/bin:$PATH" WORKTREE_NEW_FETCH_TIMEOUT=4 run hang1 hh); rc=$?; elapsed=$((SECONDS - t0))

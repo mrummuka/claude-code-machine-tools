@@ -9,16 +9,19 @@ fail=0; ok() { echo "ok   $*"; }; bad() { echo "FAIL $*"; fail=1; }
 [ ! -e "$T/.local/bin/heavy" ] && ok "an unknown option installs nothing" || bad "an unknown option installed something"
 mkdir -p "$T/.local/bin"; echo "old different heavy" > "$T/.local/bin/heavy"
 (cd "$T" && "$R/install.sh" >/dev/null 2>&1); [ $? = 0 ] && ok "install runs from another directory" || bad "install failed"
-for f in heavy mine awake heavy-guard; do
+for f in heavy mine awake heavy-guard repo-sync; do
   [ "$(readlink "$T/.local/bin/$f")" = "$R/bin/$f" ] && ok "$f linked" || bad "$f not linked"
 done
 [ "$(readlink "$T/.claude/hooks/junk-identity-guard.sh")" = "$R/hooks/junk-identity-guard.sh" ] && ok "hook linked" || bad "hook not linked"
+[ "$(readlink "$T/.claude/hooks/repo-sync-session.sh")" = "$R/hooks/repo-sync-session.sh" ] && ok "repo-sync hook linked" || bad "repo-sync hook not linked"
 for f in implementer.md reviewer.md; do
   [ "$(readlink "$T/.claude/agents/$f")" = "$R/agents/$f" ] && ok "agent $f linked" || bad "agent $f not linked"
 done
 ls "$T/.local/bin/" | grep -q '^heavy.bak-' && ok "a differing file was backed up, not overwritten" || bad "no backup of the differing file"
 "$R/install.sh" --check >/dev/null 2>&1 && ok "--check passes after install" || bad "--check fails after install"
 out=$("$R/install.sh" 2>&1); echo "$out" | grep -q "linked " && bad "second install changed something" || ok "second install is a no-op"
+rm "$T/.claude/hooks/repo-sync-session.sh"; "$R/install.sh" --check >/dev/null 2>&1 && bad "--check passes without the repo-sync hook link" || ok "--check notices a missing repo-sync hook link"
+"$R/install.sh" >/dev/null 2>&1
 rm "$T/.local/bin/mine"; "$R/install.sh" --check >/dev/null 2>&1 && bad "--check passes without the mine link" || ok "--check notices a missing link"
 [ ! -e "$T/.local/bin/mine" ] && ok "--check does not repair" || bad "--check changed something"
 "$R/install.sh" >/dev/null 2>&1; [ "$(readlink "$T/.local/bin/mine")" = "$R/bin/mine" ] && ok "install restores the link" || bad "install did not restore the link"

@@ -9,6 +9,8 @@ stepping on each other. Plain Perl and bash using only what macOS ships (the hoo
 | [`bin/mine`](bin/mine) | Finds, and closes, the leftover processes **this** Claude Code session started (browsers, emulators, dev servers), using the `CLAUDE_CODE_SESSION_ID` every child process inherits. Never touches another session's processes, GUI apps or system processes. |
 | [`bin/awake`](bin/awake) | "Caffeine for infinity": keeps the Mac awake with an indefinite [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) session, verified, with a `caffeinate` fallback. |
 | [`hooks/junk-identity-guard.sh`](hooks/junk-identity-guard.sh) | A Claude Code `PreToolUse` / `PostToolUse` hook that blocks a `git push` carrying commits by a throwaway identity such as `t@t` (usually made by a test that ran git inside a pre-push hook, where `GIT_DIR` points at the real repository). |
+| [`bin/repo-sync`](bin/repo-sync) | Keeps every repo's **main checkout** current: fetches `origin` and fast-forwards the default branch, and only when that is provably safe (clean tracked files, nothing ahead, no merge or rebase running, no untracked file in the way). Otherwise it changes nothing and says why. Needed because a repo's `core.hooksPath` can point into its main checkout, so every push from every worktree runs whatever hooks that stale checkout holds. |
+| [`hooks/repo-sync-session.sh`](hooks/repo-sync-session.sh) | A Claude Code `SessionStart` hook that runs `repo-sync --repo "$PWD" --quiet` (20 s limit, at most 3 lines of output, never fails the session). |
 | [`agents/implementer.md`](agents/implementer.md), [`agents/reviewer.md`](agents/reviewer.md) | Two subagent definitions that use the tools above: a cost-conscious implementer and an independent reviewer. They are opinionated; edit them to taste. |
 
 **macOS only.** `heavy` reads `sysctl`, `vm_stat`, `top` and `lsof`; `mine` reads other processes' environments with
@@ -393,6 +395,105 @@ worker that detaches within the first sample is known only by the marker and is 
 replaces both lists. A daemon that matches nothing is stopped like any leftover and starts again at the next call. To start
 a VM through `heavy` (`podman machine start`, `colima start`) whose host is none of the above, use `HEAVY_SWEEP=off`.
 
+## repo-sync
+
+```
+repo-sync [--all | --repo PATH] [--dry-run] [--quiet]
+```
+
+`--repo PATH` takes any path inside a repo or one of its linked worktrees (default `.`); the target is always the repo's **main
+checkout**, found through `git rev-parse --git-common-dir`. `--all` walks the immediate children of `${REPO_SYNC_ROOT:-$HOME/gits}`
+that are main checkouts (the `worktrees` directory, bare repos, linked worktrees and symlinks are skipped; a symlink to a repo is
+listed as `skipped: symlink` but not counted in the summary).
+
+Per repo it runs `git fetch origin` (30 s limit) and then `git merge --ff-only --no-overwrite-ignore` of the default branch
+(`origin/HEAD`, else `main`, else `master`), only if all of these hold:
+
+- that branch is the checked-out one;
+- no merge, rebase, cherry-pick, revert or bisect is in progress;
+- there are no staged or modified tracked files;
+- the local branch has no commit origin lacks;
+- no untracked or **ignored** file or symlink (dangling ones included) sits where the update writes a file, or where it needs a
+  directory (every leading path component is looked at, names are taken literally, `a*` is a name and not a pattern; a tracked
+  file that upstream turns into a directory, or a tracked directory into a file, is fine). This holds in a **sparse** checkout too:
+  there every untracked or ignored path where the update writes is a blocker, even outside the cone (conservative on purpose:
+  git itself overwrites an untracked file inside the cone and ignores `--no-overwrite-ignore`). The check asks git a fixed
+  number of questions however many paths the update adds (one read of the index), so a large update costs no more git calls;
+- the default branch is not also checked out in a linked worktree (moving the ref under it would show the update reversed
+  there as staged changes);
+- at least `REPO_SYNC_MERGE_MARGIN` seconds (10) of the overall time budget are left.
+
+Another program working inside the checkout does **not** hold an update back: the clean-tree, ahead and blocker checks protect the
+data, and a plain `git pull` has the same tiny window.
+
+It never runs `reset`, `checkout -f`, `clean`, `stash` or anything with `--force`, never touches another branch, a linked worktree,
+a stash or a remote, and never deletes or moves a file. No text of git's own errors is printed (a remote URL can hold a credential),
+and control characters in file or path names (including the 8-bit C1 range, U+0080 to U+009F, and the bidirectional controls
+U+200E, U+200F, U+061C, U+202A to U+202E and U+2066 to U+2069, which reorder the rest of a terminal line) are replaced by `?`, so a
+repo is always one line and reads in order. ssh is run with `BatchMode=yes` unless the caller has set `GIT_SSH_COMMAND` or `GIT_SSH`, or the repo has
+`core.sshCommand`, which is then used untouched.
+
+One line per repo, then a summary:
+
+| Result | Meaning |
+|---|---|
+| `updated <n> commits` / `would update <n> commits` | fast-forwarded (`--dry-run` fetches nothing and changes nothing, not even the index, so it reads the refs as of the last fetch) |
+| `current` | nothing to do |
+| `skipped: dirty` | a tracked file is modified or staged |
+| `skipped: off-default-branch` | another branch (or a detached HEAD) is checked out in the main checkout |
+| `skipped: ahead` / `skipped: diverged` | the local default branch has commits origin lacks |
+| `skipped: op-in-progress` | merge, rebase, cherry-pick, revert or bisect |
+| `skipped: blocked-by-untracked <paths>` | git would overwrite or remove these files or symlinks (`(ignored)` marks an ignored one); they are left alone |
+| `skipped: out-of-time` | too little of the time budget was left to start the merge |
+| `skipped: default-branch-in-other-worktree` | a linked worktree has the default branch checked out too; nothing is moved (silent in the hook) |
+| `skipped: merge-failed` | `git merge` failed and nothing on disk or in HEAD changed: git refused before it changed anything (for instance an assume-unchanged file that upstream changed) |
+| `skipped: merge-failed (work tree may be half-updated: see git status)` | `git merge` failed after it had started to write (a failing smudge filter or hook, a missing `git-lfs`): HEAD or `git status` differs from before the merge, new files included; look at `git status` |
+| `skipped: fetch-failed (timeout\|exit N)`, `no-origin`, `no-default-branch`, `symlink`, `not-a-repo`, `bare` | what the name says |
+
+A line `note: hooksPath points at <path>` under a repo means its `core.hooksPath` is an absolute path outside its own `.githooks` /
+`.husky`: the hooks of every worktree come from there. The exit status is 0 whatever the results (a skip is information); 2 for a
+usage error. `--quiet` prints only repos that changed or were skipped for a reason other than `current`, and the summary only when
+`--all` printed something.
+
+**Limits, and the one thing never signalled.** The whole run is cut at `REPO_SYNC_TIMEOUT` seconds (120 for `--all`, 60 otherwise), each
+fetch at `REPO_SYNC_FETCH_TIMEOUT` (30). Each is a positive integer; anything else (empty, `abc`, `0`, a negative or fractional number)
+means the default, never "no limit"; `REPO_SYNC_MERGE_MARGIN` is a non-negative integer. `REPO_SYNC_DEBUG=1` prints the limits in force.
+Every limited command runs in its own process group, and the group ids (with their start times) go into one registry file in
+`$TMPDIR` that the outermost limit owns; the file is removed on exit and on INT, TERM and HUP, and a stale one older than a day is
+swept. When the run is torn down, every registered group that is still ours (its leader is gone, or it started when it was
+registered) is killed, so nothing a fetch started outlives the command, whichever limit fires first or whichever process of the
+run dies alone (a helper that ignores TERM included). The bookkeeping variables `REPO_SYNC_INNER`, `REPO_SYNC_PGFILE` and
+`REPO_SYNC_DEADLINE` are read once and then removed before the first git call, and every git call (the read-only ones, the fetch,
+the blocker check, the merge) goes through one wrapper, so no git command, fetch helper, `core.fsmonitor` program, filter or hook
+sees them.
+
+A running `git merge` is the exception, **never signalled**, and it has no guard process: killed half-way it would leave a
+half-updated work tree that reads as "dirty" for good. So the merge is a plain foreground child in a group of its own, outside the
+registry, and starts only if the margin above is left; a signal to repo-sync's group (Ctrl-C, the hook's limit) does not reach it, and it
+finishes by itself. A merge that hangs for good (a smudge filter or hook waiting for the network) is that filter's problem: it holds
+`index.lock` until it ends.
+
+### The SessionStart hook
+
+`hooks/repo-sync-session.sh` runs `repo-sync --repo "$PWD" --quiet` with a 20 s limit (`REPO_SYNC_HOOK_LIMIT`, a positive integer) and
+prints at most 3 lines. The fetch gets the limit minus the merge margin minus one second (9 s by default, at least 3 s; a
+caller's `REPO_SYNC_FETCH_TIMEOUT` does not apply), so a fetch that finishes always leaves the merge its time, and a fetch that
+hangs is cut by its own share (`fetch-failed (timeout)`), never by the hook's limit. `out-of-time` is still possible (a very slow
+start, a margin larger than the limit): the hook is silent about it, the command line prints it. It prints **only** what changed or needs a decision: `updated`, `diverged`, `blocked-by-untracked`,
+`merge-failed`. It is silent for `off-default-branch`, `dirty`, `fetch-failed`, `no-origin`, `no-default-branch`, `ahead`,
+`op-in-progress`, `out-of-time`, `symlink`, `default-branch-in-other-worktree` and `current`, because a line that appears at every session start is soon ignored, and the
+session's context gets it too. The command line prints everything. The hook never fails the session: it always exits 0. To run it at
+the start of every session, add this to `~/.claude/settings.json` (the install links the hook, it does not edit the file):
+
+```json
+"hooks": {
+  "SessionStart": [{"matcher": "startup|resume", "hooks": [{"type": "command", "command": "bash ~/.claude/hooks/repo-sync-session.sh", "timeout": 25}]}]
+}
+```
+
+The session's repo is synced once per session start, which costs one `git fetch` (about a second). To sync every repo, run
+`repo-sync --all` by hand or from a scheduler.
+
 ## Install
 
 ```
@@ -450,7 +551,7 @@ nothing and leaks no command text; `tests/doctor/unit_transcript.pl` holds the t
 and to a speed budget. `tests/test_probe.sh` (about 1.5 minutes) runs the unit tests of the probe parsers and the gate decisions (`tests/probe/`, against
 real recorded output of `pmset`, `notifyutil`, `vm_stat` and `sysctl` in `tests/probe/fixtures/` and synthetic variants of it),
 counts the commands a start runs, walks the hysteresis and battery sequences, checks the failure of each probe (one warning, the
-other gates still work) and the `--status` and doctor lines, and reads the live machine once. `tests/test_job.sh` (about 1.5 minutes) runs the job events: their order, the exact fields of each record, that nothing but the design's records is written on the fast path and no command text anywhere, the nested-call records, the failing sampler and the missing throttle helper, a log that cannot be written, and twelve heavies appending at once. `tests/test_mine.sh` needs `node`.
+other gates still work) and the `--status` and doctor lines, and reads the live machine once. `tests/test_job.sh` (about 1.5 minutes) runs the job events: their order, the exact fields of each record, that nothing but the design's records is written on the fast path and no command text anywhere, the nested-call records, the failing sampler and the missing throttle helper, a log that cannot be written, and twelve heavies appending at once. `tests/test_mine.sh` needs `node`. `tests/test_repo_sync.sh` (about 4 minutes, one core: `heavy -w 1 600 bash tests/test_repo_sync.sh`) builds real repositories in a temp directory (with no `GIT_*` variable of the caller's) and covers every skip reason, the worktree resolution, `--all`, `--dry-run`, `--quiet`, a fetch that blocks (also one that ignores TERM, ten runs each), a merge that must never be signalled, ignored files and symlinks in the way, `core.sshCommand`, signals to the process group, and the `SessionStart` hook; run it under `heavy` like any suite (only `heavy`'s own tests are run directly).
 
 ## Known limits
 

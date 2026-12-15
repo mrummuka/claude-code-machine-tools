@@ -1,0 +1,345 @@
+#!/usr/bin/env bash
+# repo-sync: keep the MAIN checkout of every repo current with its origin, without ever risking local work.
+#
+#   repo-sync [--all | --repo PATH] [--dry-run] [--quiet]
+#
+#   --repo PATH   any path inside a repo or one of its linked worktrees; the repo's main checkout is the target
+#                 (the default is `--repo .`)
+#   --all         every git repo that is an immediate child of ${REPO_SYNC_ROOT:-$HOME/gits} (the `worktrees`
+#                 directory, bare repos, linked worktrees and symlinks are skipped)
+#   --dry-run     report what would happen and change nothing: no fetch, so "would update" reads the refs as of the last fetch
+#   --quiet       print only repos that changed or were skipped for a reason other than "current"
+#
+# Why: a repo's core.hooksPath can be an absolute path into its main checkout, so every push from every worktree runs
+# whatever that checkout's working tree holds. A main checkout nobody fast-forwards serves a stale hook for months.
+#
+# Per repo: `git fetch origin`, then `git merge --ff-only --no-overwrite-ignore` of the default branch (origin/HEAD,
+# else main, else master), ONLY if all of these hold: that branch is the checked-out one; no merge, rebase, cherry-pick,
+# revert or bisect is in progress; the tracked files are clean (nothing staged, nothing modified); the local branch has
+# no commit origin lacks; no untracked or ignored file or symlink sits where the update would write a file or needs a
+# directory (in a sparse checkout too, and even outside its cone: conservative on purpose); the default branch is not also
+# checked out in a linked worktree; there is time left for the merge. Otherwise the repo is left exactly as it is and one line says why. Never done: reset, checkout -f, clean, stash, --force, touching
+# another branch, a linked worktree, a stash or a remote, deleting or moving a file. The only network use is
+# `git fetch`; no error text of git is echoed (a remote URL can hold a credential).
+#
+# One line per repo: `<path>: <result>`, result being one of
+#   updated <n> commits | would update <n> commits | current
+#   skipped: dirty | off-default-branch | ahead | diverged | op-in-progress | blocked-by-untracked <paths>
+#            | fetch-failed (timeout|exit N) | no-origin | no-default-branch | merge-failed | not-a-repo | bare
+#            | out-of-time | symlink | default-branch-in-other-worktree
+# `merge-failed`: git refused or failed. With "(work tree may be half-updated: see git status)" git had started to write
+# before it failed (a failing filter or hook); without it nothing was changed.
+# and, read-only, `note: hooksPath points at <path>` under a repo whose absolute core.hooksPath leads outside its own
+# .githooks/.husky. Then one summary line (symlinks are listed but not counted). Exit 0 whatever the results (a skip is
+# information); 2 for a usage error.
+#
+# Limits (REPO_SYNC_TIMEOUT overall, default 120 s for --all, 60 s otherwise; REPO_SYNC_FETCH_TIMEOUT per fetch, 30 s;
+# each a positive integer, anything else means the default): every limited command runs in its own process group, and
+# the group ids are written to a registry file that the outermost limit owns (removed on exit and on INT/TERM/HUP; a
+# stale one older than a day is swept). When the run is torn down, every registered group that is still ours (its leader
+# is gone, or started when it was registered) is KILLed, so nothing a fetch started outlives the command, whichever
+# limit fires first. A running `git merge` is NEVER signalled and has no guard process: a killed merge leaves a
+# half-updated work tree. It runs in a group of its own, outside the registry, started only if at least
+# REPO_SYNC_MERGE_MARGIN seconds (a non-negative integer, 10) of the overall budget are left, and it ends by itself.
+# A merge that hangs (a smudge filter or hook waiting for the network) is that filter's problem: it holds index.lock.
+# REPO_SYNC_DEBUG=1 prints the limits in force on stderr. Test: tests/test_repo_sync.sh
+set -u
+
+usage() { echo "usage: repo-sync [--all | --repo PATH] [--dry-run] [--quiet]" >&2; exit 2; }
+mode=repo path=. dry=0 quiet=0 sawmode=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --all) [ -z "$sawmode" ] || usage; mode=all; sawmode=1 ;;
+    --repo) [ -z "$sawmode" ] && [ $# -ge 2 ] || usage; mode=repo; path=$2; sawmode=1; shift ;;
+    --dry-run) dry=1 ;;
+    --quiet) quiet=1 ;;
+    -h|--help) usage ;;
+    *) usage ;;
+  esac
+  shift
+done
+
+# num VALUE DEFAULT MIN: VALUE if it is a decimal integer of at most 9 digits and at least MIN, else DEFAULT
+num() {
+  case $1 in ''|*[!0-9]*) echo "$2"; return ;; esac
+  [ ${#1} -le 9 ] || { echo "$2"; return; }
+  local v=$((10#$1)); if [ "$v" -ge "$3" ]; then echo "$v"; else echo "$2"; fi
+}
+if [ "$mode" = all ]; then TOTAL=$(num "${REPO_SYNC_TIMEOUT:-}" 120 1); else TOTAL=$(num "${REPO_SYNC_TIMEOUT:-}" 60 1); fi
+FETCH_T=$(num "${REPO_SYNC_FETCH_TIMEOUT:-}" 30 1)
+MARGIN=$(num "${REPO_SYNC_MERGE_MARGIN:-}" 10 0)
+
+# limit REG [-a] SECONDS CMD...: run CMD in its own process group, whose id (and start time) goes into the registry file
+# REG. At the limit: TERM to the group, and 0.5 s later KILL (with -a, the outermost limit: KILL to every registered group
+# that is still ours). On TERM/HUP/INT to the limit itself (an outer limit tearing the run down): KILL the registered
+# groups at once, so the result never depends on which of two nested grace periods ends first. Exit 124 at the limit.
+# The outermost limit also KILLs every registered group that is still ours when its command ends by itself, so a fetch
+# whose guard died with a killed subshell cannot go on unlimited. Every path ends with the group's D tombstone.
+limit() {
+  local reg=$1; shift
+  perl -MPOSIX= -e '
+    my $reg = shift; my $all = 0;
+    while (@ARGV && $ARGV[0] =~ /^-a$/) { shift; $all = 1 }
+    my $t = shift; my $mypg = getpgrp();
+    # TERM/HUP/INT/ALRM wait (blocked) from before the fork until the handlers below exist and the group is registered: a
+    # signal in that gap would kill this process with its command in a group of its own that no registry knows
+    my $sigs = POSIX::SigSet->new(POSIX::SIGTERM(), POSIX::SIGHUP(), POSIX::SIGINT(), POSIX::SIGALRM());
+    POSIX::sigprocmask(POSIX::SIG_BLOCK(), $sigs);
+    my $pid = fork; die "fork: $!" unless defined $pid;
+    if (!$pid) { POSIX::sigprocmask(POSIX::SIG_UNBLOCK(), $sigs); setpgrp(0, 0); exec @ARGV or exit 127 }
+    setpgrp($pid, $pid);
+    my $lstart = sub { my $s = `ps -o lstart= -p $_[0] 2>/dev/null`; $s =~ s/^\s+|\s+$//g; $s };
+    my $note = sub { if ($reg && open(my $f, ">>", $reg)) { print $f $_[0]; close $f } };
+    $note->("G $pid " . $lstart->($pid) . "\n");
+    # (a "D" tombstone only matters if the id was reused by another group before the teardown; no test can arrange a pid wrap)
+    my $ours = sub {   # registered groups that are still ours: never group 0/1, never the one this process is in
+      my (%g, %done, @out);
+      if ($reg && open(my $f, "<", $reg)) { while (<$f>) { chomp; if (/^G (\d+) (.*)$/) { $g{$1} = $2 } elsif (/^D (\d+)$/) { $done{$1} = 1 } } }
+      for my $p (keys %g) {
+        next if $done{$p} || $p <= 1 || $p == $mypg || $p == $pid;
+        my $cur = $lstart->($p);   # empty: the leader is gone, and while its group lives nobody can have its pid
+        push @out, $p if $cur eq "" || $cur eq $g{$p};
+      }
+      @out };
+    my $killall = sub { kill "KILL", -$pid; kill "KILL", -$_ for $ours->() };
+    $SIG{ALRM} = sub { kill "TERM", -$pid; select(undef, undef, undef, 0.5); $all ? $killall->() : kill("KILL", -$pid); waitpid $pid, 0; $note->("D $pid\n"); exit 124 };
+    $SIG{TERM} = $SIG{HUP} = $SIG{INT} = sub { $killall->(); waitpid $pid, 0; $note->("D $pid\n"); exit 143 };
+    POSIX::sigprocmask(POSIX::SIG_UNBLOCK(), $sigs);
+    alarm $t; waitpid $pid, 0; my $st = $?; $all ? $killall->() : kill("KILL", -$pid); $note->("D $pid\n");
+    exit($st & 127 ? 128 + ($st & 127) : $st >> 8);
+  ' -- "$reg" "$@"
+}
+
+# run_merge CMD...: the merge becomes this process (it is the foreground child, no guard process) in a group of its own,
+# in no registry: no limit and no signal to our group reaches it.
+run_merge() {
+  perl -e '
+    setpgrp(0, 0); open STDIN, "<", "/dev/null";
+    exec @ARGV or exit 127;
+  ' -- "$@"
+}
+
+# The outer call only sets the limit and the registry, and runs this script again inside it.
+if [ -z "${REPO_SYNC_INNER:-}" ]; then
+  [ -z "${REPO_SYNC_DEBUG:-}" ] || echo "repo-sync: limits total=$TOTAL fetch=$FETCH_T margin=$MARGIN" >&2
+  args=(); [ "$mode" = all ] && args+=(--all) || args+=(--repo "$path")
+  [ $dry = 1 ] && args+=(--dry-run); [ $quiet = 1 ] && args+=(--quiet)
+  dl=$(( $(date +%s) + TOTAL ))
+  case ${REPO_SYNC_DEADLINE:-} in ''|*[!0-9]*) ;; *) [ "${#REPO_SYNC_DEADLINE}" -le 12 ] && [ "$REPO_SYNC_DEADLINE" -gt 0 ] && [ "$REPO_SYNC_DEADLINE" -lt "$dl" ] && dl=$REPO_SYNC_DEADLINE ;; esac
+  tmpd=${TMPDIR:-/tmp}
+  find "$tmpd" -maxdepth 1 -name 'repo-sync-pg.*' -user "$(id -un)" -mmin +1440 -exec rm -f {} + 2>/dev/null   # leftovers of runs that were killed outright
+  reg=$(mktemp "$tmpd/repo-sync-pg.XXXXXX") || exit 0
+  trap 'rm -f "$reg"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
+  REPO_SYNC_INNER=1 REPO_SYNC_PGFILE=$reg REPO_SYNC_DEADLINE=$dl limit "$reg" -a "$TOTAL" bash "$0" "${args[@]}"; rc=$?
+  [ $rc = 0 ] || echo "repo-sync: stopped early ($( [ $rc = 124 ] && echo "time limit of ${TOTAL}s" || echo "exit $rc" ))" >&2
+  exit 0
+fi
+
+# Git must see only the repo it is pointed at, whatever hook or test called us (GIT_DIR is exported into hooks).
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR \
+      GIT_PREFIX GIT_NAMESPACE GIT_QUARANTINE_PATH
+export GIT_TERMINAL_PROMPT=0
+# the outer call's bookkeeping: read once, then removed, so no git call, hook or filter below ever sees it
+REG=${REPO_SYNC_PGFILE:-}
+case ${REPO_SYNC_DEADLINE:-} in ''|*[!0-9]*) DEADLINE=0 ;; *) DEADLINE=$((10#$REPO_SYNC_DEADLINE)) ;; esac   # an epoch time
+unset REPO_SYNC_INNER REPO_SYNC_PGFILE REPO_SYNC_DEADLINE
+M=""   # the main checkout being handled
+# GIT: the one way git is run here (main_of, every read-only call, the fetch, the blocker walk, the merge), so every call
+# gets the same options and, the bookkeeping variables being gone by now, the same scrubbed environment.
+# --literal-pathspecs: a file name with * ? [ or a leading : is a name, never a pattern
+GIT=(git --literal-pathspecs -c gc.auto=0 -c maintenance.auto=false -c merge.autoStash=false)
+gi() { "${GIT[@]}" -C "$M" "$@"; }
+
+n_repos=0 n_updated=0 n_current=0 n_skipped=0 printed=0 lines=0
+# san TEXT: TEXT without control characters (a file name can hold a newline, an ESC, the 8-bit CSI U+009B, or a bidi
+# override such as U+202E that reorders the rest of the line): one line per repo, always
+san() { printf '%s' "$1" | perl -pe 'BEGIN { binmode STDIN } s/[\x00-\x1f\x7f]/?/g; s/\xc2[\x80-\x9f]/?/g; s/\xe2\x80[\x8e\x8f\xaa-\xae]/?/g; s/\xe2\x81[\xa6-\xa9]/?/g; s/\xd8\x9c/?/g'; }
+# emit TEXT: print one output line for the repo being handled
+emit() { echo "$(san "$M"): $(san "$1")"; printed=1; lines=$((lines + 1)); }
+# report KIND TEXT: KIND is updated, current or skipped (it drives the counts and --quiet)
+report() {
+  n_repos=$((n_repos + 1))
+  case $1 in updated) n_updated=$((n_updated + 1)) ;; current) n_current=$((n_current + 1)) ;; *) n_skipped=$((n_skipped + 1)) ;; esac
+  printed=0
+  if [ "$1" != current ] || [ $quiet = 0 ]; then emit "$2"; fi
+}
+
+# main_of PATH: print the main checkout of the repo PATH is in (a linked worktree resolves to its main checkout).
+# rc 1: not a repo; rc 2: a bare repo (no work tree).
+main_of() {
+  local gc block p
+  gc=$("${GIT[@]}" -C "$1" rev-parse --git-common-dir 2>/dev/null) || return 1
+  case $gc in /*) ;; *) gc=$(cd "$1" && cd "$gc" && pwd -P) || return 1 ;; esac
+  block=$("${GIT[@]}" --git-dir="$gc" worktree list --porcelain 2>/dev/null | awk '/^$/ { exit } { print }')
+  p=$(printf '%s\n' "$block" | sed -n '1s/^worktree //p')
+  [ -n "$p" ] || return 1
+  if printf '%s\n' "$block" | grep -qx bare; then return 2; fi
+  printf '%s\n' "$p"
+}
+
+# a git-dir item exists (merge/rebase/... state)
+in_git_dir() {
+  local p; p=$(gi rev-parse --git-path "$1" 2>/dev/null) || return 1
+  case $p in /*) ;; *) p=$M/$p ;; esac
+  [ -e "$p" ]
+}
+
+hooks_note() {
+  local hp rp mr
+  hp=$(gi config --type=path --get core.hooksPath 2>/dev/null) || return 0
+  case $hp in /*) ;; *) return 0 ;; esac
+  rp=$(cd "$hp" 2>/dev/null && pwd -P) || rp=$hp
+  mr=$(cd "$M" && pwd -P)
+  case $rp in "$mr"/.githooks|"$mr"/.githooks/*|"$mr"/.husky|"$mr"/.husky/*) return 0 ;; esac
+  [ $quiet = 0 ] || [ $printed = 1 ] || return 0
+  echo "  note: hooksPath points at $(san "$hp")"; lines=$((lines + 1))
+}
+
+# blocking_paths DEFAULT: for every path the update would ADD, the existing thing that is in its way: the path itself
+# (a file, a symlink, a dangling symlink, or a directory that holds an untracked or ignored file), or a leading component
+# that is not a real directory, unless git tracks that component (a tracked file that upstream turns into a directory,
+# or a tracked directory into a file, is git's business). Untracked and ignored things alike: git treats ignored files as
+# expendable. In a sparse checkout every untracked or ignored path where the update writes is a blocker, even outside the
+# cone (conservative on purpose: git overwrites or deletes an untracked file inside the cone without a word, and whether
+# it writes below a leading component depends on the added path, which no per-path question answers). Names are literal.
+# One path per NUL-terminated record on stdout.
+# Cost: a constant number of git calls whatever the number of added paths: the diff, at most one read of the index (what
+# is tracked; a directory is then walked on disk for a file the index lacks).
+blocking_paths() {
+  perl -e '
+    use strict; use warnings; use File::Find ();
+    my ($M, $d, @git) = @ARGV; push @git, "-C", $M;
+    open(STDERR, ">", "/dev/null");
+    sub out { my @r; open(my $fh, "-|", @_) or return (); local $/ = "\0"; @r = <$fh>; close $fh; chomp @r; return @r }
+    sub prefixes { my @q = split m{/}, $_[0]; my ($pre, @r) = (""); for my $x (@q) { $pre = $pre eq "" ? $x : "$pre/$x"; push @r, $pre } return @r }
+    my @added = out(@git, "diff", "-z", "--no-renames", "--name-only", "--diff-filter=A", "HEAD", "refs/remotes/origin/$d");
+    my (%seen, @c);   # @c: [kind, path], kind F: the added path itself exists; L: a leading component is not a directory
+    for my $f (@added) {
+      my @p = split m{/}, $f; my $c = "";
+      for my $i (0 .. $#p) {
+        $c = $c eq "" ? $p[$i] : "$c/$p[$i]";
+        my $abs = "$M/$c";
+        last unless -e $abs || -l $abs;
+        if ($i == $#p) { push @c, ["F", $c] unless $seen{$c}++; last }
+        if (-l $abs || !-d $abs) { push @c, ["L", $c] unless $seen{$c}++; last }
+      }
+    }
+    my $isdir = sub { -d "$M/$_[0]" && !-l "$M/$_[0]" };
+    my (%idx, %under);   # %idx: the index entries; %under: every entry and every leading directory of one
+    if (grep { $_->[0] eq "L" || $isdir->($_->[1]) } @c) {
+      for my $o (out(@git, "ls-files", "-z")) { $idx{$o} = 1; $under{$_} = 1 for prefixes($o) }
+    }
+    # a real directory blocks only if it holds a file or symlink the index lacks (what `ls-files --others` lists, ignored
+    # ones included); below an index entry (a submodule) nothing is ours to judge. Names compare byte for byte: a mismatch
+    # (a case-insensitive or normalising file system) can only add a blocker, never hide one.
+    my $holds = sub {
+      my $top = $_[0]; my $found = 0;
+      File::Find::find({ no_chdir => 1, wanted => sub {
+        if ($found) { $File::Find::prune = 1; return }
+        my $rel = substr($File::Find::name, length($M) + 1);
+        if ($rel ne $top && $idx{$rel}) { $File::Find::prune = 1; return }   # tracked: a file, or a submodule not to enter
+        return if -d $File::Find::name && !-l $File::Find::name;
+        $found = 1;
+      } }, "$M/$top");
+      $found };
+    my @b = map { $_->[1] } grep { my ($k, $c) = @$_; $k eq "F" ? (!$isdir->($c) || $holds->($c)) : !$under{$c} } @c;
+    print map { "$_\0" } @b;
+  ' -- "$M" "$1" "${GIT[@]}"
+}
+
+sync_repo() {
+  local d branch behind ahead counts f rc nb left i list pre
+  local blockers=()
+  gi remote get-url origin >/dev/null 2>&1 || { report skipped "skipped: no-origin"; hooks_note; return; }
+  if [ $dry = 0 ]; then
+    # ssh must not prompt, but a configured core.sshCommand (or the caller's GIT_SSH_COMMAND / GIT_SSH) is used untouched
+    (
+      if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ] && [ -z "$(gi config --get core.sshCommand 2>/dev/null)" ]; then
+        export GIT_SSH_COMMAND="ssh -o BatchMode=yes"
+      fi
+      limit "$REG" "$FETCH_T" "${GIT[@]}" -C "$M" fetch --quiet origin >/dev/null 2>&1
+    ); rc=$?
+    if [ $rc != 0 ]; then
+      report skipped "skipped: fetch-failed ($( [ $rc = 124 ] && echo timeout || echo "exit $rc" ))"; hooks_note; return
+    fi
+  fi
+  d=$(gi symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null); d=${d#refs/remotes/origin/}
+  if [ -z "$d" ]; then
+    for f in main master; do gi rev-parse -q --verify "refs/remotes/origin/$f" >/dev/null 2>&1 && { d=$f; break; }; done
+  fi
+  if [ -z "$d" ] || ! gi rev-parse -q --verify "refs/remotes/origin/$d" >/dev/null 2>&1 \
+       || ! gi rev-parse -q --verify "refs/heads/$d" >/dev/null 2>&1; then
+    report skipped "skipped: no-default-branch"; hooks_note; return
+  fi
+  if in_git_dir MERGE_HEAD || in_git_dir CHERRY_PICK_HEAD || in_git_dir REVERT_HEAD || in_git_dir BISECT_LOG \
+     || in_git_dir rebase-merge || in_git_dir rebase-apply || in_git_dir sequencer; then
+    report skipped "skipped: op-in-progress"; hooks_note; return
+  fi
+  branch=$(gi symbolic-ref -q --short HEAD 2>/dev/null)
+  if [ "$branch" != "$d" ]; then report skipped "skipped: off-default-branch ($d is not checked out)"; hooks_note; return; fi
+  counts=$(gi rev-list --left-right --count "refs/heads/$d...refs/remotes/origin/$d" 2>/dev/null) || { report skipped "skipped: no-default-branch"; hooks_note; return; }
+  ahead=${counts%%[[:space:]]*}; behind=${counts##*[[:space:]]}
+  if [ "$ahead" != 0 ] && [ "$behind" != 0 ]; then report skipped "skipped: diverged ($ahead ahead, $behind behind)"; hooks_note; return; fi
+  if [ "$ahead" != 0 ]; then report skipped "skipped: ahead ($ahead commits origin lacks)"; hooks_note; return; fi
+  if [ "$behind" = 0 ]; then report current "current"; hooks_note; return; fi
+  # moving the ref under another worktree that has the branch checked out would show the update reversed there, as staged
+  if gi worktree list --porcelain 2>/dev/null | awk -v b="branch refs/heads/$d" 'BEGIN { RS = ""; FS = "\n" } NR > 1 { for (i = 1; i <= NF; i++) if ($i == b) found = 1 } END { exit !found }'; then
+    report skipped "skipped: default-branch-in-other-worktree"; hooks_note; return
+  fi
+  if [ -n "$(gi --no-optional-locks status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+    report skipped "skipped: dirty"; hooks_note; return
+  fi
+  # a file, symlink or ignored file in the way of what the update writes: name it, touch nothing (in a sparse checkout git
+  # overwrites an untracked file without a word and ignores --no-overwrite-ignore, so there every such path counts)
+  while IFS= read -r -d '' f; do blockers+=("$f"); done < <(blocking_paths "$d")
+  if [ ${#blockers[@]} -gt 0 ]; then
+    nb=${#blockers[@]}; list=""
+    for ((i = 0; i < nb && i < 5; i++)); do
+      f=${blockers[$i]}; list="$list ${f}"
+      gi --no-literal-pathspecs check-ignore -q --no-index -- "./$f" 2>/dev/null && list="$list (ignored)"   # check-ignore refuses literal pathspecs; "./" keeps a name like :(top)x from being magic
+    done
+    report skipped "skipped: blocked-by-untracked${list}$( [ "$nb" -gt 5 ] && echo " (+$((nb - 5)) more)" )"; hooks_note; return
+  fi
+  if [ $dry = 1 ]; then report updated "would update $behind commits"; hooks_note; return; fi
+  if [ "$DEADLINE" -gt 0 ]; then
+    left=$((DEADLINE - $(date +%s)))
+    if [ "$left" -lt "$MARGIN" ]; then report skipped "skipped: out-of-time (${left}s left, a merge needs ${MARGIN}s)"; hooks_note; return; fi
+  fi
+  pre=$(gi rev-parse HEAD 2>/dev/null; gi --no-optional-locks status --porcelain 2>/dev/null)
+  if run_merge "${GIT[@]}" -C "$M" \
+       merge --ff-only --no-overwrite-ignore --quiet "refs/remotes/origin/$d" >/dev/null 2>&1; then
+    report updated "updated $behind commits"
+  elif [ "$pre" != "$(gi rev-parse HEAD 2>/dev/null; gi --no-optional-locks status --porcelain 2>/dev/null)" ]; then
+    report skipped "skipped: merge-failed (work tree may be half-updated: see git status)"
+  else
+    report skipped "skipped: merge-failed"
+  fi
+  hooks_note
+}
+
+if [ "$mode" = all ]; then
+  root=${REPO_SYNC_ROOT:-$HOME/gits}
+  for dir in "$root"/*; do
+    [ -d "$dir" ] && [ "$(basename "$dir")" != worktrees ] || continue
+    if [ -L "$dir" ]; then   # a link is not an immediate child: it may lead anywhere, or to a repo that is listed itself
+      M=$dir; if main_of "$dir" >/dev/null 2>&1; then emit "skipped: symlink"; fi   # listed, not counted
+      continue
+    fi
+    M=$(main_of "$dir") || continue
+    [ "$(cd "$M" 2>/dev/null && pwd -P)" = "$(cd "$dir" && pwd -P)" ] || continue   # a linked worktree or a submodule: not a main checkout
+    sync_repo
+  done
+  if [ $quiet = 0 ] || [ $lines -gt 0 ]; then
+    echo "repo-sync: $n_repos repos: $n_updated $( [ $dry = 1 ] && echo "would update" || echo updated ), $n_current current, $n_skipped skipped"
+  fi
+else
+  M=$(main_of "$path"); rc=$?
+  if [ $rc != 0 ]; then
+    M=$path; reason=$( [ $rc = 2 ] && echo bare || echo not-a-repo )
+    [ $quiet = 1 ] || { echo "$(san "$M"): skipped: $reason"; echo "repo-sync: 0 repos: 0 updated, 0 current, 1 skipped"; }
+    exit 0
+  fi
+  sync_repo
+  [ $quiet = 1 ] || echo "repo-sync: $n_repos repos: $n_updated $( [ $dry = 1 ] && echo "would update" || echo updated ), $n_current current, $n_skipped skipped"
+fi
+exit 0

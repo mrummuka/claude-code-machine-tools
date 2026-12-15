@@ -544,13 +544,14 @@ printf '%s\n' '/a\*' '/a\[1\]' '/\:(top)dir' > "$T/gits/lit/.git/info/exclude"; 
 out=$(sync --repo "$T/gits/lit")
 check "#54 ignored files named a*, a[1] and :(top)dir are reported as blockers (names are not patterns)" 'echo "$out" | grep -qF "a* (ignored)" && echo "$out" | grep -qF "a[1] (ignored)" && echo "$out" | grep -qF ":(top)dir (ignored)"'
 check "#54 ... and their bytes survive" '[ "$(cat "$T/gits/lit/a*")" = keep1 ] && [ "$(cat "$T/gits/lit/a[1]")" = keep2 ] && [ "$(cat "$T/gits/lit/:(top)dir")" = keep3 ] && [ "$(head_of $T/gits/lit)" = "$before" ]'
-# sparse checkout: the pre-check does not apply (git decides); outside the cone nothing is touched, inside it an ignored file is protected by --no-overwrite-ignore
+# sparse checkout: every blocker counts, outside the cone too (#63), and an ignored file inside it is a blocker as well
 mkrepo sp; mkdir -p "$T/up/sp/src" "$T/up/sp/doc"; echo 1 > "$T/up/sp/src/s.txt"; echo 1 > "$T/up/sp/doc/d.txt"; g -C "$T/up/sp" add -A; g -C "$T/up/sp" commit -q -m two; g -C "$T/up/sp" push -q origin HEAD:main 2>/dev/null; git -C "$T/gits/sp" pull -q --ff-only 2>/dev/null
 git -C "$T/gits/sp" sparse-checkout init --no-cone >/dev/null 2>&1; git -C "$T/gits/sp" sparse-checkout set '/a.txt' '/src/' >/dev/null 2>&1
 check "fixture: the checkout is sparse" '[ "$(git -C $T/gits/sp config --type=bool core.sparseCheckout)" = true ]'
 mkdir -p "$T/up/sp/other"; echo n > "$T/up/sp/other/n.txt"; g -C "$T/up/sp" add -A; g -C "$T/up/sp" commit -q -m other; g -C "$T/up/sp" push -q origin HEAD:main 2>/dev/null
 echo mine > "$T/gits/sp/other"; out=$(sync --repo "$T/gits/sp")
-check "#54 an untracked file at an added path OUTSIDE the sparse cone is not a blocker, and is kept" 'echo "$out" | grep -qx "$T/gits/sp: updated 1 commits" && [ "$(cat $T/gits/sp/other)" = mine ]'
+check "#54/#63 an untracked file at an added path OUTSIDE the sparse cone is a blocker too (conservative on purpose), and is kept" 'echo "$out" | grep -qx "$T/gits/sp: skipped: blocked-by-untracked other" && [ "$(cat $T/gits/sp/other)" = mine ]'
+rm -f "$T/gits/sp/other"
 mkdir -p "$T/up/sp/src/sub"; echo n > "$T/up/sp/src/sub/n.txt"; g -C "$T/up/sp" add -A; g -C "$T/up/sp" commit -q -m inside; g -C "$T/up/sp" push -q origin HEAD:main 2>/dev/null
 echo '/src/sub' >> "$T/gits/sp/.git/info/exclude"; echo mine > "$T/gits/sp/src/sub"; before=$(head_of "$T/gits/sp")
 out=$(sync --repo "$T/gits/sp")

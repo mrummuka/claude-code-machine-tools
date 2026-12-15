@@ -637,6 +637,38 @@ for w in sub inner; do for sig in TERM HUP; do
 done; done
 clear_tmp
 
+# #64 the outer limit fires while the fetch's own limit is still starting (between its fork and its handlers): the TERM must
+# wait for the handlers, not kill the limit and orphan the fetch (own group, not yet registered). A `ps` shim stands in the
+# gap: for the fetch's pid it reports back only once it has itself been sent TERM (the group TERM of the outer limit), so
+# the TERM provably arrives inside the window; no sleep orders anything, and its own 20 s limit is a FAIL, never a pass.
+mkdir -p "$T/pshim"
+cat > "$T/pshim/ps" <<'PSSHIM'
+#!/usr/bin/perl
+use strict; use warnings; use POSIX qw(sigprocmask sigsuspend SIG_BLOCK SIG_UNBLOCK SIGTERM SIGALRM);
+my @a = @ARGV; my $m = $ENV{PSMARK}; my ($pid) = map { $a[$_ + 1] } grep { $a[$_] eq "-p" } 0 .. $#a;
+my $cmd = defined $pid ? `/bin/ps -o command= -p $pid 2>/dev/null` : "";
+if ($cmd =~ / fetch / && !-e "$m.waited") {
+  my $got = 0;
+  sigprocmask(SIG_BLOCK, POSIX::SigSet->new(SIGTERM));   # first, whatever mask the caller handed down
+  $SIG{TERM} = sub { $got = 1 };
+  $SIG{ALRM} = sub { open(my $f, ">", "$m.timeout"); close $f; exit 1 };
+  sigprocmask(SIG_UNBLOCK, POSIX::SigSet->new(SIGALRM)); alarm 20;
+  open(my $f, ">", "$m.waited"); close $f;
+  sigsuspend(POSIX::SigSet->new) until $got;
+  open($f, ">", "$m.term"); close $f;
+  alarm 0;
+}
+exec "/bin/ps", @a;
+PSSHIM
+chmod +x "$T/pshim/ps"
+rm -f "$T/hang.pid" "$T/ps.mark".*
+perl -e 'alarm shift; exec @ARGV' 60 env PATH="$T/pshim:$T/bin:$PATH" TMPDIR="$T/tmp" PSMARK="$T/ps.mark" REPO_SYNC_TIMEOUT=2 REPO_SYNC_FETCH_TIMEOUT=30 "$BIN" --repo "$T/gits/orph" >/dev/null 2>&1; rc=$?
+check "#64 fixture: the run ended by itself, the fetch started, the ps shim held the fetch limit's start-up and was sent the outer TERM there" '[ $rc = 0 ] && [ -s $T/hang.pid ] && [ -e $T/ps.mark.waited ] && [ -e $T/ps.mark.term ] && [ ! -e $T/ps.mark.timeout ]'
+for i in $(seq 1 100); do [ -z "$(leftovers)" ] && break; sleep 0.1; done   # the KILLed group needs a moment to be reaped
+l=$(leftovers); check "#64 a TERM during the fetch limit's start-up leaves no fetch and no TERM-ignoring helper behind" '[ -z "$l" ] || { echo "$l" | sed "s/^/  leftover: /"; false; }'
+[ -z "$l" ] || { pkill -KILL -f "$T/gits/orph" 2>/dev/null; pkill -KILL -f "$T/bin/git-remote-hang" 2>/dev/null; }
+clear_tmp
+
 # #59.3 the internal variables reach no git call at all (a core.fsmonitor hook runs inside git status)
 mkrepo fsm; advance fsm b.txt x; printf '#!/bin/sh\necho called >> "%s/env.fsm"\nenv | grep "^REPO_SYNC_" | cut -d= -f1 | sort -u >> "%s/env.fsm"\n' "$T" "$T" > "$T/fsm.sh"; chmod +x "$T/fsm.sh"
 git -C "$T/gits/fsm" config core.fsmonitor "$T/fsm.sh"; rm -f "$T/env.fsm"; sync --repo "$T/gits/fsm" >/dev/null

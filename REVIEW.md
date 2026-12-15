@@ -23,7 +23,7 @@ registry), #62 (`mine --kill` reaches a sibling agent's processes), #3 (the oppo
 
 ## 3. Data loss in a work tree (repo-sync)
 Issues: #45 #46 #54 #58 #63 #67 (and #65 nit).
-- Trigger: any change to the blocker walk (`blocking_paths`, `bin/repo-sync:196-246`), the merge call, the sparse
+- Trigger: any change to the blocker walk (`blocking_paths`, `bin/repo-sync:198-248`), the merge call, the sparse
   checkout handling, or the dirty / in-use / op-in-progress skips.
 - Check: with an untracked or ignored file, a symlink, or a file where upstream needs a directory (and the reverse):
   nothing is deleted, overwritten or half-updated, and the run says why. Names are literal, never globs. Git's own
@@ -34,7 +34,7 @@ Issues: #51 #56 #57 #60 #66 (repo-sync), #41 (heavy sweep), #39 #40 (environment
 - Trigger: a new or changed test, a `sleep`, a fixed time limit, `head -1` or `awk` picking a process, a check that
   passes when the thing under test never started, a test that reads the live machine or `$TMPDIR` layout.
 - Check: mutate the product code and see the test fail for the right reason; a helper that never started is a failure,
-  not a pass (`tests/test_repo_sync.sh:321-327`); pick targets by parent chain, not by name; no assertion on elapsed
+  not a pass (`tests/test_repo_sync.sh:191-194`: `wait_ready` polls for the pid file, then fails); pick targets by parent chain, not by name; no assertion on elapsed
   time beyond a hang guard; no dependence on `/private` paths, the locale or the host's real probes.
 
 ## 5. A gate fails open or closed on input it did not expect
@@ -56,7 +56,7 @@ Issues: #11 (forged `HEAVY_HELD`), #33 (`HEAVY_GUARD_MODE`, `HEAVY_LIB` honoured
   set)? Does ours reach a child that is not ours (hooks, filters, ssh, the job)? Test seams are gated by a test flag.
 
 ## 7. State files, registries and logs read or written blindly
-Issues: #8 (world-readable state), #12 (newline in a stored command), #20 (stale pids), #28 (rate window by size),
+Issues: #8 (world-readable state), #12 (newline in a stored command), #28 (rate window by size),
 #38 (stamp in the future), #55 (registry trusted, file leaked).
 - Trigger: a file in `HEAVY_DIR` or `$TMPDIR`, a registry, lease or log; opening a path another process can write.
 - Check: modes 0700/0600; every line read is validated (type, range, owner, still live); a missing, truncated, rotated
@@ -66,11 +66,11 @@ Issues: #8 (world-readable state), #12 (newline in a stored command), #20 (stale
 Issues: #8 #12 #21 (control characters, raw commands in errors), #26 (credentials survive redaction), #55 #59 (C1 and
 bidi controls in `san()`, `bin/repo-sync:156`).
 - Trigger: a command line, path or file name printed, stored or logged; a new redaction or escaping rule.
-- Check: one escaping function (`lib/Heavy/Fs.pm:19`, `san()`) is used on every path including error messages; add the
+- Check: the tool's one escaping function (heavy: `one_line`, `lib/Heavy/Fs.pm:19`; repo-sync: `san()`) is used on every path including error messages; add the
   new form to the leak corpus; a secret in an argument never reaches a log, `--status` or a report.
 
 ## 9. Time and clock dependence
-Issues: #9 (a fixed sleep delays every start), #28, #37 (a load hovering at the limit logs a pair per flip), #38
+Issues: #28, #37 (a load hovering at the limit logs a pair per flip), #38
 (`lib/Heavy/Gate.pm:63` drops a hold on a small forward skew).
 - Trigger: `sleep`, `alarm`, a stamp compared with now, a window, rate limit or hysteresis.
 - Check: skew both ways, a value hovering at the threshold, a window measured in bytes not time; tests inject the
@@ -81,6 +81,11 @@ Issues: #6, #45, #53, #58, #2.
 - Trigger: a new or edited guarantee ("never deletes", "nothing outlives", "git refuses", a default or an example).
 - Check: grep the code for it and run the claim in a temp directory; README examples must run on a small machine.
 
+## 11. A skip or failure nobody sees (silent staleness)
+Issues: #50 (noise hid the lines that mattered), #52 (a skip kept checkouts stale forever, silently), #46 (the hook said nothing and every later run said dirty).
+- Trigger: a new `skipped:` reason, a quiet or silent output path, a limit that ends a run early.
+- Check: every skip has a way to be noticed once it has lasted (a line somewhere a person reads), and a long-lived skip is not the same text as a transient one.
+
 ## Watch list (one bite each; not yet classes)
 - #4 `install.sh` link onto a directory (`install.sh:26`); #15 a personal address in a public commit; #31 a flag the
-  classifier counts but the tool does not forward; #42 a hook subagent shells may not reach; #29 #32 log-report cost.
+  classifier counts but the tool does not forward; #42 a hook subagent shells may not reach; #32 log-report cost; #29 lost flag names in log shapes.

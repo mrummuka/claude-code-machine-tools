@@ -3,7 +3,7 @@
 #   ./install.sh            install (idempotent): symlink each item below. An existing DIFFERENT regular file is
 #                           copied to <name>.bak-<date> first, never overwritten silently
 #   ./install.sh --check    report only: ok / missing / differs per item, exit 1 if anything is not ok
-# Targets: $HOME/.local/bin (heavy, mine, awake, heavy-guard, repo-sync), $HOME/.claude/hooks (the hooks) and $HOME/.claude/agents (the subagents).
+# Targets: $HOME/.local/bin (heavy, mine, awake, heavy-guard, repo-sync, worktree-new), $HOME/.claude/hooks (the hooks) and $HOME/.claude/agents (the subagents).
 # HOME can be overridden (the tests do). The links point into this checkout, so keep it on a stable branch and
 # develop in a git worktree: switching branches here would change the live tools.
 # Not touched: ~/.claude/settings.json. The hooks are wired by hand: see the README.
@@ -34,7 +34,7 @@ link() {  # link <source in repo> <target>
   fi
   tmp="$dst.new.$$"; ln -s "$src" "$tmp" && mv -f "$tmp" "$dst" && echo "linked    $dst -> $src"
 }
-for f in heavy mine awake heavy-guard repo-sync; do link "bin/$f" "$HOME/.local/bin/$f"; done
+for f in heavy mine awake heavy-guard repo-sync worktree-new; do link "bin/$f" "$HOME/.local/bin/$f"; done
 link hooks/junk-identity-guard.sh "$HOME/.claude/hooks/junk-identity-guard.sh"
 link hooks/repo-sync-session.sh "$HOME/.claude/hooks/repo-sync-session.sh"
 for f in implementer.md reviewer.md; do link "agents/$f" "$HOME/.claude/agents/$f"; done

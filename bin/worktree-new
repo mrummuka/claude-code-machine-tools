@@ -1,0 +1,244 @@
+#!/usr/bin/env bash
+# worktree-new: make a git worktree that is ready to use, or make an existing one ready.
+#
+#   worktree-new <repo> <name> [ref]    create ${WORKTREE_GITS:-$HOME/gits}/worktrees/<repo>/<name> on a NEW branch <name>
+#                                       from [ref] (default: origin's default branch), then --link it
+#   worktree-new --link [dir]           inside a linked worktree (default: the current directory), link the main checkout's
+#                                       .venv and node_modules into it
+#
+# Why: a fresh worktree has no .venv or node_modules, so its hooks and test runs fail until somebody links or builds them.
+#
+# <repo> is a checkout at ${WORKTREE_GITS:-$HOME/gits}/<repo>, or a path to a checkout (or to a worktree of one: the main
+# checkout is what counts). Create mode: `git fetch origin` (limit WORKTREE_NEW_FETCH_TIMEOUT seconds, a positive integer,
+# default 60; no error text of git is echoed, a remote URL can hold a credential), then `git worktree add --no-track -b
+# <name> <path> <ref>`. It refuses, and changes nothing, when the branch <name> exists, when anything exists at the path (an
+# empty directory and a dangling link included), when the ref is unknown or the fetch fails. Never reset, force, reuse or
+# delete. <name> is letters, digits, dot, underscore and dash, starting with a letter or digit.
+#
+# Link mode: for each of .venv and node_modules: if the worktree has no such path, the main checkout has the directory, and
+# every manifest of that kind is byte-identical in both (the files on disk, uncommitted edits included; a manifest on one
+# side only counts as differing), `ln -s` it. Manifests: PY_FILES and requirements*.txt for .venv, NODE_FILES for
+# node_modules (below). It is NOT linked either when the shared directory would make the worktree run the main checkout's
+# code: a .venv holding an editable install that points into the main checkout (a *.pth line, an __editable__* finder, a
+# direct_url.json with "editable": true), or a symlink in node_modules leading into the main checkout outside node_modules
+# (a workspace link). Not detected: an editable install made another way (PYTHONPATH, a path outside the main checkout's
+# .venv), links deeper than three levels in node_modules, a monorepo's sub-packages. When it does not link, one line names
+# the reason and the command that builds the worktree's own copy. Nothing is ever overwritten, nothing is written into the
+# main checkout, and only these two directories are linked (never .env or any other secret). One line per decision:
+#   linked: <dir> -> <path> | kept: <dir> exists here | not linked: <dir>: <why> | note: <dir> is not ignored by git ...
+# Exit 0 when nothing is wrong (also when nothing needed linking, and in the main checkout itself, where it links nothing),
+# 1 when a link could not be made or the directory is no git work tree, 2 for a usage error. Test: tests/test_worktree_new.sh
+set -u
+
+# nothing of a caller's git environment (a pre-push hook exports GIT_DIR) may redirect the git calls below, and a CDPATH
+# would make `cd` print and choose another directory
+unset CDPATH GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE \
+      GIT_QUARANTINE_PATH GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+for v in $(env | sed -n 's/^\(GIT_CONFIG_\(KEY\|VALUE\)_[0-9]*\)=.*/\1/p'); do unset "$v"; done
+
+usage() { echo "usage: worktree-new <repo> <name> [ref] | worktree-new --link [dir]" >&2; exit 2; }
+die() { echo "worktree-new: $*" >&2; exit 1; }
+gits=${WORKTREE_GITS:-$HOME/gits}
+
+# num VALUE DEFAULT MIN: VALUE if it is a decimal integer of at most 9 digits and at least MIN, else DEFAULT
+num() {
+  case $1 in ''|*[!0-9]*) echo "$2"; return ;; esac
+  [ ${#1} -le 9 ] || { echo "$2"; return; }
+  local v=$((10#$1)); if [ "$v" -ge "$3" ]; then echo "$v"; else echo "$2"; fi
+}
+
+# limited SECONDS CMD...: CMD in a process group of its own; at the limit TERM, then KILL to the whole group (exit 124);
+# a TERM, INT or HUP to us does the same (exit 143), so nothing the command started outlives it. Exit status of CMD otherwise.
+# Called only through job (a background job): the exec makes the job's pid the perl process that a signal must reach.
+limited() {
+  exec perl -e '
+    my $t = shift; my $p;
+    my $end = sub { my $rc = shift; exit $rc unless $p; kill "TERM", -$p; select(undef, undef, undef, 0.3); kill "KILL", -$p;
+                    waitpid($p, 0); for (1 .. 40) { kill(0, -$p) or last; select(undef, undef, undef, 0.05) } exit $rc };
+    $SIG{ALRM} = sub { $end->(124) }; $SIG{$_} = sub { $end->(143) } for qw(INT TERM HUP);
+    $p = fork; defined $p or exit 127;
+    if (!$p) { setpgrp(0, 0); exec @ARGV; exit 127 }
+    setpgrp($p, $p); alarm $t; waitpid($p, 0); my $st = $?; alarm 0; kill "KILL", -$p;
+    exit($st & 127 ? 128 + ($st & 127) : $st >> 8)' "$@"
+}
+
+# job SECONDS CMD...: limited, run so that a TERM, INT or HUP to this script is passed on to it (a bash that dies on the
+# signal would leave the limiter and its command running); sets jrc to the exit status
+lp=
+fwd() {
+  local t=$lp
+  [ -n "$t" ] || { set +u; t=$!; set -u; }   # a signal between the fork and the assignment of lp: the job just started
+  [ -z "$t" ] || { kill -TERM "$t" 2>/dev/null; wait "$t" 2>/dev/null; }
+  exit 143
+}
+job() { trap fwd TERM INT HUP; limited "$@" </dev/null & lp=$!; wait "$lp"; jrc=$?; lp=; trap - TERM INT HUP; }
+
+# resolve DIR: sets wt (its work tree) and main (the repo's main checkout), both real paths; says why and returns 1 if it cannot
+resolve() {
+  local d=$1 common
+  wt=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) || { echo "worktree-new: $d is not inside a git work tree" >&2; return 1; }
+  wt=$(cd "$wt" && pwd -P)
+  common=$(git -C "$d" rev-parse --git-common-dir 2>/dev/null) || { echo "worktree-new: cannot read the git directory of $d" >&2; return 1; }
+  case $common in /*) ;; *) common=$(cd "$d" && cd "$common" 2>/dev/null && pwd -P) ;; esac
+  [ -n "$common" ] && common=$(cd "$common" && pwd -P)
+  if [ "${common##*/}" != .git ]; then echo "worktree-new: cannot find the main checkout of $d (git directory $common is not <main>/.git)" >&2; return 1; fi
+  main=${common%/.git}
+}
+
+# the manifests of each kind, beside requirements*.txt for python
+PY_FILES="uv.lock pyproject.toml poetry.lock Pipfile.lock .python-version"
+NODE_FILES="package.json package-lock.json pnpm-lock.yaml yarn.lock bun.lock bun.lockb npm-shrinkwrap.json .nvmrc"
+
+# the files of one kind that differ between the worktree and the main checkout: the first, or nothing
+first_diff() {  # first_diff python|node
+  local n names d f list=$NODE_FILES
+  [ "$1" = python ] && list=$PY_FILES
+  names=$(for d in "$wt" "$main"; do
+    [ "$1" = python ] && for f in "$d"/requirements*.txt; do [ -f "$f" ] && echo "${f##*/}"; done
+    for n in $list; do [ -f "$d/$n" ] && echo "$n"; done
+  done | LC_ALL=C sort -u)
+  while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    cmp -s "$wt/$n" "$main/$n" || { echo "$n"; return; }
+  done <<EOT
+$names
+EOT
+}
+
+# the command that builds the worktree's own copy, from the manifests it has
+build_hint() {  # build_hint python|node
+  if [ "$1" = python ]; then
+    if [ -f "$wt/uv.lock" ]; then echo "uv sync"
+    elif [ -f "$wt/poetry.lock" ]; then echo "poetry install"
+    elif [ -f "$wt/Pipfile.lock" ]; then echo "pipenv sync"
+    elif [ -f "$wt/requirements.txt" ]; then echo "python3 -m venv .venv && .venv/bin/pip install -r requirements.txt"
+    elif [ -f "$wt/pyproject.toml" ]; then echo "python3 -m venv .venv && .venv/bin/pip install -e ."
+    else echo "python3 -m venv .venv"; fi
+  else
+    if [ -f "$wt/pnpm-lock.yaml" ]; then echo "pnpm install --frozen-lockfile"
+    elif [ -f "$wt/yarn.lock" ]; then echo "yarn install --frozen-lockfile"
+    elif [ -f "$wt/bun.lock" ] || [ -f "$wt/bun.lockb" ]; then echo "bun install --frozen-lockfile"
+    elif [ -f "$wt/package-lock.json" ] || [ -f "$wt/npm-shrinkwrap.json" ]; then echo "npm ci"
+    else echo "npm install"; fi
+  fi
+}
+
+# self_pointing python|node: the first thing in the main checkout's directory that would make code run from the MAIN checkout
+# when the directory is shared: "<where>: <what>", or nothing
+self_pointing() {
+  if [ "$1" = python ]; then
+    MAIN=$main perl -MCwd=abs_path -e '
+      my $main = $ENV{MAIN};
+      sub under { my $p = shift; for my $q ($p, abs_path($p)) { next unless defined $q; $q =~ s{/+$}{}; $q .= "/";
+        return 1 if index($q, "$main/") == 0 && index($q, "$main/.venv/") != 0 } 0 }
+      sub slurp { open(my $h, "<", $_[0]) or return ""; local $/; my $c = <$h>; defined $c ? $c : "" }
+      sub site_dirs { my $v = shift; my @r; opendir(my $d, $v) or return; for my $x (sort readdir $d) { next unless $x =~ /^lib(64)?$/; opendir(my $l, "$v/$x") or next;
+        for my $y (sort readdir $l) { push @r, "$v/$x/$y/site-packages" if $y =~ /^python/ && -d "$v/$x/$y/site-packages" } } @r }
+      my $q = chr(39);
+      for my $sp (site_dirs("$main/.venv")) {
+        opendir(my $d, $sp) or next; my @e = sort readdir $d; closedir $d;
+        for my $e (@e) {
+          my $f = "$sp/$e";
+          if ($e =~ /\.pth$/ && -f $f) { for my $l (split /\r?\n/, slurp($f)) { next if $l =~ /^\s*(#|import\s)/ || $l !~ /\S/; if (under($l)) { print "$e: $l\n"; exit } } }
+          elsif ($e =~ /^__editable__/ && -f $f) { my $c = slurp($f); while ($c =~ m{[$q"](\Q$main\E/[^$q"]*)[$q"]}g) { if (under($1)) { print "$e: $1\n"; exit } } }
+          elsif ($e =~ /\.dist-info$/ && -f "$f/direct_url.json") { my $c = slurp("$f/direct_url.json");
+            if ($c =~ /"editable"\s*:\s*true/ && $c =~ m{"url"\s*:\s*"file://([^"]*)"}) { my $u = $1; $u =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge; if (under($u)) { print "$e/direct_url.json: $u\n"; exit } } }
+        }
+      }'
+  else
+    find "$main/node_modules" -maxdepth 3 -type l -print0 2>/dev/null | MAIN=$main perl -MCwd=abs_path -0ne '
+      chomp; my $t = abs_path($_); next unless defined $t; my $main = $ENV{MAIN};
+      if (index("$t/", "$main/") == 0 && index("$t/", "$main/node_modules/") != 0) { s{^\Q$main\E/}{}; print "$_ -> $t\n"; exit }'
+  fi
+}
+
+link_rc=0
+link_one() {  # link_one DIR python|node
+  local d=$1 f kind
+  if [ -e "$wt/$d" ] || [ -L "$wt/$d" ]; then echo "kept: $d exists here"; return; fi
+  if [ ! -d "$main/$d" ]; then echo "not linked: $d: none in the main checkout"; return; fi
+  f=$(first_diff "$2")
+  if [ -n "$f" ]; then echo "not linked: $d: $f differs from the main checkout; build its own: $(build_hint "$2")"; return; fi
+  f=$(self_pointing "$2")
+  if [ -n "$f" ]; then
+    kind="a workspace link"; [ "$2" = python ] && kind="an editable install"
+    echo "not linked: $d: $kind ($f) points into the main checkout, so tests here would run its code, not this worktree's; build its own: $(build_hint "$2")"; return
+  fi
+  if ln -s "$main/$d" "$wt/$d" 2>/dev/null; then
+    echo "linked: $d -> $main/$d"
+    # a pattern such as "node_modules/" matches directories only, so git would list (and `git add -A` take) the link
+    git -C "$wt" check-ignore -q -- "$d" 2>/dev/null
+    if [ $? = 1 ]; then
+      if [ -f "$wt/.gitignore" ]; then echo "note: $d is not ignored by git here (a .gitignore pattern \"$d/\" matches directories only, not a link): keep it out of commits"
+      else echo "note: $d is not ignored by git here (the repo has no .gitignore): keep it out of commits"; fi
+    fi
+  else
+    echo "not linked: $d: cannot link into $wt"; link_rc=1
+  fi
+}
+
+do_link() {
+  resolve "${1:-.}" || return 1
+  if [ "$wt" = "$main" ]; then echo "not linked: $wt is the main checkout; nothing to link"; return 0; fi
+  link_one .venv python; link_one node_modules node
+  return $link_rc
+}
+
+case ${1:-} in
+  --link) shift; [ $# -le 1 ] || usage; do_link "${1:-.}"; exit $? ;;
+  ""|-*) usage ;;
+esac
+[ $# -ge 2 ] && [ $# -le 3 ] || usage
+repo=$1 name=$2 ref=${3:-}
+case $name in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*..*|*.lock) echo "worktree-new: bad name '$name' (letters, digits, . _ -; starting with a letter or digit)" >&2; exit 2 ;; esac
+git check-ref-format --branch "$name" >/dev/null 2>&1 || { echo "worktree-new: '$name' is not a valid branch name" >&2; exit 2; }
+case $ref in -*) echo "worktree-new: bad ref '$ref'" >&2; exit 2 ;; esac
+
+# the repo: a name under $gits, else a path
+src=
+case $repo in */*|.*) [ -d "$repo" ] && src=$repo ;; *) if [ -d "$gits/$repo" ]; then src=$gits/$repo; elif [ -d "$repo" ]; then src=$repo; fi ;; esac
+[ -n "$src" ] || die "no repository '$repo' (looked in $gits and as a path)"
+resolve "$src" || exit 1
+repo_dir=$main; rname=${main##*/}
+wtpath=$gits/worktrees/$rname/$name
+
+[ ! -e "$wtpath" ] && [ ! -L "$wtpath" ] || die "$wtpath exists: nothing was changed"
+# a worktree git still has on record for the path, its directory deleted by hand: `git worktree add -b` would create the
+# branch and then fail, leaving the branch behind
+real_parent=$(cd "$gits/worktrees/$rname" 2>/dev/null && pwd -P)
+git -C "$repo_dir" worktree list --porcelain 2>/dev/null | while IFS= read -r l; do
+  case $l in "worktree $wtpath"|"worktree $real_parent/$name") exit 7 ;; esac
+done
+[ $? != 7 ] || die "git still has a worktree on record at $wtpath (its directory is gone): run  git -C $repo_dir worktree prune  and try again; nothing was changed"
+git -C "$repo_dir" show-ref --verify -q "refs/heads/$name" && die "branch $name exists in $rname: nothing was changed"
+git -C "$repo_dir" remote get-url origin >/dev/null 2>&1 || die "$rname has no remote called origin"
+
+# the fetch's error text is not echoed on purpose: a remote URL can hold a credential
+FETCH_T=$(num "${WORKTREE_NEW_FETCH_TIMEOUT:-}" 60 1)
+GIT_TERMINAL_PROMPT=0 job "$FETCH_T" git -C "$repo_dir" fetch -q origin >/dev/null 2>&1
+rc=$jrc
+if [ $rc != 0 ]; then
+  if [ $rc = 124 ]; then die "fetch of origin failed (timeout after ${FETCH_T}s): nothing was changed"; fi
+  die "fetch of origin failed (exit $rc): nothing was changed"
+fi
+
+if [ -z "$ref" ]; then
+  ref=$(git -C "$repo_dir" symbolic-ref --short -q refs/remotes/origin/HEAD 2>/dev/null)
+  # a dangling origin/HEAD (the branch it names is gone) is as good as none
+  git -C "$repo_dir" rev-parse --verify -q "$ref^{commit}" >/dev/null 2>&1 || ref=
+  if [ -z "$ref" ]; then
+    for c in origin/main origin/master; do
+      if git -C "$repo_dir" rev-parse --verify -q "$c^{commit}" >/dev/null 2>&1; then ref=$c; break; fi
+    done
+  fi
+  [ -n "$ref" ] || die "cannot tell origin's default branch of $rname (no origin/HEAD, no origin/main or origin/master): give a ref"
+fi
+git -C "$repo_dir" rev-parse --verify -q "$ref^{commit}" >/dev/null 2>&1 || die "unknown ref '$ref' in $rname: nothing was changed"
+
+mkdir -p "$gits/worktrees/$rname" || die "cannot create $gits/worktrees/$rname"
+# a half-made worktree is not cleaned up here: git's own bookkeeping says what exists (`git worktree list`, `git worktree prune`)
+job 600 git -C "$repo_dir" worktree add -q --no-track -b "$name" "$wtpath" "$ref"
+[ $jrc = 0 ] || die "git worktree add failed (see above); check: git -C $repo_dir worktree list"
+echo "created: $wtpath (branch $name from $ref @ $(git -C "$wtpath" rev-parse --short HEAD))"
+do_link "$wtpath"
+exit $?

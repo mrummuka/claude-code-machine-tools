@@ -415,11 +415,10 @@ Per repo it runs `git fetch origin` (30 s limit) and then `git merge --ff-only -
 - the local branch has no commit origin lacks;
 - no untracked or **ignored** file or symlink (dangling ones included) sits where the update writes a file, or where it needs a
   directory (every leading path component is looked at, names are taken literally, `a*` is a name and not a pattern; a tracked
-  file that upstream turns into a directory, or a tracked directory into a file, is fine). This holds in a **sparse** checkout too,
-  where git itself overwrites an untracked file inside the cone and ignores `--no-overwrite-ignore`; only the paths outside the
-  cone, which git never writes, are not counted. An untracked file outside the cone at an added path is kept,
-  but git then lists it as modified, and the next runs say `dirty`. The check asks git a fixed number of questions however many
-  paths the update adds (one read of the index, one `sparse-checkout check-rules`), so a large update costs no more git calls;
+  file that upstream turns into a directory, or a tracked directory into a file, is fine). This holds in a **sparse** checkout too:
+  there every untracked or ignored path where the update writes is a blocker, even outside the cone (conservative on purpose:
+  git itself overwrites an untracked file inside the cone and ignores `--no-overwrite-ignore`). The check asks git a fixed
+  number of questions however many paths the update adds (one read of the index), so a large update costs no more git calls;
 - the default branch is not also checked out in a linked worktree (moving the ref under it would show the update reversed
   there as staged changes);
 - at least `REPO_SYNC_MERGE_MARGIN` seconds (10) of the overall time budget are left.

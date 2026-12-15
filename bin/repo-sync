@@ -17,10 +17,8 @@
 # else main, else master), ONLY if all of these hold: that branch is the checked-out one; no merge, rebase, cherry-pick,
 # revert or bisect is in progress; the tracked files are clean (nothing staged, nothing modified); the local branch has
 # no commit origin lacks; no untracked or ignored file or symlink sits where the update would write a file or needs a
-# directory (in a sparse checkout too: git overwrites untracked files inside the cone; only paths outside it, which git
-# never writes, do not count); the default branch is not also checked out in a linked worktree; there is time left for the
-# merge. Otherwise the
-# repo is left exactly as it is and one line says why. Never done: reset, checkout -f, clean, stash, --force, touching
+# directory (in a sparse checkout too, and even outside its cone: conservative on purpose); the default branch is not also
+# checked out in a linked worktree; there is time left for the merge. Otherwise the repo is left exactly as it is and one line says why. Never done: reset, checkout -f, clean, stash, --force, touching
 # another branch, a linked worktree, a stash or a remote, deleting or moving a file. The only network use is
 # `git fetch`; no error text of git is echoed (a remote URL can hold a credential).
 #
@@ -192,19 +190,20 @@ hooks_note() {
   echo "  note: hooksPath points at $(san "$hp")"; lines=$((lines + 1))
 }
 
-# blocking_paths DEFAULT SPARSE: for every path the update would ADD, the existing thing that is in its way: the path itself
+# blocking_paths DEFAULT: for every path the update would ADD, the existing thing that is in its way: the path itself
 # (a file, a symlink, a dangling symlink, or a directory that holds an untracked or ignored file), or a leading component
 # that is not a real directory, unless git tracks that component (a tracked file that upstream turns into a directory,
 # or a tracked directory into a file, is git's business). Untracked and ignored things alike: git treats ignored files as
-# expendable. In a sparse checkout (SPARSE "true") the same holds inside the cone, where git overwrites or deletes an
-# untracked file without a word; only paths outside the cone, which git never writes, do not count (when git cannot say
-# what is inside, everything counts). Names are literal. One path per NUL-terminated record on stdout.
+# expendable. In a sparse checkout every untracked or ignored path where the update writes is a blocker, even outside the
+# cone (conservative on purpose: git overwrites or deletes an untracked file inside the cone without a word, and whether
+# it writes below a leading component depends on the added path, which no per-path question answers). Names are literal.
+# One path per NUL-terminated record on stdout.
 # Cost: a constant number of git calls whatever the number of added paths: the diff, at most one read of the index (what
-# is tracked; a directory is then walked on disk for a file the index lacks), at most one `sparse-checkout check-rules`.
+# is tracked; a directory is then walked on disk for a file the index lacks).
 blocking_paths() {
   perl -e '
-    use strict; use warnings; use File::Temp qw(tempfile); use File::Find ();
-    my ($M, $d, $sparse, @git) = @ARGV; push @git, "-C", $M;
+    use strict; use warnings; use File::Find ();
+    my ($M, $d, @git) = @ARGV; push @git, "-C", $M;
     open(STDERR, ">", "/dev/null");
     sub out { my @r; open(my $fh, "-|", @_) or return (); local $/ = "\0"; @r = <$fh>; close $fh; chomp @r; return @r }
     sub prefixes { my @q = split m{/}, $_[0]; my ($pre, @r) = (""); for my $x (@q) { $pre = $pre eq "" ? $x : "$pre/$x"; push @r, $pre } return @r }
@@ -239,20 +238,12 @@ blocking_paths() {
       } }, "$M/$top");
       $found };
     my @b = map { $_->[1] } grep { my ($k, $c) = @$_; $k eq "F" ? (!$isdir->($c) || $holds->($c)) : !$under{$c} } @c;
-    if ($sparse eq "true" && @b) {
-      my ($tf, $tn) = tempfile(UNLINK => 1); print $tf map { "$_\0" } @b; close $tf;
-      my (%in, $ok);
-      if (open(my $fh, "-|", "sh", "-c", q{f=$1; shift; exec "$@" < "$f"}, "sh", $tn, @git, "sparse-checkout", "check-rules", "-z")) {
-        local $/ = "\0"; my @r = <$fh>; chomp @r; $in{$_} = 1 for @r; $ok = close $fh;
-      }
-      @b = grep { !$ok || $in{$_} } @b;   # no answer from check-rules (an old git): everything counts
-    }
     print map { "$_\0" } @b;
-  ' -- "$M" "$1" "${2:-}" "${GIT[@]}"
+  ' -- "$M" "$1" "${GIT[@]}"
 }
 
 sync_repo() {
-  local d branch behind ahead counts f rc nb left i list sparse pre
+  local d branch behind ahead counts f rc nb left i list pre
   local blockers=()
   gi remote get-url origin >/dev/null 2>&1 || { report skipped "skipped: no-origin"; hooks_note; return; }
   if [ $dry = 0 ]; then
@@ -293,10 +284,9 @@ sync_repo() {
   if [ -n "$(gi --no-optional-locks status --porcelain --untracked-files=no 2>/dev/null)" ]; then
     report skipped "skipped: dirty"; hooks_note; return
   fi
-  # a file, symlink or ignored file in the way of what the update writes: name it, touch nothing (git overwrites an
-  # untracked file inside the cone of a sparse checkout, and ignores --no-overwrite-ignore there)
-  sparse=$(gi config --type=bool core.sparseCheckout 2>/dev/null)
-  while IFS= read -r -d '' f; do blockers+=("$f"); done < <(blocking_paths "$d" "$sparse")
+  # a file, symlink or ignored file in the way of what the update writes: name it, touch nothing (in a sparse checkout git
+  # overwrites an untracked file without a word and ignores --no-overwrite-ignore, so there every such path counts)
+  while IFS= read -r -d '' f; do blockers+=("$f"); done < <(blocking_paths "$d")
   if [ ${#blockers[@]} -gt 0 ]; then
     nb=${#blockers[@]}; list=""
     for ((i = 0; i < nb && i < 5; i++)); do

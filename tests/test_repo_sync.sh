@@ -601,7 +601,8 @@ out=$(sync --repo "$T/gits/spc3"); check "#58 cone: an untracked directory in th
 mksparse spn1 nocone; advance spn1 in/new theirs; echo mine > "$T/gits/spn1/in/new"; before=$(head_of "$T/gits/spn1")
 out=$(sync --repo "$T/gits/spn1"); check "#58 no-cone: an untracked file in the cone where upstream adds a file is a blocker, content intact" 'echo "$out" | grep -qx "$T/gits/spn1: skipped: blocked-by-untracked in/new" && [ "$(cat $T/gits/spn1/in/new)" = mine ] && [ "$(head_of $T/gits/spn1)" = "$before" ]'
 mksparse spc4 cone; advance spc4 out/new theirs; mkdir -p "$T/gits/spc4/out"; echo mine > "$T/gits/spc4/out/new"
-out=$(sync --repo "$T/gits/spc4"); check "#58 cone: an untracked file OUTSIDE the cone at an added path is not a blocker (git never writes it), and is kept" 'echo "$out" | grep -qx "$T/gits/spc4: updated 1 commits" && [ "$(cat $T/gits/spc4/out/new)" = mine ]'
+before=$(head_of "$T/gits/spc4")
+out=$(sync --repo "$T/gits/spc4"); check "#58/#63 cone: an untracked file OUTSIDE the cone at an added path is a blocker too (conservative on purpose), bytes kept" 'echo "$out" | grep -qx "$T/gits/spc4: skipped: blocked-by-untracked out/new" && [ "$(cat $T/gits/spc4/out/new)" = mine ] && [ "$(head_of $T/gits/spc4)" = "$before" ]'
 mksparse spc5 cone; advance spc5 in/ok theirs; out=$(sync --repo "$T/gits/spc5"); check "#58 cone: a clean update with an added file in the cone still works" 'echo "$out" | grep -qx "$T/gits/spc5: updated 1 commits" && [ "$(cat $T/gits/spc5/in/ok)" = theirs ]'
 
 # #63 no-cone sparse checkout: git's decision about a leading component depends on the path added below it, so the
@@ -642,14 +643,14 @@ git -C "$T/gits/fsm" config core.fsmonitor "$T/fsm.sh"; rm -f "$T/env.fsm"; sync
 check "#59 a core.fsmonitor hook (run by git status) sees none of REPO_SYNC_INNER, REPO_SYNC_PGFILE, REPO_SYNC_DEADLINE" '[ -s $T/env.fsm ] && grep -q called $T/env.fsm && ! grep -qE "^REPO_SYNC_(INNER|PGFILE|DEADLINE)$" $T/env.fsm'
 
 # #59.3 one wrapper for every git call: a logging git first on PATH sees the wrapper's options on every call repo-sync makes
-# (main_of, the read-only calls, the fetch, the blocker walk and its sparse question, check-ignore, the merge)
+# (main_of, the read-only calls, the fetch, the blocker walk, check-ignore, the merge)
 mkdir -p "$T/shimlog"; printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$GITLOG"\nexec "%s" "$@"\n' "$realgit" > "$T/shimlog/git"; chmod +x "$T/shimlog/git"
 WR=$T/wraproot; mkdir -p "$WR"; mkrepo wr1; advance wr1 b.txt x; mv "$T/gits/wr1" "$WR/"
 mksparse wr2 cone; advance wr2 in/new theirs; echo mine > "$T/gits/wr2/in/new"; mv "$T/gits/wr2" "$WR/"
 rm -f "$T/git.log"; out=$(PATH="$T/shimlog:$PATH" GITLOG=$T/git.log REPO_SYNC_ROOT=$WR sync --all)
 wrapper='--literal-pathspecs -c gc.auto=0 -c maintenance.auto=false -c merge.autoStash=false '
 logsaw() { local w; for w in "$@"; do grep -qF -- "$w" "$T/git.log" || return 1; done; }
-check "#59 fixture: the logging git saw the fetch, the merge, check-rules, check-ignore and worktree list" 'echo "$out" | grep -q "wr1: updated 1 commits" && echo "$out" | grep -q "wr2: skipped: blocked-by-untracked in/new" && logsaw " fetch " " merge " " check-rules" " check-ignore " " worktree list"'
+check "#59 fixture: the logging git saw the fetch, the merge, check-ignore and worktree list" 'echo "$out" | grep -q "wr1: updated 1 commits" && echo "$out" | grep -q "wr2: skipped: blocked-by-untracked in/new" && logsaw " fetch " " merge " " check-ignore " " worktree list"'
 allwrapped() { [ -s "$T/git.log" ] && ! awk -v w="$wrapper" 'index($0, w) != 1' "$T/git.log" | grep -q .; }
 check "#59 every git call repo-sync makes goes through the one wrapper (its options first)" 'allwrapped || { awk -v w="$wrapper" "index(\$0, w) != 1" $T/git.log | head -3 | sed "s/^/  unwrapped: /"; false; }'
 
@@ -667,7 +668,7 @@ mkcount cnt6 6; mkcount cnt2k 2000   # 6: at least the 5 blockers the line names
 n6=$(gitcalls cnt6); n2k=$(gitcalls cnt2k)
 check "#59 fixture: both are blocked by the untracked directories (+1 / +1995 more), bytes kept" 'grep -qx "$T/gits/cnt6: skipped: blocked-by-untracked in/e1 in/e2 in/e3 in/e4 in/e5 (+1 more)" $T/cnt6.out && grep -q "^$T/gits/cnt2k: skipped: blocked-by-untracked in/e1 .* (+1995 more)$" $T/cnt2k.out && [ "$(cat $T/gits/cnt2k/in/e2000/keep)" = mine ]'
 check "#59 the blocker walk makes as many git calls for 2000 added paths as for 6 ($n6 / $n2k)" '[ -n "$n6" ] && [ "$n6" = "$n2k" ]'
-check "#59 ... at most one ls-files and one check-rules call" '[ "$(grep -c " ls-files" $T/git.log)" -le 1 ] && [ "$(grep -c " check-rules" $T/git.log)" = 1 ]'
+check "#59 ... at most one ls-files call, and no sparse-checkout question" '[ "$(grep -c " ls-files" $T/git.log)" -le 1 ] && ! grep -q " check-rules" $T/git.log'
 
 # #59.4 / #60 the limit function itself, from the tool's own text: the tombstone on every path, and the registry never signals group 0 or 1
 limfn() { sed -n '/^limit() {/,/^}/p' "$BIN"; }
@@ -695,10 +696,6 @@ printf 'G 1 %s\nG 0 x\nG -1 y\n' "$init_ls" > "$T/reg.bad"
 PERL5OPT="-I$T/stub -MKillStub" KILL_LOG="$T/kill.log" limrun "$T/reg.bad" -a 1 sleep 5; rc=$?
 check "#60 the registry guard: a registered group 1, 0 or -1 is never signalled (kill stubbed; the stub was active)" '[ $rc = 124 ] && grep -q "^CALL KILL" $T/kill.log && ! grep -q "^BAD" $T/kill.log'
 
-# #58 fail closed: when git cannot say what is inside the cone (an old git without check-rules), an untracked file counts as a blocker
-printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = check-rules ] && exit 129; done\nexec "%s" "$@"\n' "$realgit" > "$T/shimd/git-norules"; mkdir -p "$T/shimnr"; cp "$T/shimd/git-norules" "$T/shimnr/git"; chmod +x "$T/shimnr/git"
-mksparse spc6 cone; advance spc6 in/new theirs; echo mine > "$T/gits/spc6/in/new"
-out=$(PATH="$T/shimnr:$PATH" sync --repo "$T/gits/spc6"); check "#58 no answer from check-rules: an untracked file in the cone is still a blocker (fail closed)" 'echo "$out" | grep -qx "$T/gits/spc6: skipped: blocked-by-untracked in/new" && [ "$(cat $T/gits/spc6/in/new)" = mine ]'
 # names are literal in the batched walk too: a clean tracked directory d* that upstream turns into a file, next to an untracked file dx
 mkrepo df4; mkdir -p "$T/up/df4/d*"; echo x > "$T/up/df4/d*/x.txt"; g -C "$T/up/df4" add -A; g -C "$T/up/df4" commit -q -m dir; g -C "$T/up/df4" push -q origin HEAD:main 2>/dev/null; git -C "$T/gits/df4" pull -q --ff-only 2>/dev/null
 g -C "$T/up/df4" rm -q -r 'd*'; echo file > "$T/up/df4/d*"; g -C "$T/up/df4" add -A; g -C "$T/up/df4" commit -q -m "dir to file"; g -C "$T/up/df4" push -q origin HEAD:main 2>/dev/null

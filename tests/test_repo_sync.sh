@@ -712,6 +712,9 @@ check "#59 the limit that fires its alarm exits 124 and registers its group" '[ 
 check "#59 ... and writes the D tombstone on that path too" 'grep -qx "D $gp" $T/reg.alrm'
 : > "$T/reg.norm"; limrun "$T/reg.norm" 5 true; gp=$(sed -n 's/^G \([0-9][0-9]*\) .*/\1/p' "$T/reg.norm" | head -1)
 check "#59 a normal exit writes the tombstone" '[ -n "$gp" ] && grep -qx "D $gp" $T/reg.norm'
+# #64 the signals the limit blocks around its fork are not blocked in the command it runs (a TERM to it must still kill it)
+: > "$T/reg.mask"; o=$(limrun "$T/reg.mask" 5 sh -c 'kill -TERM $$; echo survived'); rc=$?
+check "#64 the limited command starts with TERM unblocked: it dies of its own TERM, exit 143" '[ $rc = 143 ] && [ -z "$o" ]'
 mkdir -p "$T/stub"
 cat > "$T/stub/KillStub.pm" <<'STUB'
 package KillStub;

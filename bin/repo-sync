@@ -77,12 +77,16 @@ MARGIN=$(num "${REPO_SYNC_MERGE_MARGIN:-}" 10 0)
 # whose guard died with a killed subshell cannot go on unlimited. Every path ends with the group's D tombstone.
 limit() {
   local reg=$1; shift
-  perl -e '
+  perl -MPOSIX= -e '
     my $reg = shift; my $all = 0;
     while (@ARGV && $ARGV[0] =~ /^-a$/) { shift; $all = 1 }
     my $t = shift; my $mypg = getpgrp();
+    # TERM/HUP/INT/ALRM wait (blocked) from before the fork until the handlers below exist and the group is registered: a
+    # signal in that gap would kill this process with its command in a group of its own that no registry knows
+    my $sigs = POSIX::SigSet->new(POSIX::SIGTERM(), POSIX::SIGHUP(), POSIX::SIGINT(), POSIX::SIGALRM());
+    POSIX::sigprocmask(POSIX::SIG_BLOCK(), $sigs);
     my $pid = fork; die "fork: $!" unless defined $pid;
-    if (!$pid) { setpgrp(0, 0); exec @ARGV or exit 127 }
+    if (!$pid) { POSIX::sigprocmask(POSIX::SIG_UNBLOCK(), $sigs); setpgrp(0, 0); exec @ARGV or exit 127 }
     setpgrp($pid, $pid);
     my $lstart = sub { my $s = `ps -o lstart= -p $_[0] 2>/dev/null`; $s =~ s/^\s+|\s+$//g; $s };
     my $note = sub { if ($reg && open(my $f, ">>", $reg)) { print $f $_[0]; close $f } };
@@ -100,6 +104,7 @@ limit() {
     my $killall = sub { kill "KILL", -$pid; kill "KILL", -$_ for $ours->() };
     $SIG{ALRM} = sub { kill "TERM", -$pid; select(undef, undef, undef, 0.5); $all ? $killall->() : kill("KILL", -$pid); waitpid $pid, 0; $note->("D $pid\n"); exit 124 };
     $SIG{TERM} = $SIG{HUP} = $SIG{INT} = sub { $killall->(); waitpid $pid, 0; $note->("D $pid\n"); exit 143 };
+    POSIX::sigprocmask(POSIX::SIG_UNBLOCK(), $sigs);
     alarm $t; waitpid $pid, 0; my $st = $?; $all ? $killall->() : kill("KILL", -$pid); $note->("D $pid\n");
     exit($st & 127 ? 128 + ($st & 127) : $st >> 8);
   ' -- "$reg" "$@"

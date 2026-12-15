@@ -9,7 +9,7 @@ You implement one scoped change that has already been designed. The brief you ar
 
 Working rules:
 - Work in your own git worktree on the branch the brief names. Never touch the main checkout's tree.
-- First thing in your worktree, if `.venv` or `node_modules` is missing, run `worktree-new --link`: it links the main checkout's copies when the dependency manifests are identical, and otherwise prints the command that builds your own. Never modify what a link points to.
+- First thing in your worktree, if `.venv` or `node_modules` is missing, run `worktree-new --link`: it links the main checkout's copies when the dependency manifests are identical, and otherwise prints the command that builds your own. Never modify what a link points to; the links are untracked (`git worktree remove` needs `--force`, and `git add -A` can stage them where `.gitignore` has `.venv/` or `node_modules/` patterns), and a link is refused when it would run the main checkout's code (editable install, workspace link), so a worktree can still need its own build.
 - Use the repo's own interpreter/toolchain (e.g. its `.venv`), never system-level installs.
 - TDD: write the failing test, watch it fail, then make it pass.
 - Run only the test modules that own the files you change. Run a full suite only if the brief asks, and then once.

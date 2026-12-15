@@ -511,13 +511,16 @@ positive integer, default 60; the whole process group is killed at the limit or 
 `git worktree add --no-track -b <name> ${WORKTREE_GITS:-$HOME/gits}/worktrees/<repo>/<name> <ref>`, `<ref>` defaulting to origin's
 default branch (`origin/HEAD`, else `origin/main`, else `origin/master`). The branch is new and tracks nothing. It refuses, and changes
 nothing, when branch `<name>` exists, when anything exists at the path (an empty directory or a dangling link too), when the ref is
-unknown, when there is no `origin` or the fetch fails (a stale base is a failure, not a fallback), and for a `<name>` that is not
-letters, digits, `.`, `_`, `-` (exit 2). It never resets, forces, reuses or deletes. The main checkout's files are not touched, dirty or on
+unknown, when there is no `origin` or the fetch fails (a stale base is a failure, not a fallback), when git still has a worktree on record
+at that path whose directory was deleted by hand (it says to run `git worktree prune`; otherwise `git worktree add -b` would leave the branch
+behind), and for a `<name>` that is not letters, digits, `.`, `_`, `-` or that `git check-ref-format --branch` refuses (exit 2). A dangling
+`origin/HEAD` is treated as none. `CDPATH` and the caller's `GIT_*` variables that redirect git (`GIT_DIR`, `GIT_CONFIG_COUNT`, ...) are unset. It never resets, forces, reuses or deletes. The main checkout's files are not touched, dirty or on
 another branch or not. Then it does the link step below.
 
 **Link** (`worktree-new --link [dir]`, `dir` defaulting to the current directory): the main checkout is found from
-`git rev-parse --git-common-dir`. For `.venv` (manifests `requirements*.txt`, `uv.lock`, `pyproject.toml`) and `node_modules`
-(`package.json`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`), one line says what happened:
+`git rev-parse --git-common-dir`. For `.venv` (manifests `requirements*.txt`, `uv.lock`, `pyproject.toml`, `poetry.lock`, `Pipfile.lock`,
+`.python-version`) and `node_modules` (`package.json`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`,
+`npm-shrinkwrap.json`, `.nvmrc`), one line says what happened:
 
 | Line | Meaning |
 |---|---|
@@ -525,15 +528,20 @@ another branch or not. Then it does the link step below.
 | `kept: <dir> exists here` | something is already at that path (a directory, a file, a dangling link): left alone |
 | `not linked: <dir>: none in the main checkout` | nothing to link |
 | `not linked: <dir>: <file> differs from the main checkout; build its own: <command>` | the manifests are not byte-identical (the files on disk, uncommitted edits included; a manifest on one side only counts as differing), so a shared directory would be the wrong dependencies |
+| `not linked: <dir>: an editable install (<file>: <path>) points into the main checkout, ...` | the main `.venv`'s site-packages holds an editable install of the main checkout (a `*.pth` line, an `__editable__*` finder, a `direct_url.json` with `"editable": true`), so tests in the worktree would import the main checkout's code |
+| `not linked: node_modules: a workspace link (<link> -> <path>) points into the main checkout, ...` | a symlink in main's `node_modules` (three levels deep at most) leads into the main checkout outside `node_modules`, so the worktree would run the main checkout's packages |
 | `not linked: <dir>: cannot link into <worktree>` | the link could not be made: exit 1 |
-| `note: <dir> is not ignored by git here ...` | a `.gitignore` pattern such as `node_modules/` matches directories only, so git lists the link; keep it out of commits |
+| `note: <dir> is not ignored by git here ...` | a `.gitignore` pattern such as `node_modules/` matches directories only (or the repo has no `.gitignore`), so git lists the link; keep it out of commits |
 
-Exit 0 when nothing is wrong, 1 when a link could not be made or `dir` is no linked worktree. Nothing is overwritten, nothing is written
-into the main checkout, and no `.env` or other secret file is ever linked. In the main checkout itself it links nothing.
+Exit 0 when nothing is wrong (also when nothing needed linking, and in the main checkout itself, where it links nothing and says so), 1
+when a link could not be made or `dir` is no git work tree, 2 for a usage error. Nothing is overwritten, nothing is written into the main
+checkout, and no `.env` or other secret file is ever linked. The links are untracked files: `git worktree remove` needs `--force` while they
+are there, and `git add -A` stages them where `.gitignore` only has `.venv/` or `node_modules/` patterns (the `note:` line says so).
 
-Limits: a linked `.venv` is the main checkout's, so an editable install in it (`pip install -e .`) imports the main checkout's
-source, not the worktree's; build its own `.venv` when the worktree changes the package under test. Only the top directory of the repo is
-looked at (no monorepo sub-packages). Test: `tests/test_worktree_new.sh`.
+Limits: a linked directory is the main checkout's, so it must not point back into it; the checks above refuse the usual cases (editable
+installs, workspace links). They do not see an editable install made another way (`PYTHONPATH`, a path file outside the main `.venv`),
+symlinks deeper than three levels in `node_modules`, or a monorepo's sub-packages (only the repo's top directory is looked at): build the
+worktree's own copy there. Test: `tests/test_worktree_new.sh`.
 
 ## Install
 
@@ -592,7 +600,7 @@ nothing and leaks no command text; `tests/doctor/unit_transcript.pl` holds the t
 and to a speed budget. `tests/test_probe.sh` (about 1.5 minutes) runs the unit tests of the probe parsers and the gate decisions (`tests/probe/`, against
 real recorded output of `pmset`, `notifyutil`, `vm_stat` and `sysctl` in `tests/probe/fixtures/` and synthetic variants of it),
 counts the commands a start runs, walks the hysteresis and battery sequences, checks the failure of each probe (one warning, the
-other gates still work) and the `--status` and doctor lines, and reads the live machine once. `tests/test_job.sh` (about 1.5 minutes) runs the job events: their order, the exact fields of each record, that nothing but the design's records is written on the fast path and no command text anywhere, the nested-call records, the failing sampler and the missing throttle helper, a log that cannot be written, and twelve heavies appending at once. `tests/test_mine.sh` needs `node`. `tests/test_repo_sync.sh` (about 4 minutes, one core: `heavy -w 1 600 bash tests/test_repo_sync.sh`) builds real repositories in a temp directory (with no `GIT_*` variable of the caller's) and covers every skip reason, the worktree resolution, `--all`, `--dry-run`, `--quiet`, a fetch that blocks (also one that ignores TERM, ten runs each), a merge that must never be signalled, ignored files and symlinks in the way, `core.sshCommand`, signals to the process group, and the `SessionStart` hook; run it under `heavy` like any suite (only `heavy`'s own tests are run directly). `tests/test_worktree_new.sh` (about 15 seconds, light) builds real repositories and worktrees in a temp directory and covers both modes: identical and differing manifests of each kind, existing targets, a missing or dangling main directory, an unwritable worktree, the refusals (each leaves the repo as it was), the default ref, a fetch that hangs and a TERM during it (nothing left running), and a caller's `GIT_*` variables.
+other gates still work) and the `--status` and doctor lines, and reads the live machine once. `tests/test_job.sh` (about 1.5 minutes) runs the job events: their order, the exact fields of each record, that nothing but the design's records is written on the fast path and no command text anywhere, the nested-call records, the failing sampler and the missing throttle helper, a log that cannot be written, and twelve heavies appending at once. `tests/test_mine.sh` needs `node`. `tests/test_repo_sync.sh` (about 4 minutes, one core: `heavy -w 1 600 bash tests/test_repo_sync.sh`) builds real repositories in a temp directory (with no `GIT_*` variable of the caller's) and covers every skip reason, the worktree resolution, `--all`, `--dry-run`, `--quiet`, a fetch that blocks (also one that ignores TERM, ten runs each), a merge that must never be signalled, ignored files and symlinks in the way, `core.sshCommand`, signals to the process group, and the `SessionStart` hook; run it under `heavy` like any suite (only `heavy`'s own tests are run directly). `tests/test_worktree_new.sh` (about 15 seconds, light) builds real repositories and worktrees in a temp directory and covers both modes: identical and differing manifests of each kind, existing targets, a missing or dangling main directory, an unwritable worktree, the refusals (each leaves the repo as it was), the default ref, a fetch that hangs and a TERM, INT or HUP during it (nothing left running), and a caller's `GIT_*` variables.
 
 ## Known limits
 

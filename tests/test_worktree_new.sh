@@ -88,6 +88,14 @@ mkwt r1 w9; echo 'lock: 1' > "$T/wt/w9/pnpm-lock.yaml"
 out=$(run --link "$T/wt/w9"); check "a pnpm-lock.yaml the main checkout lacks: differing, the command is pnpm" '[ ! -e $T/wt/w9/node_modules ] && echo "$out" | grep -qE "pnpm-lock.yaml differs.*pnpm install"'
 mkwt r1 w10; echo 'lock: 1' > "$T/wt/w10/yarn.lock"
 out=$(run --link "$T/wt/w10"); check "a yarn.lock the main checkout lacks: differing, the command is yarn" '[ ! -e $T/wt/w10/node_modules ] && echo "$out" | grep -qE "yarn.lock differs.*yarn install"'
+# more manifests count: each, present on one side only, makes the directory differ
+i=0
+for pair in "poetry.lock:python:poetry install" "Pipfile.lock:python:pipenv sync" ".python-version:python:python3 -m venv" "bun.lock:node:bun install" "bun.lockb:node:bun install" "npm-shrinkwrap.json:node:npm ci" ".nvmrc:node:npm ci"; do
+  f=${pair%%:*}; rest=${pair#*:}; eco=${rest%%:*}; cmd=${rest#*:}; d=.venv; [ $eco = node ] && d=node_modules; i=$((i + 1))
+  mkwt r1 mf$i; echo "x" > "$T/wt/mf$i/$f"
+  out=$(run --link "$T/wt/mf$i")
+  check "a $f the main checkout lacks: $d not linked, names it and the command ($cmd)" '[ ! -e $T/wt/mf$i/$d ] && echo "$out" | grep -qF "not linked: $d: $f differs" && echo "$out" | grep -qF "$cmd"'
+done
 # an uncommitted edit counts: the files on disk are compared, not the commits
 mkwt r1 w11; echo "# edited, not committed" >> "$T/gits/r1/requirements.txt"
 out=$(run --link "$T/wt/w11"); check "the main checkout's uncommitted edit makes the manifests differ" '[ ! -e $T/wt/w11/.venv ] && echo "$out" | grep -q "requirements.txt differs"'
@@ -98,6 +106,39 @@ out=$(run --link "$T/wt/w12"); check "the worktree's uncommitted edit makes the 
 echo "x" > "$T/gits/r1/uv.lock"; mkwt r1 w13; echo "x" > "$T/wt/w13/uv.lock"
 out=$(run --link "$T/wt/w13"); check "the same extra manifest on both sides: linked" '[ -L $T/wt/w13/.venv ]'
 rm "$T/gits/r1/uv.lock"
+
+
+# --- a linked directory must not make the worktree run the MAIN checkout's code (editable installs, workspace links)
+SPK=lib/python3.12/site-packages
+# edrepo NAME: a repo whose main checkout has a .venv with a site-packages directory
+edrepo() { mkrepo "$1"; mkdir -p "$T/gits/$1/.venv/$SPK"; }
+edrepo ed1; mkdir -p "$T/gits/ed1/src"; printf '%s\n' "$T/gits/ed1/src" > "$T/gits/ed1/.venv/$SPK/proj.pth"; mkwt ed1 ed1w
+out=$(run --link "$T/wt/ed1w"); rc=$?
+check "an editable .pth line into the main checkout: .venv not linked, names the file, gives the build command, exit 0" '[ $rc = 0 ] && [ ! -e $T/wt/ed1w/.venv ] && [ ! -L $T/wt/ed1w/.venv ] && echo "$out" | grep -qE "^not linked: .venv: an editable install \(proj.pth.*build its own: python3 -m venv .venv"'
+check "an editable .venv does not hold node_modules back" '[ -L $T/wt/ed1w/node_modules ]'
+edrepo ed2; printf '%s\n' "# comment" "" "import sys; sys.path.insert(0, '$T/gits/ed2/src')" "/opt/elsewhere/src" "$T/gits/ed2/.venv/$SPK/inner" > "$T/gits/ed2/.venv/$SPK/other.pth"; mkwt ed2 ed2w
+out=$(run --link "$T/wt/ed2w"); check "a .pth with comments, an import line, a path elsewhere and a path inside .venv itself: linked" '[ -L $T/wt/ed2w/.venv ]'
+edrepo ed3; mkdir -p "$T/gits/ed3/src/pkg"; printf "MAPPING = {'pkg': '%s/src/pkg'}\n" "$T/gits/ed3" > "$T/gits/ed3/.venv/$SPK/__editable___proj_0_1_finder.py"; mkwt ed3 ed3w
+out=$(run --link "$T/wt/ed3w"); check "an __editable__ finder mapping into the main checkout: not linked, names it" '[ ! -e $T/wt/ed3w/.venv ] && echo "$out" | grep -qE "^not linked: .venv: an editable install \(__editable__"'
+edrepo ed4; mkdir -p "$T/gits/ed4/.venv/$SPK/proj-0.1.dist-info"; printf '{"url": "file://%s", "dir_info": {"editable": true}}' "$T/gits/ed4" > "$T/gits/ed4/.venv/$SPK/proj-0.1.dist-info/direct_url.json"; mkwt ed4 ed4w
+out=$(run --link "$T/wt/ed4w"); check "a direct_url.json with editable true and a url in the main checkout: not linked" '[ ! -e $T/wt/ed4w/.venv ] && echo "$out" | grep -qE "^not linked: .venv: an editable install \(.*direct_url.json"'
+edrepo ed5; mkdir -p "$T/gits/ed5/.venv/$SPK/a-1.dist-info" "$T/gits/ed5/.venv/$SPK/b-1.dist-info" "$T/gits/ed5/.venv/$SPK/c-1.dist-info"
+printf '{"url": "file://%s", "dir_info": {"editable": false}}' "$T/gits/ed5" > "$T/gits/ed5/.venv/$SPK/a-1.dist-info/direct_url.json"
+printf '{"url": "file:///opt/elsewhere", "dir_info": {"editable": true}}' > "$T/gits/ed5/.venv/$SPK/b-1.dist-info/direct_url.json"
+printf '{"url": "https://example.com/x.whl", "archive_info": {}}' > "$T/gits/ed5/.venv/$SPK/c-1.dist-info/direct_url.json"; mkwt ed5 ed5w
+out=$(run --link "$T/wt/ed5w"); check "direct_url.json: not editable, editable elsewhere, a download: linked" '[ -L $T/wt/ed5w/.venv ]'
+mkrepo "ed sp"; mkdir -p "$T/gits/ed sp/.venv/$SPK/p-1.dist-info"; printf '{"url": "file://%s", "dir_info": {"editable": true}}' "$(printf '%s' "$T/gits/ed sp" | sed 's/ /%20/g')" > "$T/gits/ed sp/.venv/$SPK/p-1.dist-info/direct_url.json"; mkwt "ed sp" edspw
+out=$(run --link "$T/wt/edspw"); check "a percent-encoded url (a path with a space) is decoded before it is compared" '[ ! -e $T/wt/edspw/.venv ] && echo "$out" | grep -q "direct_url.json"'
+mkrepo nm1; mkdir -p "$T/gits/nm1/packages/lib"; ln -s ../packages/lib "$T/gits/nm1/node_modules/lib"; mkwt nm1 nm1w
+out=$(run --link "$T/wt/nm1w"); rc=$?
+check "node_modules/lib -> ../packages/lib (a workspace link into the main checkout): not linked, names the link, gives the build command, exit 0" '[ $rc = 0 ] && [ ! -e $T/wt/nm1w/node_modules ] && [ ! -L $T/wt/nm1w/node_modules ] && echo "$out" | grep -qE "^not linked: node_modules: .*lib.*packages/lib.*build its own: npm ci"'
+check "a workspace link does not hold .venv back" '[ -L $T/wt/nm1w/.venv ]'
+mkrepo nm2; mkdir -p "$T/gits/nm2/packages/lib" "$T/gits/nm2/node_modules/@s"; ln -s ../../packages/lib "$T/gits/nm2/node_modules/@s/lib"; mkwt nm2 nm2w
+out=$(run --link "$T/wt/nm2w"); check "a scoped package link (node_modules/@s/lib) is found too" '[ ! -e $T/wt/nm2w/node_modules ] && echo "$out" | grep -q "^not linked: node_modules: .*@s/lib"'
+mkrepo nm3; mkdir -p "$T/gits/nm3/node_modules/.bin" "$T/gits/nm3/node_modules/real/bin" "$T/gits/nm3/elsewhere"; ln -s ../real/bin "$T/gits/nm3/node_modules/.bin/tool"; ln -s "$T/elsewhere-not-main" "$T/gits/nm3/node_modules/dangling"; ln -s /opt "$T/gits/nm3/node_modules/outside"; mkwt nm3 nm3w
+out=$(run --link "$T/wt/nm3w"); check "links inside node_modules, dangling ones and ones leading outside the main checkout do not count: linked" '[ -L $T/wt/nm3w/node_modules ]'
+mkrepo nm4; mkdir -p "$T/gits/nm4/packages/lib"; ln -s "$T/gits/nm4/packages/lib" "$T/gits/nm4/node_modules/abs"; mkwt nm4 nm4w
+out=$(run --link "$T/wt/nm4w"); check "an absolute link into the main checkout is found" '[ ! -e $T/wt/nm4w/node_modules ]'
 
 # --- never overwrite; a dangling or odd existing path is kept too
 mkwt r1 k1; mkdir "$T/wt/k1/.venv"; echo mine > "$T/wt/k1/.venv/own"; ln -s /nonexistent/nm "$T/wt/k1/node_modules"
@@ -137,9 +178,10 @@ check "a worktree of a bare repository (no main checkout): exit 1, says so" '[ $
 # --- the link is not ignored by a slash pattern: one note
 mkrepo r4 main '.venv/
 node_modules/'; mkwt r4 n1
-out=$(run --link "$T/wt/n1"); check "a '.venv/' pattern does not match a link: a note, once for each link" '[ "$(echo "$out" | grep -c "^note: ")" = 2 ] && echo "$out" | grep -q "^note: .venv"'
+out=$(run --link "$T/wt/n1"); check "a '.venv/' pattern does not match a link: a note, once for each link, saying why" '[ "$(echo "$out" | grep -c "^note: ")" = 2 ] && echo "$out" | grep -q "^note: .venv.*directories only"'
 mkrepo r5 main '.venv
 node_modules'; mkwt r5 n2
+check "a repo with no .gitignore at all: the note says so" 'echo "$(cd $T/wt/w1 && rm -f .venv node_modules && run --link .)" | grep -q "^note: .venv .*no .gitignore"'
 out=$(run --link "$T/wt/n2"); check "a '.venv' pattern ignores the link: no note" '! echo "$out" | grep -q "^note:" && [ -L $T/wt/n2/.venv ]'
 
 # --- mode 1: create the worktree, then link
@@ -209,6 +251,33 @@ for n in 'a/b' '-x' '..' '.hid' 'sp ace' 'a..b' 'x.lock' '~t'; do
   check "the name '$n' is refused with exit 2, nothing created" '[ $rc = 2 ] && [ "$(git -C $T/gits/q1 worktree list | wc -l | tr -d " ")" = 1 ] && [ "$(snap $T/gits/q1)" = "$before" ]'
 done
 out=$(run q1 ""); rc=$?; check "an empty name is refused with exit 2" '[ $rc = 2 ]'
+# a registered worktree whose directory was deleted by hand: refused BEFORE git creates the branch
+mkrepo reg1; g -C "$T/gits/reg1" worktree add -q -b other "$T/gits/worktrees/reg1/gone" origin/main 2>/dev/null; rm -rf "$T/gits/worktrees/reg1/gone"
+brs=$(git -C "$T/gits/reg1" branch --format='%(refname)' | sort); wl=$(git -C "$T/gits/reg1" worktree list --porcelain)
+out=$(run reg1 gone); rc=$?
+check "a registered but deleted worktree path: exit 1, says to run git worktree prune" '[ $rc = 1 ] && echo "$out" | grep -q "git .*worktree prune"'
+check "...and no branch was left behind, no worktree record changed" '[ "$(git -C $T/gits/reg1 branch --format="%(refname)" | sort)" = "$brs" ] && [ "$(git -C $T/gits/reg1 worktree list --porcelain)" = "$wl" ]'
+git -C "$T/gits/reg1" worktree prune; out=$(run reg1 gone); rc=$?
+check "after git worktree prune the same call works" '[ $rc = 0 ] && [ -f $T/gits/worktrees/reg1/gone/a.txt ]'
+# names git itself would refuse as a branch
+for n in HEAD 'a.' 'a.b.lock' 'x@{y'; do
+  out=$(run q1 "$n"); rc=$?
+  check "the name '$n' is refused with exit 2 before any network call" '[ $rc = 2 ] && [ "$(git -C $T/gits/q1 worktree list | wc -l | tr -d " ")" = 1 ]'
+done
+# a CDPATH must not redirect the cd calls (cd prints the directory it chose)
+mkdir -p "$T/decoy/.git"
+out=$(cd "$T/gits/r3" && CDPATH="$T/decoy" run --link); rc=$?
+check "a caller's CDPATH does not redirect it" '[ $rc = 0 ] && echo "$out" | grep -q "main checkout" && ! echo "$out" | grep -q decoy'
+# git's own configuration through the environment must not redirect the fetch
+mkrepo cfg1
+out=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url./nonexistent/.insteadOf GIT_CONFIG_VALUE_0="$T/remotes/" run cfg1 c1); rc=$?
+check "GIT_CONFIG_COUNT/KEY/VALUE do not redirect origin" '[ $rc = 0 ] && [ -f $T/gits/worktrees/cfg1/c1/a.txt ]'
+out=$(GIT_CONFIG_PARAMETERS="'url./nonexistent/.insteadOf=$T/remotes/'" run cfg1 c2); rc=$?
+check "GIT_CONFIG_PARAMETERS does not redirect origin" '[ $rc = 0 ] && [ -f $T/gits/worktrees/cfg1/c2/a.txt ]'
+# a dangling origin/HEAD falls back like a missing one
+mkrepo p5; git -C "$T/remotes/p5.git" symbolic-ref HEAD refs/heads/nowhere; git -C "$T/gits/p5" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/gone
+out=$(run p5 feat); rc=$?
+check "new: a dangling origin/HEAD falls back to origin/main" '[ $rc = 0 ] && [ "$(git -C $T/gits/worktrees/p5/feat rev-parse HEAD)" = "$(git -C $T/remotes/p5.git rev-parse main)" ]'
 # a failed fetch is a failure, not a stale base
 mkrepo q2; git -C "$T/gits/q2" remote set-url origin "$T/remotes/does-not-exist.git"
 out=$(run q2 stale); rc=$?
@@ -249,14 +318,18 @@ out=$(PATH="$T/bin:$PATH" WORKTREE_NEW_FETCH_TIMEOUT=4 run hang1 hh); rc=$?; ela
 check "hang: the helper started (a fixture failure, not a pass)" '[ -s $T/hang.pid ]'
 check "hang: cut at the limit: exit 1, says timeout, nothing created" '[ $rc = 1 ] && echo "$out" | grep -q "fetch of origin failed (timeout after" && [ ! -e $T/gits/worktrees/hang1/hh ] && [ $elapsed -lt 40 ]'
 check "hang: the blocked helper is gone" '[ -s $T/hang.pid ] && ! alive $(tail -1 $T/hang.pid)'
-# the signal path: a TERM to the tool while the fetch hangs takes the fetch with it
+# the signal path: a TERM, INT or HUP to the tool while the fetch hangs takes the fetch with it
+# (the tool is started with INT at its default: a background job of a script would otherwise start with INT ignored)
 read -t 5 -u 3 _ || bad "hang: the first helper never signalled"   # take the first run's signal out of the FIFO
-rm -f "$T/hang.pid"
-PATH="$T/bin:$PATH" WORKTREE_NEW_FETCH_TIMEOUT=60 perl -e 'alarm shift; exec @ARGV' 30 "$BIN" hang1 hh3 >"$T/term.out" 2>&1 & tpid=$!
-if read -t 30 -u 3 _; then ok "term: the fetch helper started"; else bad "term: the fetch helper never started (a fixture failure, not a pass)"; fi
-kill -TERM $tpid; wait $tpid; trc=$?
-check "term: the tool ended on the TERM, not at its limit" '[ $trc = 143 ] || [ $trc = 15 ]'
-check "term: the fetch helper is gone and nothing was created" '[ -s $T/hang.pid ] && ! alive "$(tail -1 $T/hang.pid)" && [ ! -e $T/gits/worktrees/hang1/hh3 ]'
+i=0
+for sig in TERM INT HUP; do
+  i=$((i + 1)); rm -f "$T/hang.pid"
+  PATH="$T/bin:$PATH" WORKTREE_NEW_FETCH_TIMEOUT=60 perl -e '$SIG{INT} = "DEFAULT"; alarm shift; exec @ARGV' 30 "$BIN" hang1 sig$i >"$T/term.out" 2>&1 & tpid=$!
+  if read -t 30 -u 3 _; then ok "$sig: the fetch helper started"; else bad "$sig: the fetch helper never started (a fixture failure, not a pass)"; fi
+  kill -$sig $tpid; wait $tpid; trc=$?
+  check "$sig: the tool ended on the signal, not at its limit" '[ $trc = 143 ]'
+  check "$sig: the fetch helper is gone and nothing was created" '[ -s $T/hang.pid ] && ! alive "$(tail -1 $T/hang.pid)" && [ ! -e $T/gits/worktrees/hang1/sig$i ]'
+done
 exec 3<&-
 
 [ $fail = 0 ] && echo "all tests passed" || { echo "SOME TESTS FAILED"; exit 1; }

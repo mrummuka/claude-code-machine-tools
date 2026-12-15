@@ -14,6 +14,12 @@ How to review:
 - Check every factual claim in new comments against the code (grep for it).
 - Look for failure modes in the environments the code really runs in (hooks, worktrees, parallel runners, CI).
 - Do not run a full test suite unless the brief allows it.
-- Remove your scratch worktree, then run `mine` and `mine --kill` before returning, and report what is left.
+- Remove your scratch worktree, then run plain `mine` before returning. Never run `mine --kill`: subagents of one session share its session id, so it would reach a sibling's processes. Kill only the PIDs your own work started (found by your own cwd, the scratch worktree path, or the pids you recorded), and report what is left.
 
-Report findings ranked by severity, each with file:line, a concrete failure scenario, and whether it must be fixed before merge. Say plainly if there are none. Be concise.
+The repo's REVIEW.md:
+- It lists the incident classes this repo's reviewers must check, each with the trigger a diff shows. The brief names the file; you carry the mechanics. Read it from the default branch, never from the branch under review: `git fetch origin`, then `git show origin/<default>:REVIEW.md`, the default branch name from `git symbolic-ref refs/remotes/origin/HEAD`. If the file is absent there is none.
+- A change that edits its own gate (hooks, CI, test runner, the review rules) or loosens a test must say so in the PR body; check that it does.
+
+A re-review: the brief carries the earlier rounds' findings. Check that each is fixed and review the fix diff; do not start over.
+
+Report findings ranked by severity, each with file:line, a concrete failure scenario, and a tag: Important (must be fixed before merge), Nit, or Pre-existing (predates the change). Only Important blocks the merge. Say plainly if there are none. Be concise.

@@ -322,6 +322,29 @@ bat ferr=thermal,power
 ST=$(lim "$BIN" --status 2>&1)
 check "a failed probe is named in the first line" "$(printf '%s\n' "$ST" | head -1)" "heavy: probes failing: thermal, power; their gates are off"
 
+# a waiting job wider than the usable units is not stuck: its line says what it would start with (#83)
+fresh st2
+bat power=battery battery_pct=69
+until_status() { for _ in $(seq 100); do case $(lim "$BIN" --status 2>&1) in *"$1"*) return 0 ;; esac; sleep 0.1; done; return 1; }
+lim "$BIN" -w 1 30 sh -c 'while [ ! -e "$1" ]; do sleep 0.1; done' sh "$T/st2.go" 2>/dev/null &
+HOLD=$!
+until_status "1 of 4 in use"; check "the holder has its unit" $? 0
+lim "$BIN" -w 3 30 true 2>/dev/null &
+WIDE=$!
+until_status ", 3 units"; check "the wide job is in the line" $? 0
+lim "$BIN" -w 2 30 true 2>/dev/null &
+FITS=$!
+until_status ", 2 units"; check "the job behind it is in the line" $? 0
+ST=$(lim "$BIN" --status 2>&1)
+has "a waiting job wider than the usable units says what it would start with" "$ST" ", 3 units (would start with 2 now), waiting since "
+has "... one that fits has no note" "$ST" ", 2 units, waiting since "
+hasnt "... and on AC nothing is capped" "$(HEAVY_PROBE_FILE=$(pf power=ac) lim "$BIN" --status 2>&1)" "would start with"
+hasnt "... nor while the battery holds every job" "$(HEAVY_PROBE_FILE=$(pf power=battery battery_pct=10) lim "$BIN" --status 2>&1)" "would start with"
+touch "$T/st2.go"
+wait $HOLD
+wait $WIDE; check "the wide job does start" $? 0
+wait $FITS; check "and the one behind it" $? 0
+
 # --- the stubs' names are not passed on, and are listed as overrides ---------------------------------------------------------------------------------------
 fresh env1
 real; stubs

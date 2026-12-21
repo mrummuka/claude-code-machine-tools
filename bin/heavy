@@ -385,7 +385,7 @@ sub holders {
         my $urgent = $t->[0] =~ /^0/ ? ' (urgent)' : '';
         my $who = $t->[1];
         # the ticket holds what was asked; a wider job takes the usable units, so it must not read as one that can never start
-        $who =~ s/^(pid \d+, (\d+) units)/$2 > $usable ? "$1 (would start with $usable now)" : $1/e if $usable;
+        $who =~ s/^(pid \d+, (\d+) units)/$2 > $usable ? "$1 (would take $usable)" : $1/e if $usable;
         $out .= sprintf "  %s%s: %s\n", $first ? 'next in line' : 'then', $urgent, $who;
         $first = 0;
     }

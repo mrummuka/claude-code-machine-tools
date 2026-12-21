@@ -62,6 +62,7 @@ probe values and which gate holds.
 
 A job that asks for more than the usable units takes them all, as `-w` above the machine's units does; `heavy --status` says
 so on its line in the queue. Running jobs are never stopped by a gate. `HEAVY_ON_BATTERY=wait` holds every job while on battery.
+A job capped this way is held closer to what it got (see [the measured width](#the-width-is-measured-not-trusted)).
 
 One snapshot of the machine is read per poll (`lib/Heavy/Probe.pm`) and kept in `HEAVY_DIR/probe` for `HEAVY_PROBE_TTL`
 seconds (5; the power state 60), so a start while a snapshot is young runs no probe. The swap-out rate is the difference of the
@@ -100,6 +101,12 @@ is reported once on stderr, and then `HEAVY_ENFORCE` decides:
 | `warn` | only the stderr line |
 | `kill` | the job is ended, exit 76 |
 | `off` | no measuring |
+
+A job that the battery or low power mode gave fewer units than it asked for gets half that headroom: it is over above
+1 + (`HEAVY_OVERRUN_FACTOR` - 1) / 2 times what it got, 1.25 by default, so a 3-worker job on 2 units cannot keep three cores.
+Every job sees the units it got in `HEAVY_WIDTH`. A runner that sizes itself by it is never throttled for the cap:
+`vitest run --maxWorkers=${HEAVY_WIDTH:-3}`. `heavy` does not set runners' own variables: `VITEST_MAX_WORKERS` overrides
+a suite's serial mode, so a number from outside could break it.
 
 A job within its width prints nothing. `heavy --status` shows `measured 2.9 cores of 1 declared` under each job, and, when
 the machine load is above the limit, names the jobs that are over their width. Sampling costs about 1.5% of one core

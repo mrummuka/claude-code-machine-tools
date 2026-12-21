@@ -62,7 +62,8 @@
 #   2, "heavy"; held until it has been lower for HEAVY_THERMAL_CALM seconds, default 120), or the battery: HEAVY_ON_BATTERY (default
 #   halve) halves the units on battery and in low power mode, wait holds every job while on battery, ignore treats the battery like AC;
 #   below HEAVY_MIN_BATTERY percent (default 20) on battery no job starts until AC returns. A job asking for more than the usable
-#   units takes them all, as -w above the machine's units does. Running jobs are never stopped by any of these. The power state
+#   units takes them all, as -w above the machine's units does, and is then held closer to what it got (see -w below). Running
+#   jobs are never stopped by any of these. The power state
 #   (power, battery_pct, low_power) is recorded with every change of the machine's state (the decisions log's gate.busy and gate.calm).
 #   One probe snapshot (lib/Heavy/Probe.pm) per poll, kept in HEAVY_DIR/probe for HEAVY_PROBE_TTL seconds (5; the power state 60): a
 #   start while a snapshot is young runs no probe at all. The swap-out rate is the difference of the swap-out counter between this
@@ -82,7 +83,9 @@
 #   or heavy gets INT/TERM/HUP, the whole group gets TERM, then KILL after HEAVY_GRACE seconds
 #   (default 5), so nothing the job started outlives it.
 # - -w is checked, not trusted. While the job runs, heavy samples the CPU of its whole process tree
-#   every HEAVY_SAMPLE seconds (default 3) and compares it with -w. A tree above HEAVY_OVERRUN_FACTOR
+#   every HEAVY_SAMPLE seconds (default 3) and compares it with -w. The job sees the units it got in HEAVY_WIDTH, for its
+#   runners to size themselves by. A job that the battery or low power mode capped gets half the headroom described next:
+#   over 1 + (factor - 1) / 2 times what it got (1.25 by default) is already too much. A tree above HEAVY_OVERRUN_FACTOR
 #   (default 1.5) times its width for HEAVY_OVERRUN_WINDOW seconds (default 10) is reported once on
 #   stderr, with the numbers, and then HEAVY_ENFORCE decides: throttle (the default) stops and continues
 #   the tree in cycles of HEAVY_THROTTLE_PERIOD seconds (default 0.5) so that it runs the share of the
@@ -589,7 +592,7 @@ sub cmd_fields {
 }
 sub overrides {
     my %seen;
-    return [ sort grep { !$seen{$_}++ && /^HEAVY_/ && !/^HEAVY_(?:JOB|HELD|LEASE)\z/ } (keys %ENV, @taken) ];
+    return [ sort grep { !$seen{$_}++ && /^HEAVY_/ && !/^HEAVY_(?:JOB|HELD|LEASE|WIDTH)\z/ } (keys %ENV, @taken) ];
 }
 sub quick_done {
     my (%r) = @_;
@@ -692,6 +695,7 @@ if ($nested eq 'nested') {
     if ($cpid == 0) {
         $SIG{$_} = 'DEFAULT' for qw(INT TERM HUP);
         $ENV{HEAVY_LEASE} = $nested_lease;
+        $ENV{HEAVY_WIDTH} = $width;
         umask $orig_umask;
         alarm $limit;
         { no warnings 'exec'; exec { $cmd[0] } @cmd; }
@@ -781,6 +785,7 @@ require Cwd;
 my $cwd = Heavy::Fs::one_line(Cwd::getcwd() // '?');
 my $cmdline = Heavy::Fs::one_line(join ' ', @cmd);
 my @held;
+my $capped = 0;    # the battery or low power mode gave the job fewer units than it asked for
 my $start = Time::HiRes::time();
 # The job's first record, job.queued, with the time the ticket was taken. A job that starts at once has it written after its
 # command is running, so the classifier's work is not between the ticket and the start; a job that has to wait writes it
@@ -846,6 +851,7 @@ unless ($quick) {
                     if ($want < $width) {
                         print STDERR "heavy: -w $width is more than the $usable usable unit", ($usable == 1 ? '' : 's'), " (", ($gate->{power}{power} // '') eq 'battery' ? 'on battery' : 'low power mode', "); taking $usable\n" if $explicit_width;
                         ($width, $units_word) = ($want, $want == 1 ? 'unit' : 'units');
+                        $capped = 1;
                     }
                     @held = @$got;
                     last;
@@ -918,6 +924,7 @@ if ($pid == 0) {
     $ENV{HEAVY_HELD} = getppid();   # marks the job: a nested heavy is charged against its lease (see above)
     $ENV{HEAVY_LEASE} = $job_id;    # the units a nested heavy draws on
     $ENV{HEAVY_JOB} = $job_id;      # inherited by everything the job starts, so the sweep finds it wherever it went
+    $ENV{HEAVY_WIDTH} = $width;     # the units it got: what a runner inside should size itself by
     POSIX::_exit(1) unless sysread($lease_ready_r, my $go, 1);    # heavy is gone, or could not make the lease
     umask $orig_umask;
     alarm $limit;
@@ -933,7 +940,7 @@ $SIG{PIPE} = 'IGNORE';
 my $lease_fh = Heavy::Job::make_lease($job_id, $width, $pid);
 # The handlers that end the job's tree go in before the job is let go: what is written between that and the watch must not leave a
 # window in which a signal from the job's first instruction finds none.
-Heavy::Job::arm(pid => $pid, job_id => $job_id, width => $width, held => \@held, lease_fh => $lease_fh);
+Heavy::Job::arm(pid => $pid, job_id => $job_id, width => $width, held => \@held, lease_fh => $lease_fh, capped => $capped);
 syswrite $lease_ready_w, 'g';
 close $lease_ready_w;
 # The job is running: its first records are written beside it (a quick run has no ticket and writes only job.quick, at its end).

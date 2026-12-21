@@ -216,6 +216,7 @@ sub nested_job {
 # --- the sampler and the throttle ------------------------------------------------------------------------------
 # The sampler's state, for the one job this process runs.
 my ($pid, $job_id, $width, $units_held, $lease_fh);          # the job: its process group leader, id, width, the units it holds, its lease
+my ($capped, $factor);                                       # did the battery or low power mode cap its width; over $factor x width is an overrun
 my ($stopping, $status, $overran) = (0);
 my ($wake_r, $wake_w);
 my $poke = sub { };
@@ -298,8 +299,10 @@ sub report_overrun {
     my $what = $enforce eq 'throttle' ? sprintf('throttling it to fit (about %d%% of the time)', 100 * ($width / $cores < 0.05 ? 0.05 : $width / $cores))
              : $enforce eq 'kill'     ? 'stopping it (HEAVY_ENFORCE=kill)'
              :                          'HEAVY_ENFORCE=warn only reports it';
-    printf STDERR "heavy: this job uses %.1f cores, over its width of %d (for %g s); %s. -w is how many cores the job keeps busy: declare that, and set the runner's worker count to match.\n",
-        $cores, $width, $o_window, $what;
+    my ($over, $fix) = $capped
+        ? ("the $width unit" . ($width == 1 ? '' : 's') . ' it got on battery or in low power mode', 'Give the runner $HEAVY_WIDTH workers.')
+        : ("its width of $width", "-w is how many cores the job keeps busy: declare that, and set the runner's worker count to match.");
+    printf STDERR "heavy: this job uses %.1f cores, over %s (for %g s); %s. %s\n", $cores, $over, $o_window, $what, $fix;
     $log->('job.overrun', cores => sprintf('%.2f', $cores), width => $width, action => $fell_back ? 'warn-nohelper' : $enforce);
 }
 sub take_sample {
@@ -333,7 +336,7 @@ sub take_sample {
     while (@win > 1 && $wt - $win[0][0] >= $o_window) { $wt -= $win[0][0]; $wc -= $win[0][1]; shift @win }
     my $avg = $wt > 0 ? $wc / $wt : 0;
     if ($state eq 'ok') {
-        if ($wt >= $o_window && $avg > $o_factor * $width) {
+        if ($wt >= $o_window && $avg > $factor * $width) {
             if ($enforce eq 'throttle' && !$deadman && !start_deadman()) {
                 print STDERR "heavy: cannot fork the helper that would continue a throttled job if heavy died; not throttling this one (as with HEAVY_ENFORCE=warn)\n";
                 $enforce = 'warn';
@@ -388,7 +391,10 @@ sub step_throttle {
 #   pid, job_id, width, held (the unit handles), lease_fh
 sub arm {
     my (%a) = @_;
-    ($pid, $job_id, $width, $units_held, $lease_fh) = @a{qw(pid job_id width held lease_fh)};
+    ($pid, $job_id, $width, $units_held, $lease_fh, $capped) = @a{qw(pid job_id width held lease_fh capped)};
+    # A capped job gets half the usual headroom (1.25 by default): at 1.5 a 3-worker job on 2 units kept all three cores, and halving
+    # the units on battery never reached the CPU.
+    $factor = $capped ? 1 + ($o_factor - 1) / 2 : $o_factor;
     $stopping = 0;
     $status = $overran = undef;
     $t_last = Time::HiRes::time();
@@ -400,7 +406,7 @@ sub arm {
     (@est, $ps_failed, $fell_back) = ();
 
     # Watch the job while it runs: every $sample_dt seconds, the CPU its whole tree used since the last
-    # sample, in cores. Over $o_factor x its width for $o_window seconds is an overrun: it is reported once, and
+    # sample, in cores. Over $factor x its width for $o_window seconds is an overrun: it is reported once, and
     # (HEAVY_ENFORCE) the tree is throttled by stopping and continuing it in cycles of $slice seconds, so that
     # it runs the fraction of the time that fits its width (macOS has no cgroups), or ended with exit 76.
     # The estimate is cheap (one plain ps per sample) and loses the CPU of processes that start and end

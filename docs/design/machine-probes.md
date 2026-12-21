@@ -131,7 +131,10 @@ to the effective count. Slots above it stay free until power returns, and runnin
 theirs. A job asking for more than the effective count is capped to it, with a note, as `-w`
 above the unit count is today, so a `-w 4` job is not stuck until AC returns. The capped width is
 what the lease records and what the sampler holds the job to, so on battery a `-w 4` job that
-really uses 4 cores is throttled to 2: halving takes effect on CPU, not only on admission.
+really uses 4 cores is throttled to 2: halving takes effect on CPU, not only on admission. A capped job gets half the
+sampler's usual headroom (1.25 times its width, not 1.5): at 1.5 a 3-worker job on 2 units, the common case, was never
+throttled. The job is told the units it got in `HEAVY_WIDTH`. Rejected: setting runners' own variables for it, since
+vitest applies `VITEST_MAX_WORKERS` after its serial mode, so it would raise a suite that runs one worker on purpose.
 
 ## 5. Real free memory
 

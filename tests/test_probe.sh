@@ -373,7 +373,8 @@ hasnt "... and does not call it over" "$ST" "over its width"
 touch "$T/cap0.go"; wait $HOLD
 # The wiring, end to end. The sampler reads a stub table in which the job's first process gains FAKE_CORES x HEAVY_SAMPLE seconds of
 # CPU at each sample: samples are never closer than that, so a slow machine can only make a job read lighter, never heavier. With
-# HEAVY_OVERRUN_FACTOR=5 the limits on 2 units are 6 cores capped and 10 uncapped, and both jobs read 9.
+# HEAVY_OVERRUN_FACTOR=5 the limits on 2 units are 6 cores capped and 10 uncapped, and both jobs read 9. A sample a second leaves
+# half a second of slack on each before the capped job would read under its limit. The job keeps its own measure file for a check.
 cat > "$T/stubs/fakeps" <<'EOF'
 #!/usr/bin/perl
 my $pid = '';
@@ -387,12 +388,12 @@ for (`/bin/ps @ARGV`) {
 }
 EOF
 chmod +x "$T/stubs/fakeps"
-# reads_as CORES [heavy options]: a job the sampler reads as CORES, ending after 8 samples; prints heavy's stderr
+# reads_as CORES [heavy options]: a job the sampler reads as CORES, ending after 5 samples; prints heavy's stderr
 reads_as() {
   local cores=$1; shift
   FAKE_DIR=$(mktemp -d "$T/fake.XXXXXX"); export FAKE_DIR; : >"$FAKE_DIR/samples"
-  FAKE_CORES=$cores HEAVY_PS="$T/stubs/fakeps" HEAVY_SAMPLE=0.4 HEAVY_OVERRUN_WINDOW=1.2 HEAVY_OVERRUN_FACTOR=5 lim "$BIN" "$@" 40 \
-    sh -c 'echo $$ >"$FAKE_DIR/pid"; while [ $(wc -l <"$FAKE_DIR/samples") -lt 8 ]; do sleep 0.1; done' 2>&1
+  FAKE_CORES=$cores HEAVY_PS="$T/stubs/fakeps" HEAVY_SAMPLE=1 HEAVY_OVERRUN_WINDOW=2 HEAVY_OVERRUN_FACTOR=5 lim "$BIN" "$@" 40 \
+    sh -c 'echo $$ >"$FAKE_DIR/pid"; while [ $(wc -l <"$FAKE_DIR/samples") -lt 5 ]; do sleep 0.1; done; cat "$HEAVY_DIR/measure/$PPID" >"$FAKE_DIR/../measured"' 2>&1
 }
 fresh cap1
 bat power=battery battery_pct=69
@@ -400,8 +401,10 @@ OUT=$(reads_as 9 -w 3); check "a capped job that runs over ends with its own sta
 has "a 3-wide job capped to 2 units is held to the 2" "$OUT" "over the 2 units it got"
 has "... throttled, not only told" "$OUT" "throttling it to fit"
 has "... and told how to fit" "$OUT" 'HEAVY_WIDTH'
+check "... with the capped limit written for --status" "$(awk '{print $NF}' "$T/measured")" 3.00
 OUT=$(reads_as 9 -w 2); check "a job that got the 2 units it asked for runs" $? 0
 hasnt "... and keeps the ordinary margin" "$OUT" "this job uses"
+check "... written as such" "$(awk '{print $NF}' "$T/measured")" 5.00
 told() { lim "$BIN" "$@" sh -c 'echo ${HEAVY_WIDTH:-unset}' 2>/dev/null; }
 check "a capped job is told the width it got" "$(told -w 3 5)" 2
 check "... a job nested in it its own share" "$(lim "$BIN" -w 3 10 "$BIN" -w 1 5 sh -c 'echo ${HEAVY_WIDTH:-unset}' 2>/dev/null)" 1

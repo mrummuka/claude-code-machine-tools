@@ -103,7 +103,7 @@ is reported once on stderr, and then `HEAVY_ENFORCE` decides:
 | `off` | no measuring |
 
 A job that the battery or low power mode gave fewer units than it asked for gets half that headroom: it is over above
-1 + (`HEAVY_OVERRUN_FACTOR` - 1) / 2 times what it got (1.25 by default, never under 1.1), so a 3-worker job on 2 units cannot
+1 + (`HEAVY_OVERRUN_FACTOR` - 1) / 2 times what it got (1.25 by default, and not under 1.1 unless the factor itself is), so a 3-worker job on 2 units cannot
 keep three cores. `HEAVY_ENFORCE` applies as for any overrun: under `kill` such a job is ended.
 Every job sees the units it got in `HEAVY_WIDTH`. A runner that sizes itself by it normally stays within the limit (the whole
 tree is counted, so a busy parent on top of the workers can still put it over):

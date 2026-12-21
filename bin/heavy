@@ -85,7 +85,7 @@
 # - -w is checked, not trusted. While the job runs, heavy samples the CPU of its whole process tree
 #   every HEAVY_SAMPLE seconds (default 3) and compares it with -w. The job sees the units it got in HEAVY_WIDTH, for its
 #   runners to size themselves by. A job that the battery or low power mode capped gets half the headroom described next:
-#   over 1 + (factor - 1) / 2 times what it got (1.25 by default, never under 1.1) is already too much. A tree above HEAVY_OVERRUN_FACTOR
+#   over 1 + (factor - 1) / 2 times what it got (1.25 by default, not under 1.1 unless the factor is) is already too much. A tree above HEAVY_OVERRUN_FACTOR
 #   (default 1.5) times its width for HEAVY_OVERRUN_WINDOW seconds (default 10) is reported once on
 #   stderr, with the numbers, and then HEAVY_ENFORCE decides: throttle (the default) stops and continues
 #   the tree in cycles of HEAVY_THROTTLE_PERIOD seconds (default 0.5) so that it runs the share of the

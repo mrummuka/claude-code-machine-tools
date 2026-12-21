@@ -12,6 +12,7 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/heavy-test.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 export HEAVY_MAX_LOAD=1000 HEAVY_MAX_MEM=101 HEAVY_POLL=0.1 HEAVY_SWAP_SAMPLE=0 HEAVY_ON_BATTERY=ignore HEAVY_MAX_THERMAL=5 HEAVY_MAX_SWAPOUT=1000000000 HEAVY_MAX_WAIT=30
 unset HEAVY_DEFAULT_WIDTH HEAVY_HELD CLAUDE_CODE_SESSION_ID  # each case names its session
+export HEAVY_STATE_DIR="$T/state"  # the decisions log of these runs, never the person's (#85)
 export HEAVY_UNITS=6  # the cases below were written for 6 units; the default is derived from the machine (see the default cases)
 pass=0 fail=0
 ok() { pass=$((pass + 1)); echo "ok   $1"; }
@@ -769,6 +770,8 @@ mkdir -p "$HEAVY_DIR/measure"; echo "1 1.00 1 100 ok" >"$HEAVY_DIR/measure/99999
 rm -f "$HEAVY_DIR/measure/$$"
 check "a finished job leaves no measure file" "$(ls -A "$HEAVY_DIR/measure" 2>/dev/null | wc -l | tr -d ' ')" 0
 unset HEAVY_SAMPLE HEAVY_OVERRUN_WINDOW HEAVY_THROTTLE_PERIOD
+
+check "the jobs above were logged in the test's own state directory" "$([ -s "$T/state/decisions.jsonl" ] && echo yes)" yes
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

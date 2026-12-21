@@ -326,8 +326,9 @@ check "a failed probe is named in the first line" "$(printf '%s\n' "$ST" | head 
 fresh st2
 bat power=battery battery_pct=69
 until_status() { for _ in $(seq 100); do case $(lim "$BIN" --status 2>&1) in *"$1"*) return 0 ;; esac; sleep 0.1; done; return 1; }
-export HEAVY_MAX_WAIT=600
-lim "$BIN" -w 1 600 sh -c 'while [ ! -e "$1" ]; do sleep 0.1; done' sh "$T/st2.go" 2>/dev/null &
+# st2.go ends the holder; the limits are hang guards under lim's 60 s, so that heavy's own fires first and leaves nothing running
+export HEAVY_MAX_WAIT=50
+lim "$BIN" -w 1 50 sh -c 'while [ ! -e "$1" ]; do sleep 0.1; done' sh "$T/st2.go" 2>/dev/null &
 HOLD=$!
 until_status "1 of 4 in use"; check "the holder has its unit" $? 0
 lim "$BIN" -w 3 30 true 2>"$T/st2.wide" &

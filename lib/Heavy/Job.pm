@@ -290,7 +290,7 @@ sub write_measure {
     my ($cores) = @_;
     my $tmp = "$measure_dir/.new-$$";
     open(my $h, '>', $tmp) or return;
-    printf $h "%d %.2f %d %d %s\n", time, $cores, $width, int($duty * 100 + 0.5), $state;
+    printf $h "%d %.2f %d %d %s %.2f\n", time, $cores, $width, int($duty * 100 + 0.5), $state, $factor;
     close $h;
     rename $tmp, "$measure_dir/$$";
 }
@@ -385,6 +385,17 @@ sub step_throttle {
 }
 
 
+# Above how many times its width a job is overrunning. A job the battery or low power mode capped gets half the headroom (1.25 by
+# default): at 1.5 a 3-worker job on 2 units kept all three cores, and halving the units never reached the CPU. Never under 1.1,
+# where a throttled job is let go (between the two it would be let go and caught again), and never more than an uncapped job.
+sub overrun_factor {
+    my ($o, $was_capped) = @_;
+    return $o unless $was_capped;
+    my $half = 1 + ($o - 1) / 2;
+    $half = 1.1 if $half < 1.1;
+    return $half < $o ? $half : $o;
+}
+
 # Take charge of a job: called once its process group $pid exists and its lease is made, and BEFORE the job is let go (before the
 # byte that releases it to run), so that a signal to heavy from the job's first instruction already finds the handlers that end
 # its whole tree. Whatever heavy does between letting the job go and supervise() (log records) must not open a window without them.
@@ -392,9 +403,7 @@ sub step_throttle {
 sub arm {
     my (%a) = @_;
     ($pid, $job_id, $width, $units_held, $lease_fh, $capped) = @a{qw(pid job_id width held lease_fh capped)};
-    # A capped job gets half the usual headroom (1.25 by default): at 1.5 a 3-worker job on 2 units kept all three cores, and halving
-    # the units on battery never reached the CPU.
-    $factor = $capped ? 1 + ($o_factor - 1) / 2 : $o_factor;
+    $factor = overrun_factor($o_factor, $capped);
     $stopping = 0;
     $status = $overran = undef;
     $t_last = Time::HiRes::time();

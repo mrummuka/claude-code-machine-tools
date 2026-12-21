@@ -350,40 +350,58 @@ wait $FITS; check "and the one behind it" $? 0
 export HEAVY_MAX_WAIT=30
 
 # --- a job capped by the battery: held to what it got, and told what that is (#84) ----------------------------------------------------------------
-# The sampler reads a stub table in which the job's first process gains FAKE_CORES seconds of CPU a second, so what it measures does
-# not depend on the machine.
+# The limit, as a multiple of the width, without a job: a capped one gets half the headroom, never under the release point (1.1)
+# and never more than an uncapped one.
+factor() { lim perl -I"$ROOT/lib" -MHeavy::Job -e 'printf "%.3f\n", Heavy::Job::overrun_factor(@ARGV)' "$1" "$2" 2>&1; }
+check "an uncapped job is over above the factor itself" "$(factor 1.5 0)" 1.500
+check "a capped job gets half the headroom" "$(factor 1.5 1)" 1.250
+check "... and half of a wider one" "$(factor 3 1)" 2.000
+check "... never under the point where a throttled job is let go" "$(factor 1.15 1)" 1.100
+check "... and never more than an uncapped job" "$(factor 1.05 1)" 1.050
+# --status judges a job by its own limit, which the measure file carries. Written by hand, so nothing depends on timing.
+fresh cap0
+bat power=ac
+HEAVY_ENFORCE=off lim "$BIN" -w 2 50 sh -c 'while [ -d "$2" ] && [ ! -e "$1" ]; do sleep 0.1; done' sh "$T/cap0.go" "$T" 2>/dev/null &
+HOLD=$!
+until_status "2 of 4 in use"; check "the measured job holds its units" $? 0
+HP=$(lim "$BIN" --status 2>/dev/null | sed -n 's/.*units: pid \([0-9]*\), since.*/\1/p')
+measured() { printf '%s 2.80 2 100 ok %s\n' "$(date +%s)" "$1" >"$HEAVY_DIR/measure/$HP"; lim "$BIN" --status 2>&1; }
+has "--status calls a capped job over its own limit" "$(measured 1.25)" "measured 2.8 cores of 2 declared; over its width"
+ST=$(measured 1.50)
+has "... shows an uncapped one at the same figure" "$ST" "measured 2.8 cores of 2 declared"
+hasnt "... and does not call it over" "$ST" "over its width"
+touch "$T/cap0.go"; wait $HOLD
+# The wiring, end to end. The sampler reads a stub table in which the job's first process gains FAKE_CORES x HEAVY_SAMPLE seconds of
+# CPU at each sample: samples are never closer than that, so a slow machine can only make a job read lighter, never heavier. With
+# HEAVY_OVERRUN_FACTOR=5 the limits on 2 units are 6 cores capped and 10 uncapped, and both jobs read 9.
 cat > "$T/stubs/fakeps" <<'EOF'
 #!/usr/bin/perl
-use Time::HiRes ();
-open my $n, '>>', "$ENV{FAKE_DIR}/samples"; print $n "x\n"; close $n;
-my ($pid, $t0) = ('', 0);
-if (open my $h, '<', "$ENV{FAKE_DIR}/pid") { chomp($pid = <$h> // ''); $t0 = (Time::HiRes::stat("$ENV{FAKE_DIR}/pid"))[9] }
+my $pid = '';
+if (open my $h, '<', "$ENV{FAKE_DIR}/pid") { chomp($pid = <$h> // '') }
+if ($pid) { open my $n, '>>', "$ENV{FAKE_DIR}/samples"; print $n "x\n"; close $n }
+my $s = $ENV{FAKE_CORES} * $ENV{HEAVY_SAMPLE} * ((-s "$ENV{FAKE_DIR}/samples") // 0) / 2;
 for (`/bin/ps @ARGV`) {
     my @f = split ' ', $_, 5;
-    if ($pid && $f[0] eq $pid) { my $s = $ENV{FAKE_CORES} * (Time::HiRes::time() - $t0); $f[3] = sprintf '%d:%05.2f', $s / 60, $s - 60 * int($s / 60) }
+    $f[3] = sprintf '%d:%05.2f', $s / 60, $s - 60 * int($s / 60) if $pid && $f[0] eq $pid;
     print join ' ', @f;
 }
 EOF
 chmod +x "$T/stubs/fakeps"
-# reads_as CORES [heavy options]: a job the sampler reads as CORES, ending once it has been sampled 14 times; prints heavy's stderr
+# reads_as CORES [heavy options]: a job the sampler reads as CORES, ending after 8 samples; prints heavy's stderr
 reads_as() {
   local cores=$1; shift
   FAKE_DIR=$(mktemp -d "$T/fake.XXXXXX"); export FAKE_DIR; : >"$FAKE_DIR/samples"
-  FAKE_CORES=$cores HEAVY_PS="$T/stubs/fakeps" HEAVY_SAMPLE=0.5 HEAVY_OVERRUN_WINDOW=3 lim "$BIN" "$@" 40 \
-    sh -c 'echo $$ >"$FAKE_DIR/pid"; while [ $(wc -l <"$FAKE_DIR/samples") -lt 14 ]; do sleep 0.1; done' 2>&1
+  FAKE_CORES=$cores HEAVY_PS="$T/stubs/fakeps" HEAVY_SAMPLE=0.4 HEAVY_OVERRUN_WINDOW=1.2 HEAVY_OVERRUN_FACTOR=5 lim "$BIN" "$@" 40 \
+    sh -c 'echo $$ >"$FAKE_DIR/pid"; while [ $(wc -l <"$FAKE_DIR/samples") -lt 8 ]; do sleep 0.1; done' 2>&1
 }
 fresh cap1
 bat power=battery battery_pct=69
-OUT=$(reads_as 2.75 -w 3); check "a capped job that runs over ends with its own status" $? 0
-has "a 3-wide job capped to 2 units that keeps 2.75 cores busy is throttled" "$OUT" "over the 2 units it got"
+OUT=$(reads_as 9 -w 3); check "a capped job that runs over ends with its own status" $? 0
+has "a 3-wide job capped to 2 units is held to the 2" "$OUT" "over the 2 units it got"
 has "... throttled, not only told" "$OUT" "throttling it to fit"
 has "... and told how to fit" "$OUT" 'HEAVY_WIDTH'
-OUT=$(reads_as 2.75 -w 2); check "a job that got the 2 units it asked for runs" $? 0
+OUT=$(reads_as 9 -w 2); check "a job that got the 2 units it asked for runs" $? 0
 hasnt "... and keeps the ordinary margin" "$OUT" "this job uses"
-OUT=$(reads_as 2.2 -w 3); check "a capped job close to what it got runs" $? 0
-hasnt "... and is left alone" "$OUT" "this job uses"
-OUT=$(HEAVY_OVERRUN_FACTOR=2 reads_as 2.75 -w 3); check "with HEAVY_OVERRUN_FACTOR=2 a capped job runs" $? 0
-hasnt "... and its margin widens with it" "$OUT" "this job uses"
 told() { lim "$BIN" "$@" sh -c 'echo ${HEAVY_WIDTH:-unset}' 2>/dev/null; }
 check "a capped job is told the width it got" "$(told -w 3 5)" 2
 check "... a job nested in it its own share" "$(lim "$BIN" -w 3 10 "$BIN" -w 1 5 sh -c 'echo ${HEAVY_WIDTH:-unset}' 2>/dev/null)" 1

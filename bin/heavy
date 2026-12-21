@@ -85,7 +85,7 @@
 # - -w is checked, not trusted. While the job runs, heavy samples the CPU of its whole process tree
 #   every HEAVY_SAMPLE seconds (default 3) and compares it with -w. The job sees the units it got in HEAVY_WIDTH, for its
 #   runners to size themselves by. A job that the battery or low power mode capped gets half the headroom described next:
-#   over 1 + (factor - 1) / 2 times what it got (1.25 by default) is already too much. A tree above HEAVY_OVERRUN_FACTOR
+#   over 1 + (factor - 1) / 2 times what it got (1.25 by default, never under 1.1) is already too much. A tree above HEAVY_OVERRUN_FACTOR
 #   (default 1.5) times its width for HEAVY_OVERRUN_WINDOW seconds (default 10) is reported once on
 #   stderr, with the numbers, and then HEAVY_ENFORCE decides: throttle (the default) stops and continues
 #   the tree in cycles of HEAVY_THROTTLE_PERIOD seconds (default 0.5) so that it runs the share of the
@@ -344,12 +344,12 @@ sub measure_line {
     my ($hp) = $who =~ /^pid (\d+),/ or return ('', undef);
     my $f = "$measure_dir/$hp";
     open(my $h, '<', $f) or return ('', undef);
-    my ($t, $cores, $decl, $duty, $state) = (<$h> // '') =~ /^(\d+) ([\d.]+) (\d+) (\d+) (\w+)/;
+    my ($t, $cores, $decl, $duty, $state, $factor) = (<$h> // '') =~ /^(\d+) ([\d.]+) (\d+) (\d+) (\w+)(?: ([\d.]+))?/;
     close $h;
     return ('', undef) unless defined $state;
     unless (kill 0, $hp) { unlink $f; return ('', undef) }
     return ('', undef) if time - $t > 30;
-    my $over = $state eq 'throttled' || $cores > $o_factor * $decl;
+    my $over = $state eq 'throttled' || $cores > ($factor // $o_factor) * $decl;    # a capped job has a lower factor
     my $note = $state eq 'throttled' ? sprintf('; over its width, throttled to %d%%', $duty) : $over ? '; over its width' : '';
     return (sprintf("    measured %.1f cores of %d declared%s\n", $cores, $decl, $note),
         $over ? sprintf('pid %d (%.1f cores of %d)', $hp, $cores, $decl) : undef);

@@ -380,9 +380,13 @@ sub holders {
     $out .= sprintf "  the load is above the limit and these jobs are over their width: %s\n", join ', ', @over
         if @over && defined $load && $load > $max_load;
     my $first = 1;
+    my $usable = $d ? $d->{units} : 0;    # 0: the battery holds every job, and the header says so
     for my $t (tickets()) {
         my $urgent = $t->[0] =~ /^0/ ? ' (urgent)' : '';
-        $out .= sprintf "  %s%s: %s\n", $first ? 'next in line' : 'then', $urgent, $t->[1];
+        my $who = $t->[1];
+        # the ticket holds what was asked; a wider job takes the usable units, so it must not read as one that can never start
+        $who =~ s/^(pid \d+, (\d+) units)/$2 > $usable ? "$1 (would take $usable)" : $1/e if $usable;
+        $out .= sprintf "  %s%s: %s\n", $first ? 'next in line' : 'then', $urgent, $who;
         $first = 0;
     }
     opendir(my $dh, $urgent_dir) or return $out;

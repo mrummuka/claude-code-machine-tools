@@ -60,8 +60,8 @@ probe values and which gate holds.
 | thermal | thermal pressure at level 2 ("heavy") or more; released after 120 s below it | `HEAVY_MAX_THERMAL`, `HEAVY_THERMAL_CALM` |
 | battery | on battery or in low power mode: the usable units are halved; below 20% on battery no job starts until AC returns | `HEAVY_ON_BATTERY` (`ignore`, `halve` (default), `wait`), `HEAVY_MIN_BATTERY` |
 
-A job that asks for more than the usable units takes them all, as `-w` above the machine's units does. Running jobs are never
-stopped by a gate. `HEAVY_ON_BATTERY=wait` holds every job while on battery.
+A job that asks for more than the usable units takes them all, as `-w` above the machine's units does; `heavy --status` says
+so on its line in the queue. Running jobs are never stopped by a gate. `HEAVY_ON_BATTERY=wait` holds every job while on battery.
 
 One snapshot of the machine is read per poll (`lib/Heavy/Probe.pm`) and kept in `HEAVY_DIR/probe` for `HEAVY_PROBE_TTL`
 seconds (5; the power state 60), so a start while a snapshot is young runs no probe. The swap-out rate is the difference of the

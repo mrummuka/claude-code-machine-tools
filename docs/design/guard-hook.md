@@ -157,7 +157,7 @@ machine's queue:
 
   heavy -w 3 1800 mvn -T 3 test
 
-Run it with run_in_background: the queue can wait up to 15 min before the job starts.
+Run it with run_in_background: the queue can wait up to 15 min before the job starts, longer when other jobs pass it.
 heavy measures it: above 3 cores it is slowed down to fit.
 Exit 75 = the machine stayed busy (retry later), 142 = the 1800 s limit fired (a hang).
 A single test class is quick: heavy --quick 300 mvn -Dtest=MyTest test

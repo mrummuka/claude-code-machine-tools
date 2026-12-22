@@ -50,7 +50,7 @@
 # - Jobs wait their turn in one line, in arrival order: the first in line takes its units as soon as enough are free.
 #   While too few are free for every job ahead of it, a job that fits may pass them, so units do not stand idle. A job is
 #   passed at most HEAVY_MAX_HOPS times (default 3; 0: never), so a stream of narrow jobs cannot starve a wide one, and
-#   each pass adds the passing job's time limit to its own wait before it gives up. Only a job with a limit of at most
+#   each pass adds the passing job's time limit to its own wait before it gives up (at the defaults it waits 105 minutes at most). Only a job with a limit of at most
 #   HEAVY_HOP_LIMIT seconds (default 1800) passes, and nobody passes an urgent job.
 # - Urgent: by default every job is normal. A session you are waiting on is flagged with
 #   `heavy --urgent` (keyed by CLAUDE_CODE_SESSION_ID, which every process a Claude Code session
@@ -904,8 +904,9 @@ unless ($quick) {
                 my $usable = $gate->{units};
                 my $want = $width > $usable ? $usable : $width;
                 open(my $hop, '>>', "$dir/hop") or die "heavy: $dir/hop: $!\n";
-                flock($hop, LOCK_EX);
-                my ($got, $free) = take_locks(\&unit_file, $usable, $want);
+                my $mine;    # a passer holds it for milliseconds; one that was stopped meanwhile costs a poll, not the job
+                for (1 .. 10) { last if $mine = flock($hop, LOCK_EX | LOCK_NB); Time::HiRes::sleep(0.05) }
+                my ($got, $free) = $mine ? take_locks(\&unit_file, $usable, $want) : (undef, 0);
                 close $hop;
                 if ($got) {
                     if ($want < $width) {

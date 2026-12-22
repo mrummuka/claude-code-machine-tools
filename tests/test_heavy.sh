@@ -265,16 +265,16 @@ check "no pass when a job ahead fits as well" "$(overlap | cut -d' ' -f2)" order
 
 fresh hopwait                                              # a pass adds the passing job's limit to the passed job's wait
 hold "$T/hopwait.go" & until_started A
-( HEAVY_MAX_WAIT=1 "$BIN" -w 6 60 true 2>"$T/hopwait.err"; echo $? >"$T/hopwait.rc" ) & b=$!; until_line 1
+( HEAVY_POLL=5 HEAVY_MAX_WAIT=1 "$BIN" -w 6 60 true 2>"$T/hopwait.err"; echo $? >"$T/hopwait.rc" ) & b=$!; until_line 1
 "$BIN" -w 1 40 sh -c 'echo "C start 1" >>"$1"; until [ -e "$2" ]; do sleep 0.1; done' sh "$LOG" "$T/hopwait.c" 2>/dev/null &
-until_started C; touch "$T/hopwait.go"; sleep 2            # past B's own HEAVY_MAX_WAIT: only the pass keeps it in line
+until_started C; touch "$T/hopwait.go"; sleep 6            # past B's second look, 5 s after its first: only the pass keeps it in line
 check "a passed job outwaits the job that passed it" "$(in_line)" 1
 touch "$T/hopwait.c"; wait
 check "... and then runs" "$(cat "$T/hopwait.rc")" 0
 
 fresh hopend                                               # without passes left it gives up, not before its own wait plus the limits
 hold "$T/hopend.go" & until_started A
-( HEAVY_MAX_WAIT=1 "$BIN" -w 4 60 true 2>"$T/hopend.err"; echo $? >"$T/hopend.rc" ) & b=$!; until_line 1
+( HEAVY_POLL=5 HEAVY_MAX_WAIT=1 "$BIN" -w 4 60 true 2>"$T/hopend.err"; echo $? >"$T/hopend.rc" ) & b=$!; until_line 1
 for n in 1 2; do "$BIN" -w 1 1 true 2>/dev/null; done
 wait "$b"; touch "$T/hopend.go"; wait
 check "the longer wait ends too" "$(cat "$T/hopend.rc") $(perl -ne 'print $1 >= 3 ? "after 3 s or more" : "after $1 s" if / after (\d+)s; giving up/' "$T/hopend.err")" "75 after 3 s or more"

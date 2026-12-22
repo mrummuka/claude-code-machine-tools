@@ -68,6 +68,6 @@ A PreToolUse hook on Bash. For a command that runs `gh pr merge` (as a command, 
 
 ## Order of work
 
-1. `gate-pass` and its tests. 2. The guard and its tests. 3. One pilot repository. 4. After a week, count pushes, full runs, failures found
+1. `gate-pass` and its tests. 2. The guard and its tests. 3. One pilot repository. 4. After two days, count pushes, full runs, failures found
 only at the merge and red default branches, then decide on other repositories. Rollback: delete `.gate-at-merge`; the hook and the guard
 then behave as before.

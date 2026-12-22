@@ -96,7 +96,7 @@ identically in Claude Code (`permissionDecision: "deny"`) and Copilot CLI
 **Transparent rewrite** (`updatedInput` in Claude Code, `modifiedArgs` in Copilot) was
 considered for the default and rejected:
 
-- Queued jobs can wait up to `HEAVY_MAX_WAIT` (900 s) and then run for their limit. A foreground
+- Queued jobs can wait up to `HEAVY_MAX_WAIT` (900 s, longer when other jobs pass them) and then run for their limit. A foreground
   Bash call has its own timeout (milliseconds in `tool_input.timeout`; a rewrite would have to
   raise it or switch to `run_in_background`, which changes how the agent gets the output). A
   rewritten command that times out in the tool looks to the agent like its own command hung.
@@ -157,7 +157,7 @@ machine's queue:
 
   heavy -w 3 1800 mvn -T 3 test
 
-Run it with run_in_background: the queue can wait up to 15 min before the job starts.
+Run it with run_in_background: the queue can wait up to 15 min before the job starts, longer when other jobs pass it.
 heavy measures it: above 3 cores it is slowed down to fit.
 Exit 75 = the machine stayed busy (retry later), 142 = the 1800 s limit fired (a hang).
 A single test class is quick: heavy --quick 300 mvn -Dtest=MyTest test

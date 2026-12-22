@@ -41,7 +41,7 @@ my @FIELDS = (
     [nested => 'b'], [gate => 's'], [load => 'n'], [mem_used => 'n'], [pressure => 's'], [swapout_rate => 'n'], [thermal => 's'], [units_used => 'n'],
     [waiting => 'n'], [busy => 'b'], [busy_why => 's'], [decision => 's'], [held_s => 'n'], [source => 's'], [lease => 's'], [pool => 'n'],
     [outer => 'n'], [reason => 's'], [until => 'n'], [ids => 'a'], [project => 's'], [path => 's'], [sha => 's'],
-    [advice => 'a'], [bg => 'b'],
+    [advice => 'a'], [bg => 'b'], [passed => 'n'],
 );
 my %TYPE  = map { $_->[0] => $_->[1] } @FIELDS;
 my @ORDER = map { $_->[0] } @FIELDS;
@@ -70,10 +70,10 @@ our %EVENTS;
         'gate.calm' => [0, qw(gate why load mem_used pressure swapout_rate thermal power battery_pct low_power units waited)],
         'probe.error' => [0, qw(source error)], 'probe.mismatch' => [0, qw(source error)],
         'job.queued' => [1, qw(width mem limit rank overrides)], 'job.wait' => [0, qw(why waited power battery_pct low_power)],
-        'job.start' => [0, qw(waited units mem enforce power battery_pct low_power)], 'job.overrun' => [0, qw(cores width action)],
+        'job.start' => [0, qw(waited passed units mem enforce power battery_pct low_power)], 'job.overrun' => [0, qw(cores width action)],
         'job.throttle' => [0, qw(state duty cores)],
         'job.end' => [1, qw(rc wall cpu cores_avg cores_p90 throttled_s leftovers measured peak_rss signal why)],
-        'job.timeout' => [0, qw(limit throttled_s)], 'job.giveup' => [0, qw(waited why)],
+        'job.timeout' => [0, qw(limit throttled_s)], 'job.giveup' => [0, qw(waited passed why)],
         'job.quick' => [1, qw(limit rc wall cpu cores_avg enforce leftovers overrides)],
         'quick.misuse' => [1, qw(limit rc wall cpu cores_avg why)],
         'held.nested' => [0, qw(lease pool width waited)], 'held.forged' => [0, qw(outer reason)], 'held.legacy' => [0, qw(outer reason)],

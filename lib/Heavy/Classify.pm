@@ -12,9 +12,7 @@
 #   $r->{findings}                                                      one per simple command, each with verdict, width, mem,
 #                                                                       limit, reason, cmd (normalised) and, where they apply:
 #                                                                       has_limit, overrides, advice, inner/declared_width/quick
-#                                                                       (under heavy), ignored (untrusted rules that would loosen),
-#                                                                       dir (where it runs, undef when not known; never logged),
-#                                                                       gh_repo (the GH_REPO it runs with; never logged)
+#                                                                       (under heavy), ignored (untrusted rules that would loosen)
 # The width of a list is the largest of its parts, a pipeline's is the sum (they run together), capped at the units.
 package Heavy::Classify;
 use strict;
@@ -120,11 +118,9 @@ sub seq { my @r = @_; my $w = 0; $w = $_->{w} > $w ? $_->{w} : $w for @r; return
 
 sub mk {
     my ($verdict, $h, $reason, $norm, $st) = @_;
-    my %f = (verdict => $verdict, reason => $reason, cmd => $norm, dir => $C->{cwd});
+    my %f = (verdict => $verdict, reason => $reason, cmd => $norm);
     $f{words} = [@$WORDS] if $WORDS;
     $f{at} = [@$AT] if $AT;
-    my $repo = $st && defined $st->{gh_repo} ? $st->{gh_repo} : $C->{gh_repo};
-    $f{gh_repo} = $repo if defined $repo;
     if (my $d = $DEF{$verdict}) {
         my $w = $h->{w} // $d->[0];
         $f{width} = $w > $C->{units} ? $C->{units} : $w;
@@ -171,7 +167,7 @@ sub summary {
 sub collapse {
     my ($r, $reason, $norm, $st) = @_;
     my $s = summary($r);
-    my %f = (verdict => $s->{verdict}, reason => $reason, cmd => $norm, dir => $C->{cwd}, via => $s->{reason});
+    my %f = (verdict => $s->{verdict}, reason => $reason, cmd => $norm, via => $s->{reason});
     $f{words} = [@$WORDS] if $WORDS;
     $f{at} = [@$AT] if $AT;
     @f{qw(width mem limit advice)} = @$s{qw(width mem limit advice)} if $DEF{$s->{verdict}};
@@ -180,25 +176,6 @@ sub collapse {
     $f{overrides} = [ @{$st->{over}} ] if $st && @{$st->{over}};
     return \%f;
 }
-
-# The current directory after a cd to the word $d: undef when it cannot be named.
-sub moved {
-    my ($d) = @_;
-    return undef if $d->{dyn};
-    return apath($C->{cwd}, $d->{s}) if defined $C->{cwd};
-    return $d->{s} =~ m{^/} ? apath('/', $d->{s}) : undef;
-}
-
-# What a subshell does to the directory and GH_REPO ends with it: ( ), a substitution, a stage of a pipeline and a
-# string that another process runs. apart() runs $code that way; child() is a command string run that way.
-sub apart {
-    my ($code) = @_;
-    my @was = @$C{qw(cwd gh_repo)};
-    my $r = $code->();
-    @$C{qw(cwd gh_repo)} = @was;
-    return $r;
-}
-sub child { my ($text) = @_; return apart(sub { string($text) }) }
 
 # --- rules layers ---------------------------------------------------------------------------------------------------
 # The rules layers of the current directory (the one the call started in when a cd led somewhere unknown). The trust list
@@ -249,7 +226,7 @@ sub known_head {
 # the aliases and path aliases, the tools that are refined or normalised), so a command added to one of them is in the prefilter
 # without a second list to keep. Left out: the commands that only change the shell's own state (`cd`, `export` ...): they are
 # light, and what follows them is matched on its own words.
-my %STATE_ONLY = map { $_ => 1 } qw(cd pushd popd shift export declare typeset set unset);
+my %STATE_ONLY = map { $_ => 1 } qw(cd pushd popd shift export declare typeset set);
 sub all_heads {
     return ((grep { !$STATE_ONLY{$_} } keys %STRUCT), keys %WRAP, keys %RUN, keys %ALIAS, keys %PATH_ALIAS, Heavy::Tools::heads(),
             qw(npm pnpm yarn bun npx bunx uvx python));
@@ -271,13 +248,8 @@ sub list {
     my ($l) = @_;
     my @r;
     my ($max, $run) = (0, 0);
-    my @was = @$C{qw(cwd gh_repo)};    # before this and-or list: `a && b &` runs all of it in a subshell
     for my $it (@{$l->{seq}}) {
         my $r = node($it->[0]);
-        if ($it->[1] ne '&&' && $it->[1] ne '||') {
-            @$C{qw(cwd gh_repo)} = @was if $it->[1] eq '&';
-            @was = @$C{qw(cwd gh_repo)};
-        }
         push @r, $r;
         $run += $r->{w};
         if ($it->[1] ne '&') { $max = $run if $run > $max; $run = 0 }
@@ -290,35 +262,24 @@ sub list {
 
 sub node {
     my ($n) = @_;
-    my @pre = map { my $l = $_; apart(sub { list($l) }) } @{$n->{rsubs} || []};
+    my @pre = map { list($_) } @{$n->{rsubs} || []};
     my $r;
     if ($n->{t} eq 'cmd') { $r = cmd($n) }
     elsif ($n->{t} eq 'pipe') {
-        my @p = stages(@{$n->{cmds}});
+        my @p = map { node($_) } @{$n->{cmds}};
         my $text = piped_script($n->{cmds});
-        $p[-1] = child($text) if defined $text;    # echo 'cmd' | bash: the script is the text that is piped in
+        $p[-1] = string($text) if defined $text;    # echo 'cmd' | bash: the script is the text that is piped in
         $r = seq(@p);
         my $w = 0;
         $w += $_->{w} for @p;
         $r->{w} = $w;
     }
     else {
-        $r = $n->{sub} ? apart(sub { list($n->{body}) }) : list($n->{body});
+        my $save = $C->{cwd};
+        $r = list($n->{body});
+        $C->{cwd} = $save if $n->{sub};
     }
     return @pre ? seq(@pre, $r) : $r;
-}
-
-# The stages of a pipeline. Each is a subshell, but zsh runs the last one in the current shell and bash does not: where
-# the two would differ, the directory and GH_REPO are not known, so that a merge after it is never judged by a guess.
-sub stages {
-    my @cmds = @_;
-    my $last = pop @cmds;
-    my @p = map { my $c = $_; apart(sub { node($c) }) } @cmds;
-    my @was = @$C{qw(cwd gh_repo)};
-    push @p, node($last);
-    $C->{cwd} = undef if ($C->{cwd} // "\0") ne ($was[0] // "\0");
-    $C->{gh_repo} = '$GH_REPO' if ($C->{gh_repo} // "\0") ne ($was[1] // "\0");    # no literal owner/repo
-    return @p;
 }
 
 # The script that a pipeline hands to a shell on its standard input, when the command before it only prints text that is
@@ -340,13 +301,9 @@ sub piped_script {
 sub cmd {
     my ($n) = @_;
     my @r;
-    for my $w (@{$n->{words}}, map { $_->[2] } @{$n->{assigns}}) { for my $l (@{$w->{subs}}) { push @r, apart(sub { list($l) }) } }
+    for my $w (@{$n->{words}}, map { $_->[2] } @{$n->{assigns}}) { push @r, list($_) for @{$w->{subs}} }
     unless (@{$n->{words}}) {    # NAME=value alone: remembered, and exported while `set -a` is on
         for (@{$n->{assigns}}) {
-            if ($_->[0] eq 'GH_REPO') {    # exported already, or by `set -a`: what runs next has it
-                $C->{vars}{GH_REPO} = $_->[1];
-                $C->{gh_repo} = $_->[1] if $C->{allexport} || length($C->{gh_repo} // '');
-            }
             next unless $_->[0] =~ /^HEAVY_/;
             $C->{vars}{$_->[0]} = $_->[1];
             $C->{exported}{$_->[0]} = $_->[1] if $C->{allexport};
@@ -355,17 +312,13 @@ sub cmd {
     if (@{$n->{words}}) {
         my $st = { over => [], limit => 0, forge => 0, heredoc => $n->{heredoc} };
         note_assign($st, $_->[0], $_->[1]) for @{$n->{assigns}};
-        my $save = $C->{cwd};
-        local $C->{moved};    # set by `env -C`: the directory of this command only
         push @r, simple(subst_params($n->{words}), $st);
-        $C->{cwd} = $save if $C->{moved};
     }
     return @r ? seq(@r) : res();
 }
 
 sub note_assign {
     my ($st, $name, $value) = @_;
-    $st->{gh_repo} = $value if $name eq 'GH_REPO';
     return unless $name =~ /^HEAVY_/;
     push @{$st->{over}}, $name;
     $st->{forge} = 1 if forges($name, $value);
@@ -402,7 +355,6 @@ sub simple {
             if ($base eq 'command' && @$w > 1 && $w->[1]{s} =~ /^-[vV]$/) { return res(mk('light', {}, 'x:command-v', join(' ', map { $_->{s} } @$w), $st)) }
             $st->{limit} = 1 if $wr->{limit};
             $w = unwrap($w, $wr, $st);
-            if (my $d = delete $st->{chdir}) { $C->{cwd} = moved($d); $C->{moved} = 1 }
             next;
         }
         return heavy_wrapper($w, $st) if $name eq 'heavy' || is_heavy_path($name);
@@ -490,17 +442,6 @@ sub unwrap {
     while (@a) {
         my $s = $a[0]{s};
         if ($s eq '--') { shift @a; last }
-        if ($env && $s =~ /^(?:-u|--unset=?)(.*)\z/s) {    # env -u NAME
-            shift @a;
-            my $name = length $1 ? $1 : @a ? shift(@a)->{s} : '';
-            $st->{gh_repo} = '' if $name eq 'GH_REPO';    # '': unset, also the one the session has
-            next;
-        }
-        if ($env && $s =~ /^(?:-C|--chdir=?)(.*)\z/s) {    # env -C DIR
-            my $o = shift @a;
-            $st->{chdir} = length $1 ? { s => $1, dyn => $o->{dyn} } : shift @a;
-            next;
-        }
         if ($env && $s =~ /^(?:-S|--split-string)(?:=(.*))?\z|^-S(.+)\z/s) {    # env -S 'words': the words are the command
             shift @a;
             my $str = defined $1 ? $1 : defined $2 ? $2 : @a ? shift(@a)->{s} : '';
@@ -603,7 +544,7 @@ sub heavy_wrapper {
     }
     return usage($w, $st) unless @a && $a[0]{s} =~ /^[1-9]\d*\z/ && @a > 1;
     my $seconds = shift(@a)->{s};
-    my $inner = simple(\@a, { over => [], limit => 0, forge => 0, gh_repo => $st->{gh_repo} });
+    my $inner = simple(\@a, { over => [], limit => 0, forge => 0 });
     my $forged = $st->{forge} || grep { forges($_, $C->{exported}{$_}) } keys %{$C->{exported}};
     my $default = $C->{units} >= 2 ? int($C->{units} / 2) : 1;
     $declared = $declared > $C->{units} ? $C->{units} : $declared if defined $declared;

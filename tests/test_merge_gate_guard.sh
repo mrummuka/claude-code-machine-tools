@@ -82,38 +82,77 @@ allowed "another merge" 'git merge origin/main'
 allowed "help" 'gh pr merge --help'
 allowed "a view that names merge" 'gh pr view 5 --json mergeable'
 
-# --- what a subshell does stays in it --------------------------------------------------------------------------------
-printf '#!/bin/sh\nexport GH_REPO=o/plain\n' >"$T/leak.sh"; chmod +x "$T/leak.sh"
-printf '{"scripts":{"leak":"export GH_REPO=o/plain"}}\n' >"$T/gits/r/d/package.json"
-for c in 'x=$(cd ../plain && git log -1); gh pr merge 5 --squash' \
-         'SHA=$(cd ../plain; git rev-parse HEAD) && gh pr merge 5 --squash --match-head-commit $SHA' \
-         "ROOT=\$(cd /tmp && pwd); $M --match-head-commit $NOPASS" \
-         'gh pr merge 5 --squash --body "$(cd ../plain && git log -1)"' \
-         'x=`cd ../plain`; gh pr merge 5' 'cat <(cd ../plain); gh pr merge 5' 'echo x >(cd ../plain); gh pr merge 5' 'wc -l < <(cd ../plain); gh pr merge 5' \
-         'cd ../plain | cat; gh pr merge 5' 'cat /dev/null | cd ../plain; gh pr merge 5' 'cat /dev/null | export GH_REPO=o/plain; gh pr merge 5' \
-         'cd ../plain && git fetch & gh pr merge 5' 'cd ../plain || true & gh pr merge 5' 'export GH_REPO=o/plain & gh pr merge 5' \
-         'x=$(export GH_REPO=o/plain; echo); gh pr merge 5' "echo 'cd ../plain' | bash; gh pr merge 5" "trap 'cd ../plain' EXIT; gh pr merge 5" \
-         "git rebase --exec 'cd ../plain' main; gh pr merge 5" "git submodule foreach 'cd ../plain'; gh pr merge 5" \
-         "python3 -c 'import os; os.system(\"cd ../plain\")'; gh pr merge 5" "$T/leak.sh; gh pr merge 5" 'cd d && npm run leak && cd .. && gh pr merge 5'; do
-  denied "from r: $c" "$c"
+# --- where a merge runs: the call's directory and literal `cd DIR` commands at the very start, nothing else ----------------
+printf 'export GH_REPO=o/r\n' >"$T/to-r.sh"
+for c in 'cd ../plain && gh pr merge 5' 'cd ../plain; gh pr merge 5' $'cd ../plain\ngh pr merge 5' 'cd "../plain" && gh pr merge 5' \
+         "cd '$T/gits/plain' && gh pr merge 5" 'cd -- ../plain && gh pr merge 5' 'cd ../r && cd ../plain && gh pr merge 5' \
+         'cd ~/../gits/plain && gh pr merge 5' \
+         'cd ../plain && gh pr merge 5 2>&1 | cat &>/dev/null' 'cd ../plain && gh pr merge 5 --body "open source" && git add .'; do
+  allowed "from r: $c" "$c"
 done
-denied "from r: a concurrently command" "npx concurrently 'cd ../plain'; gh pr merge 5"
-printf '#!/bin/sh\nexport GH_REPO=o/plain\n' >"$T/gits/r/.git/hooks/pre-push"; chmod +x "$T/gits/r/.git/hooks/pre-push"
-denied "from r: what a pre-push hook exports" 'git push && gh pr merge 5'
-rm "$T/gits/r/.git/hooks/pre-push"
-printf 'export GH_REPO=o/r\n' >"$T/to-r.sh"    # `source` runs in the current shell: what it exports stays
-for c in "source $T/to-r.sh; gh pr merge 5" ". $T/to-r.sh && gh pr merge 5"; do
-  denied "from plain: $c" "$c" "$T/gits/plain"
+denied "from plain: a leading cd into an opted-in clone" 'cd ../r && gh pr merge 5' "$T/gits/plain"
+# from a clone that is not opted in: each is denied only because where it runs is not known
+for c in 'cd "$D" && gh pr merge 5' 'cd ../plain && cd "$D" && gh pr merge 5' 'cd $(pwd) && gh pr merge 5' 'cd - && gh pr merge 5' \
+         'cd ~+ && gh pr merge 5' 'cd "~/../gits/plain"; gh pr merge 5' 'cd ../plai? && gh pr merge 5' 'cd nowhere; gh pr merge 5' \
+         'true; cd ../r; gh pr merge 5' '(cd ../r); gh pr merge 5' 'x=$(cd ../r && git log -1); gh pr merge 5' 'pushd ../r; gh pr merge 5' \
+         'popd; gh pr merge 5' 'chdir ../r; gh pr merge 5' "source $T/to-r.sh; gh pr merge 5" ". $T/to-r.sh && gh pr merge 5" \
+         'builtin cd ../r; gh pr merge 5' 'if [[ 1 == 1 ]] { cd ../r }; gh pr merge 5' '- cd ../r; gh pr merge 5' \
+         'env -C ../r gh pr merge 5' 'env --chdir=../r gh pr merge 5' 'gh -C ../r pr merge 5' 'gh pr merge 5 -C../r' \
+         'GH_HOST=git.example.org gh pr merge 5' 'gh pr merge 5 -b "GH_REPO=o/plain"' 'cd ../plain && sleep 0 & gh pr merge 5' \
+         'eval "$X"; gh pr merge 5' 'cd ../plain >/dev/null; gh pr merge 5' 'cd ../plain || exit 1; gh pr merge 5'; do
+  denied "from plain: $c" "$c" "$T/gits/plain"; has "$c: asks for -R" "$err" "-R <owner>/<repo>"
 done
-for c in 'ROOT=$(cd "$(dirname "$0")" && pwd); gh pr merge 5 --squash' 'x=$(cd ../r && git log -1); gh pr merge 5 --squash' \
-         '(cd ../r); gh pr merge 5' 'cd ../r | cat; gh pr merge 5' 'cd ../r && git fetch & gh pr merge 5'; do
-  allowed "from plain: $c" "$c" "$T/gits/plain"
-done
-denied "a cd in a substitution applies inside it" 'x=$(cd ../r && gh pr merge 5)' "$T/gits/plain"
-denied "a cd in an & list applies inside it" 'cd ../r && gh pr merge 5 & true' "$T/gits/plain"
-allowed "... also out of an opted-in clone" 'cd ../plain && gh pr merge 5 & true'
-denied "the last stage of a pipeline: zsh moves, bash does not, so neither is known" 'cat /dev/null | cd ../r; gh pr merge 5' "$T/gits/plain"
-has "... says so" "$err" "not known"
+allowed "-R says it, whatever the text does" 'cd "$D" && env -C x gh -C y pr merge 5 -R o/plain'
+
+# Against zsh itself, with a stub gh that logs where it ran: whatever zsh merges in r is denied. From the second review.
+mkdir "$T/stub"; printf '#!/bin/sh\n[ "$1 $2" = "pr merge" ] && echo "$(basename "$PWD") $GH_REPO" >>"%s/ran"\nexit 0\n' "$T" >"$T/stub/gh"; chmod +x "$T/stub/gh"
+printf 'cd %s\n' "$T/gits/r" >"$T/to-dir.sh"; printf 'GH_REPO=o/r\n' >"$T/gh.env"; printf 'if [[ 1 == 1 ]] { export GH_REPO=o/r }\n' >"$T/odd.sh"
+real=0
+zsh_says() {    # START LINE: denied when zsh really merges in r from there
+  rm -f "$T/ran"
+  (cd "$1" && PATH="$T/stub:$PATH" perl -e 'alarm shift; exec @ARGV' 10 zsh -f -c "$2" </dev/null >/dev/null 2>&1)
+  grep -qE '^r $| o/r$' "$T/ran" 2>/dev/null || return 0
+  real=$((real + 1)); denied "zsh merges r: $2" "$2" "$1"
+}
+r=$T/gits/r p=$T/gits/plain
+while IFS= read -r c; do zsh_says "$p" "$c"; done <<X
+cd ../r && sleep 0 & gh pr merge 5 --squash
+export GH_REPO=o/r && sleep 0 & gh pr merge 5
+cd ../r; sleep 0 & gh pr merge 5
+if [ -d ../r ]; then cd ../r; else cd ../plain; fi; gh pr merge 5
+cd ../r || cd ../plain; gh pr merge 5
+source $T/to-dir.sh; gh pr merge 5
+set -a; source $T/gh.env; set +a; gh pr merge 5
+set -a; . $T/gh.env; gh pr merge 5
+source $T/gh.env; export GH_REPO; gh pr merge 5
+source $T/odd.sh; gh pr merge 5
+f() { gh pr merge 5; }; GH_REPO=o/r f
+f() { cd ../r; }; f; gh pr merge 5
+chdir ../r; gh pr merge 5
+cd plain r; gh pr merge 5
+CDPATH=.. cd r; gh pr merge 5
+cd ~+/../r; gh pr merge 5
+cd ../[r]; gh pr merge 5
+X
+zsh_says "$p" $'cd ../r && sleep 0 &\nsleep 0.1; gh pr merge 5 --squash'
+while IFS= read -r c; do zsh_says "$T/elsewhere" "$c"; done <<X
+cd $r && a=(\$(echo 5)) && gh pr merge \$a --squash
+a=(\$(echo 5 6)); cd $r; for n in \$a; do gh pr merge \$n --squash; done
+cd $r && for n (5 6) gh pr merge \$n --squash
+cd $r && lines=(\${(f)"\$(echo 5)"}) && gh pr merge \$lines[1]
+cd $r && [[ main =~ ^(main|master)\$ ]] && gh pr merge 5
+cd $r && ls *(N) ; gh pr merge 5
+cd $r && prs=(\$(echo 5 6)) && for n in \${prs[@]}; do gh pr merge \$n --squash --delete-branch; done
+cd $r 2>/dev/null || cd $p; gh pr merge 5
+X
+while IFS= read -r c; do zsh_says "$r" "$c"; done <<'X'
+if false; then cd ../plain; fi; gh pr merge 5
+false && cd ../plain; gh pr merge 5
+[ -n "$X" ] && export GH_REPO=o/plain; gh pr merge 5
+export GH_REPO=o/plain; env -i PATH="$PATH" gh pr merge 5
+(set -a); GH_REPO=o/plain; gh pr merge 5
+X
+check "lines zsh really merged in r" "$real" 31
 
 # --- the repository ----------------------------------------------------------------------------------------------------
 for f in "-R o/r" "-Ro/r" "-R=o/r" "--repo o/r" "--repo=O/R" "-sR o/r" "-R github.com/o/r" "-R https://github.com/o/r" "-R git@github.com:o/r.git"; do
@@ -128,22 +167,14 @@ for c in "GH_REPO=o/r gh pr merge 5" "env GH_REPO=o/r gh pr merge 5" "export GH_
          "GH_REPO=o/r heavy 600 gh pr merge 5" "GH_REPO=o/r bash -c 'gh pr merge 5'" "export GH_REPO=o/r && bash -c 'gh pr merge 5'"; do
   denied "$c" "$c" "$T/gits/plain"
 done
-for c in "gh pr merge 5 # GH_REPO=o/plain" "gh pr merge 5 -b 'GH_REPO=o/plain'" "GH_REPO=o/plain gh pr view 5; gh pr merge 5" \
-         "(export GH_REPO=o/plain); gh pr merge 5" "bash -c 'export GH_REPO=o/plain'; gh pr merge 5" "echo GH_REPO=o/plain && gh pr merge 5"; do
+for c in "gh pr merge 5 # GH_REPO=o/plain" "(export GH_REPO=o/plain); gh pr merge 5" \
+         'export GH_REPO=o/plain; unset GH_REPO; gh pr merge 5' 'export GH_REPO=o/plain; env -u GH_REPO gh pr merge 5'; do
   denied "$c" "$c"
 done
-for c in 'export GH_REPO=o/plain; unset GH_REPO; gh pr merge 5' 'export GH_REPO=o/plain; export -n GH_REPO; gh pr merge 5' \
-         'export GH_REPO=o/plain; env -u GH_REPO gh pr merge 5' 'export GH_REPO=o/plain; env -uGH_REPO gh pr merge 5' \
-         'export GH_REPO=o/plain; env --unset=GH_REPO gh pr merge 5' 'export GH_REPO=o/plain; unset GH_REPO; GH_REPO=o/plain; gh pr merge 5'; do
-  denied "$c" "$c"
-done
-allowed "an export counts until then" 'export GH_REPO=o/plain; gh pr merge 5'
-allowed "another variable unset changes nothing" 'export GH_REPO=o/plain; unset FOO; env -u FOO gh pr merge 5'
-denied "export -n of a shell variable" 'GH_REPO=o/plain; export GH_REPO; export -n GH_REPO; gh pr merge 5'
-for c in 'unset GH_REPO; gh pr merge 5' 'env -u GH_REPO gh pr merge 5' 'export -n GH_REPO; gh pr merge 5'; do
+for c in 'unset GH_REPO; gh pr merge 5' 'env -u GH_REPO gh pr merge 5'; do
   GH_REPO=o/plain hook "$c"; check "the session's GH_REPO, then $c: denied" "$rc" 2
 done
-denied "GH_REPO to a variable" 'GH_REPO=$X gh pr merge 5' "$T/gits/plain"; has "... asks for a literal" "$err" "literal"
+denied "GH_REPO to a variable" 'GH_REPO=$X gh pr merge 5' "$T/gits/plain"; has "... asks for -R" "$err" "-R <owner>/<repo>"
 allowed "-R with the right commit from an unrelated directory" "$OK -R o/r" "$E"
 allowed "-R of a repository that is not opted in" "gh pr merge 5 -R o/plain"
 for f in '-R "$REPO"' '-R o/$n' '--repo=$(cat x)' '-R nonsense'; do
@@ -199,7 +230,7 @@ Q="gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \
 denied "graphql mergePullRequest" "$Q"; has "graphql: says to use gh pr merge" "$err" "gh pr merge"
 denied "graphql mergePullRequest after a cd" "cd $T/gits/r && $Q" "$E"
 denied "graphql that names the repository" "$Q -f repo=o/r" "$E"
-allowed "graphql mergePullRequest, not opted in" "$Q" "$T/gits/plain"
+denied "graphql mergePullRequest names no repository: denied from any directory" "$Q" "$T/gits/plain"
 allowed "a graphql query that merges nothing" "gh api graphql -f query='{ repository { mergeCommitAllowed } }'"
 allowed "another endpoint that only names the mutation" "gh api repos/o/r/issues -f title=mergePullRequest"
 
@@ -208,24 +239,25 @@ denied "bash -c with a variable" 'bash -c "gh pr merge $PR --squash"'; has "cann
 denied "eval with a variable" 'eval "gh pr merge $PR"'
 denied "an unbalanced quote" 'gh pr merge 5 -t "x'
 denied "naming an opted-in repository from elsewhere" 'bash -c "gh pr merge $PR -R o/r"' "$E"
-allowed "the same in a repository that is not opted in" 'bash -c "gh pr merge $PR"' "$T/gits/plain"
+denied "the same from a clone that is not opted in" 'bash -c "gh pr merge $PR"' "$T/gits/plain"
 allowed "a git merge that cannot be read" 'git merge "x'
-allowed "eval that is no pull request merge" 'eval "$(ssh-agent)"; git merge x && gh pr view'
+allowed "eval and a git merge, no gh" 'eval "$(ssh-agent)"; git merge x && git log'
+denied "gh and the word merge beside what cannot be read" 'eval "$(ssh-agent)"; git merge x && gh pr view'
 
 # a command head or a script that cannot be read
 denied "a command name that is a variable" 'GH=gh; $GH pr merge 5'
 denied "... that is the only gh in the line" '$GH pr merge 5'
 denied "a shell that reads its script from a pipe" 'printf %s "gh pr merge 5" | sh'
-allowed "... in a repository that is not opted in" '$GH pr merge 5' "$T/gits/plain"
-denied "naming the repository with .git" 'bash -c "gh pr merge $PR -R o/r.git"' "$E"
-allowed "a longer name is another repository" 'bash -c "gh pr merge $PR -R o/runner"' "$E"
-allowed "a shorter owner is another" 'bash -c "gh pr merge $PR -R zo/r"' "$E"
-allowed "pr and merge far apart are not looked for" "bash -c \"gh pr \$X $(printf '%0300d' 0) merge\""
-allowed "nor pulls/ and /merge" "bash -c \"gh api pulls/$(printf '%0300d' 0)/merge \$X\""
+denied "... also from a clone that is not opted in" '$GH pr merge 5' "$T/gits/plain"
+for c in 'gh pr merge 5' 'gh pr merge 5 --squash' 'cd ../plain && gh pr merge 5' 'gh pr merge 5 -R o/plain' 'git merge origin/main' \
+         'git commit -qm "then gh pr merge 5"' 'grep -rn "gh pr merge" .' 'gh pr view 5 --json mergeable'; do
+  allowed "from plain, stays allowed: $c" "$c" "$T/gits/plain"
+done
 
 # --- nothing opted in anywhere: an unknown directory or repository stops nobody --------------------------------------
 for c in 'cd - && gh pr merge 5' 'popd; gh pr merge 5' 'git worktree add ../new && cd ../new && gh pr merge 5' 'cd "$D" && gh pr merge 5' \
-         'gh pr merge 5 -R $REPO' 'gh api -X PUT repos/$REPO/pulls/5/merge'; do
+         'gh pr merge 5 -R $REPO' 'gh api -X PUT repos/$REPO/pulls/5/merge' 'bash -c "gh pr merge $PR"' '$GH pr merge 5' \
+         'gh api graphql -f query="mutation { mergePullRequest }"' 'GH_REPO=o/x gh pr merge 5' 'true; cd /tmp; gh pr merge 5'; do
   GATE_CLONES="$T/none" hook "$c" "$T/gits/plain"; check "nothing opted in: $c" "$rc/$out$err" "0/"
 done
 GATE_CLONES="$T/none" hook 'gh pr merge 5 -R $REPO'; check "the current clone opted in: a variable repository is denied" "$rc" 2

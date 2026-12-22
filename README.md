@@ -585,9 +585,12 @@ esac
 ```
 
 `quick` is answered only where `hooks/merge-gate-guard` is wired in `~/.claude/settings.json` and executable. The guard looks
-at every Bash call of a session, does nothing unless the text holds `merge`, and uses no network. It looks for clones of a
-repository named by `-R` under `GATE_CLONES` (default `~/gits`). It does not see a merge made in a browser or on another
-machine, inside a script or through `curl`, a `gh` alias or a wrapper such as `ssh` (all limits: the design). `GATE_SETTINGS` and `GATE_GUARD` point `gate-pass push` at another settings
+at every Bash call of a session, does nothing unless the text holds `merge`, and uses no network. A merge's repository is its
+`-R/--repo` or pull request URL, else that of the call's directory, moved only by literal `cd DIR` commands at the very start.
+Anything else that could move it (another `cd`, `source`, `env -C`, `GH_REPO`, text that cannot be parsed) makes it unknown,
+and it is denied, asking for `-R owner/name`, where any clone under `GATE_CLONES` (default `~/gits`) is opted in. It does not
+see a merge made in a browser or on another machine, inside a script or through `curl`, a `gh` alias or a wrapper such as `ssh`
+(all limits: the design). `GATE_SETTINGS` and `GATE_GUARD` point `gate-pass push` at another settings
 file and hook (tests).
 
 ## Install

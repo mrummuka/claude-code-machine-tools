@@ -76,25 +76,28 @@ a cloud session, a broken link) the full gate runs at the push, as before, and t
 ### 3. `hooks/merge-gate-guard`: the merge
 
 A PreToolUse hook on Bash, in Perl, on `Heavy::Classify` (which already finds a command inside `bash -c`, `$(...)`, loops, `env`, `heavy`, and
-ignores quoted text). It uses no network.
+ignores quoted text). It uses no network. It does not follow where a shell goes: a repository is either written out, or it is the
+call's own directory, or it is not known.
 
 1. The text holds no `merge`: exit 0 at once, no child process, no module loaded.
-2. For each `gh pr merge` (and `gh api .../pulls/N/merge`): the repository is `-R/--repo` or the URL, else the origin of the effective directory
-   (the hook's cwd, `cd` and `env -C` before it). `GH_REPO` counts as `-R` where it is assigned before that `gh`, exported
-   earlier in the line, or set for the session, and not unset since. A `cd` or an export inside `( )`, a substitution, a
-   pipeline stage, a `&` list or a string that another process runs stays there; in the last stage of a pipeline, where zsh and
-   bash differ, the directory (or repository) is then unknown. Through `gh api` only a `PUT` merges. Its clone is the current one if the origin matches, else one under `GATE_CLONES` (default `~/gits`).
+2. For each `gh pr merge` (and `gh api .../pulls/N/merge`; through `gh api` only a `PUT` merges) the repository is a literal
+   `-R/--repo` or the pull request URL, else the origin of the place the call runs in: the hook's cwd, moved by literal `cd DIR`
+   commands at the very start of the text (joined by `&&`, `;` or a newline). The place is **not known** when anything else could
+   move the merge: another `cd`, `pushd`, `popd`, `chdir`, `source` or `.`, `env -C`, a `-C` on `gh`, `GH_REPO` or `GH_HOST`
+   anywhere in the text (or `GH_REPO` in the session), a lone `&` after a leading `cd`, a directory that is a variable, a
+   substitution, a pattern or not there, or any part of the call that cannot be parsed (item 6). Its clone is the current one if
+   the origin matches, else one under `GATE_CLONES` (default `~/gits`).
 3. Opted in = `.gate-at-merge` is on the clone's `origin/HEAD` (`origin/main` or `origin/master` where that is not set) or in the commit to be merged. Not opted in: allow, silently. No clone here: allow, with a message.
 4. Opted in: `--match-head-commit` must be a literal 40-hex commit with a pass (`gate-pass check`, local). GitHub refuses the merge when the head is
    another commit, so no lookup is needed. `--auto` is denied (a later push would be merged); `--disable-auto` is allowed. A merge through `gh api` is denied: it is done with `gh pr merge`. So is a merge in the same call as
    `gate-pass run`: after `;` it would run also when the gate fails and removes the pass the hook has just seen.
-5. A repository given as a variable, or a directory that is one or does not exist yet (`cd "$D"`, `cd -`) with no `-R`: denied,
-   asking for a literal, where this clone or one under `GATE_CLONES` is opted in; on a machine with none, nothing is stopped.
+5. A place that is not known, with no `-R`, and a repository that is a variable: denied where this clone or one under
+   `GATE_CLONES` is opted in, asking for `-R owner/name` and `--match-head-commit`; on a machine with none, nothing is stopped.
    Where one is, a session in a repository that did not opt in is stopped for these too.
-6. What has no commit to check is denied where the repository of the directory, or one named in the text, is opted in: a
-   `mergePullRequest` in `gh api graphql`, and text that cannot be parsed and reads like a pull request merge (`gh` with
-   `pr ... merge`, or `pulls/.../merge`). Cannot be parsed: a syntax the parser gives up on, `bash -c` and `eval` with a
-   variable in the string, a command name that is a variable, a shell that reads its script from standard input.
+6. What has no repository and no commit to check is denied under the same condition: a `mergePullRequest` in `gh api graphql`,
+   and a call that cannot be parsed and has `gh` and the word `merge` in it. Cannot be parsed: a syntax the parser gives up on,
+   `bash -c` and `eval` with a variable in the string, a command name that is a variable, a shell that reads its script from
+   standard input.
 7. A denial (exit 2) prints the exact commands to run, and that they are two separate calls: the gate, then the merge.
 8. A failure after a merge was recognised denies; a failure before that allows. A git that fails or hangs is one, exit 128 in a
    work tree included (a broken global gitconfig, dubious ownership, an unreadable `.git/config`), and so is a `.git/config`
@@ -104,10 +107,13 @@ ignores quoted text). It uses no network.
 
 - The merge is a squash onto a default branch that may have moved, so the merged tree can differ from the tested one. The same holds
   with a gate at every push. During the pilot the gate also runs on the default branch once a day.
-- Not seen: a merge in the browser or on another machine; inside a script file or an interpreter; through `curl` or a tool other
-  than Bash; through a `gh` alias; behind a wrapper such as `ssh` or `tmux`. A pull request URL held in a variable is judged as
-  the current repository's. A clone not fetched since its opt-in does not show it.
-- A `cd` or `export` under a condition (`if`, `&&`, `||`, a loop) is taken to happen.
+- Not seen: a merge in the browser or on another machine; inside a script file or an interpreter, or inside `$(...)` within
+  `$((...))`; through `curl` or a tool other than Bash; through a `gh` alias; behind a wrapper such as `ssh` or `tmux`. A pull
+  request URL held in a variable is judged as the current repository's. A clone not fetched since its opt-in does not show it.
+- A move the text does not show is not seen: an alias, a function or an option (`autocd`, `cdpath`) of the session's shell,
+  `find -execdir`, `sudo -D`. Nor is a `cd` inside an unnamed `function { }`, which the parser drops.
+- The price of not following: a merge after any other `cd` (a redirected or `|| exit` one too), `source` or `.` needs `-R`, also
+  when it would not move anything.
 - Through GraphQL, `enablePullRequestAutoMerge` and a query read from a file are not seen.
 - A `git show` that fails on a pushed commit reads as no `deploys:` line there.
 - The files tested can differ from the commit where git does not say so: files hidden by `info/exclude`, `core.fileMode=false`,

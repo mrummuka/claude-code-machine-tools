@@ -85,7 +85,7 @@ call's own directory, or it is not known.
    commands at the very start of the text (joined by `&&`, `;` or a newline). The place is **not known** when anything else could
    move the merge: another `cd`, `pushd`, `popd`, `chdir`, `source` or `.`, `env -C`, a `-C` on `gh`, `GH_REPO` or `GH_HOST`
    anywhere in the text (or `GH_REPO` in the session), a lone `&` after a leading `cd`, a directory that is a variable, a
-   substitution, a pattern or not there, or any part of the call that cannot be parsed (item 6). Its clone is the current one if
+   substitution, a pattern or not there. Its clone is the current one if
    the origin matches, else one under `GATE_CLONES` (default `~/gits`).
 3. Opted in = `.gate-at-merge` is on the clone's `origin/HEAD` (`origin/main` or `origin/master` where that is not set) or in the commit to be merged. Not opted in: allow, silently. No clone here: allow, with a message.
 4. Opted in: `--match-head-commit` must be a literal 40-hex commit with a pass (`gate-pass check`, local). GitHub refuses the merge when the head is

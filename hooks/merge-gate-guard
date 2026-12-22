@@ -40,7 +40,7 @@ sub guard {
     require Heavy::Classify;
     my @f = @{ Heavy::Classify::classify($text, cwd => $p->{cwd})->{findings} };
     my $unread = grep { $_->{reason} =~ /^x:(?:shell|budget|shell-c|eval|shell-stdin|dynamic-head)\z/ } @f;
-    my $place = $unread ? undef : place($text, $p->{cwd}, @f);
+    my $place = place($text, $p->{cwd}, @f);
 
     my (@merges, $graphql, $gate_run);
     for my $f (@f) {

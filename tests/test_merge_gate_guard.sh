@@ -40,6 +40,7 @@ NOPASS=$(commit more); git rm -q .gate-at-merge; GONE=$(commit gone); git switch
 git worktree add -q "$T/elsewhere-wt" pr 2>/dev/null
 M="gh pr merge 5 --squash"; OK="$M --match-head-commit $SHA"
 E="$T/elsewhere"
+cd / || exit 1    # the hook's own directory is the payload's: nothing may resolve against this process's
 
 # --- the raw text is looked at first -----------------------------------------------------------------------------------
 mkdir "$T/fake"; printf '#!/bin/sh\necho "$@" >>"%s/gitcalls"\nexit 1\n' "$T" >"$T/fake/git"; chmod +x "$T/fake/git"
@@ -90,6 +91,8 @@ for c in 'cd ../plain && gh pr merge 5' 'cd ../plain; gh pr merge 5' $'cd ../pla
          'cd ../plain && gh pr merge 5 2>&1 | cat &>/dev/null' 'cd ../plain && gh pr merge 5 --body "open source" && git add .'; do
   allowed "from r: $c" "$c"
 done
+allowed "a relative cd is joined to the call's directory" 'cd ../../plain && gh pr merge 5' "$T/gits/r/d"
+allowed "from plain: a lone & with no cd before it" 'gh pr merge 5 & wait' "$T/gits/plain"
 denied "from plain: a leading cd into an opted-in clone" 'cd ../r && gh pr merge 5' "$T/gits/plain"
 # from a clone that is not opted in: each is denied only because where it runs is not known
 for c in 'cd "$D" && gh pr merge 5' 'cd ../plain && cd "$D" && gh pr merge 5' 'cd $(pwd) && gh pr merge 5' 'cd - && gh pr merge 5' \
@@ -242,6 +245,7 @@ denied "naming an opted-in repository from elsewhere" 'bash -c "gh pr merge $PR 
 denied "the same from a clone that is not opted in" 'bash -c "gh pr merge $PR"' "$T/gits/plain"
 allowed "a git merge that cannot be read" 'git merge "x'
 allowed "eval and a git merge, no gh" 'eval "$(ssh-agent)"; git merge x && git log'
+allowed "eval beside a word that only starts with merge" 'eval "$(ssh-agent)"; gh pr view 5 --json mergeable'
 denied "gh and the word merge beside what cannot be read" 'eval "$(ssh-agent)"; git merge x && gh pr view'
 
 # a command head or a script that cannot be read

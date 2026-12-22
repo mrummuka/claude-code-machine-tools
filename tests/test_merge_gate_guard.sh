@@ -67,6 +67,8 @@ denied "the last --match-head-commit counts" "$OK --match-head-commit $NOPASS"
 allowed "a merge from a worktree elsewhere sees the pass" "$OK" "$T/elsewhere-wt"
 mkdir -p "$T/gits/r/d"; denied "from a subdirectory" "$M" "$T/gits/r/d"
 
+GIT_DIR="$T/gits/plain/.git" hook "$M"; check "a GIT_DIR in the hook's environment redirects nothing" "$rc" 2
+
 # --- where a merge hides -------------------------------------------------------------------------------------------------
 for c in "bash -c '$M'" "eval '$M'" "echo \$($M)" "for n in 1 2; do $M; done" "heavy 600 $M" "heavy -w 1 600 $M" "env FOO=1 $M" \
          "perl -e 'alarm shift; exec @ARGV' 60 $M" "/opt/homebrew/bin/gh pr merge 5" "gh pr view 5 && $M" "true; if true; then $M; fi"; do
@@ -96,7 +98,7 @@ for f in '-R "$REPO"' '-R o/$n' '--repo=$(cat x)' '-R nonsense'; do
   denied "a repository that is no literal: $f" "gh pr merge 5 $f" "$T/gits/plain"; has "$f: asks for a literal" "$err" "literal"
 done
 denied "a directory that is a variable" "cd \"\$D\" && $OK"
-denied "a directory that does not exist" "cd $T/nowhere && $OK"
+denied "a directory that does not exist" "cd $T/nowhere && $OK"; has "... and asks for a literal" "$err" "literal"
 allowed "a variable directory with -R and the right commit" "cd \"\$D\" && $OK -R o/r"
 
 # --- --auto ------------------------------------------------------------------------------------------------------------

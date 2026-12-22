@@ -132,13 +132,15 @@ verdict() {
 verdict "a branch, guard live" quick "$FL"
 has "quick says what to do before the merge" "$out" "gate-pass run"
 verdict "deletes only" skip "$DEL" "$(line "(delete)" "$Z" refs/heads/main)"
+check "deletes only: the reason" "$out" "skip: deletes only"
 verdict "a delete and a branch" quick "$DEL" "$FL"
 verdict "the default branch" full "$(line refs/heads/main "$M" refs/heads/main)"
 verdict "feature:main" full "$(line refs/heads/feature "$F" refs/heads/main)"
 verdict "a tag" full "$(line refs/tags/v1 "$TAG" refs/tags/v1)"
 verdict "a branch and a tag" full "$FL" "$(line refs/tags/v1 "$TAG" refs/tags/v1)"
 verdict "a branch and the default branch" full "$FL" "$(line refs/heads/main "$M" refs/heads/main)"
-verdict "no lines" full
+verdict "a blank line" full
+out=$("$P" push origin </dev/null); check "push, empty stdin: full" "${out%%:*}" full
 verdict "a line that cannot be read" full "$FL" "garbage"
 REMOTE=fork verdict "another remote" full "$FL"
 REMOTE= verdict "no remote named: origin" quick "$FL"

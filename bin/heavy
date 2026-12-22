@@ -47,8 +47,11 @@
 #     4  node --test --test-concurrency=4
 #   More than all the units is capped to all of them. Without -w a job takes HEAVY_DEFAULT_WIDTH
 #   (default half the units): two such jobs fill the machine.
-# - Jobs wait their turn in one line, in arrival order. Only the first in line takes units, as
-#   soon as enough are free, so a stream of narrow jobs cannot starve a wide one.
+# - Jobs wait their turn in one line, in arrival order: the first in line takes its units as soon as enough are free.
+#   While too few are free for every job ahead of it, a job that fits may pass them, so units do not stand idle. A job is
+#   passed at most HEAVY_MAX_HOPS times (default 3; 0: never), so a stream of narrow jobs cannot starve a wide one, and
+#   each pass adds a third of HEAVY_MAX_WAIT to its own wait before it gives up. Only a job with a limit of at most
+#   HEAVY_HOP_LIMIT seconds (default 1800) passes, and nobody passes an urgent job.
 # - Urgent: by default every job is normal. A session you are waiting on is flagged with
 #   `heavy --urgent` (keyed by CLAUDE_CODE_SESSION_ID, which every process a Claude Code session
 #   starts inherits), and while the flag lasts its jobs line up ahead of normal ones, in arrival
@@ -170,9 +173,12 @@ my $units    = $ENV{HEAVY_UNITS}    // default_units();
 my $max_wait = $ENV{HEAVY_MAX_WAIT} // 900;
 my $max_load = $ENV{HEAVY_MAX_LOAD} // 0.46 * $ncpu;
 my $max_mem  = $ENV{HEAVY_MAX_MEM}  // 85;    # % of RAM in use, counted as Activity Monitor does
+my $max_hops  = $ENV{HEAVY_MAX_HOPS}  // 3;      # how many times a waiting job may be passed by jobs that fit
+my $hop_limit = $ENV{HEAVY_HOP_LIMIT} // 1800;   # the longest time limit, in seconds, of a job that may pass others
 my $poll     = $ENV{HEAVY_POLL}     // 5;     # seconds between tries while waiting
 my $swap_dt  = $ENV{HEAVY_SWAP_SAMPLE} // 0.5;  # seconds to the second reading of the swap-out counter, when there is no snapshot to compare to
 die "heavy: HEAVY_UNITS must be a positive whole number\n" unless $units =~ /^[1-9]\d*$/;
+/^\d+\z/ or die "heavy: HEAVY_MAX_HOPS and HEAVY_HOP_LIMIT must be whole numbers\n" for $max_hops, $hop_limit;
 # lib/ beside bin/, found from the resolved path of this file (the installed link points into the checkout).
 my $lib_set;
 sub use_lib {
@@ -317,7 +323,7 @@ sub urgent_until {
 }
 sub hhmm { POSIX::strftime('%H:%M', localtime $_[0]) }
 
-# The line: every live ticket, first in line first, as [name, what its waiter wrote]. A ticket
+# The line: every live ticket, first in line first, as [name, what its waiter wrote, how many times it was passed]. A ticket
 # whose lock can be taken belongs to a waiter that died: it is removed.
 sub tickets {
     opendir(my $dh, $line_dir) or return ();
@@ -330,8 +336,9 @@ sub tickets {
         local $/;
         my $who = <$h> // '';
         close $h;
+        my $passed = $who =~ s/^passed\n//mg || 0;    # one line per pass, written by the job that passed (try_hop)
         $who =~ s/\s+\z//;
-        push @live, [$n, $who eq '' ? '(no holder info)' : $who];
+        push @live, [$n, $who eq '' ? '(no holder info)' : $who, $passed];
     }
     return @live;
 }
@@ -389,7 +396,8 @@ sub holders {
         my $who = $t->[1];
         # the ticket holds what was asked; a wider job takes the usable units, so it must not read as one that can never start
         $who =~ s/^(pid \d+, (\d+) units)/$2 > $usable ? "$1 (would take $usable)" : $1/e if $usable;
-        $out .= sprintf "  %s%s: %s\n", $first ? 'next in line' : 'then', $urgent, $who;
+        my $passed = $t->[2] ? " (passed $t->[2] of $max_hops times)" : '';
+        $out .= sprintf "  %s%s%s: %s\n", $first ? 'next in line' : 'then', $urgent, $passed, $who;
         $first = 0;
     }
     opendir(my $dh, $urgent_dir) or return $out;
@@ -781,6 +789,34 @@ sub take_locks {
     return (undef, $free);
 }
 
+# Pass the jobs ahead: units are free, but too few for any of them, and enough for this one. Returns the handles of its
+# units, or undef. One job at a time tries (the lock on `hop`), so two cannot spend the same pass of a job.
+sub try_hop {
+    my ($name, $want, $usable) = @_;
+    return undef if !$max_hops || $limit > $hop_limit;
+    open(my $lock, '>>', "$dir/hop") or return undef;
+    flock($lock, LOCK_EX | LOCK_NB) or return undef;
+    my @ahead = grep { $_->[0] lt $name } tickets();
+    my $least = $usable;
+    for (@ahead) {
+        my ($asked) = $_->[1] =~ /^pid \d+, (\d+) units?,/;
+        return undef if !$asked || $_->[0] =~ /^0/ || $_->[2] >= $max_hops;
+        $least = $asked if $asked < $least;
+    }
+    return undef if !@ahead || $want >= $least;
+    my @free;
+    for my $i (1 .. $usable) {
+        open(my $h, '+>>', unit_file($i)) or return undef;
+        push @free, $h if flock($h, LOCK_EX | LOCK_NB);
+    }
+    return undef if @free < $want || @free >= $least;    # too few for this job, or enough for one ahead: its turn
+    for (@ahead) {
+        sysopen(my $t, "$line_dir/$_->[0]", Fcntl::O_WRONLY() | Fcntl::O_APPEND()) or next;    # it left the line meanwhile
+        syswrite $t, "passed\n";
+    }
+    return [splice @free, 0, $want];
+}
+
 require Cwd;
 my $cwd = Heavy::Fs::one_line(Cwd::getcwd() // '?');
 my $cmdline = Heavy::Fs::one_line(join ' ', @cmd);
@@ -831,8 +867,19 @@ unless ($quick) {
             ($ticket, $rank) = ($moved, $r) if rename $ticket, $moved;
         }
         my $name = ($ticket =~ m{([^/]+)\z})[0];
-        my @ahead = grep { $_->[0] lt $name } tickets();
+        my @line = tickets();
+        my @ahead = grep { $_->[0] lt $name } @line;
+        my ($passed) = map { $_->[2] } grep { $_->[0] eq $name } @line;
         if (@ahead) {
+            if ($max_hops && !grep { $_->[2] >= $max_hops } @ahead) {
+                my $gate = gate_check();
+                if ($gate->{why} eq '' && (my $got = try_hop($name, $width, $gate->{units}))) {
+                    $gate_power = $gate;
+                    printf STDERR "heavy: passing %d waiting job%s that need%s more units than are free\n", scalar @ahead, @ahead == 1 ? ('', 's') : ('s', '');
+                    @held = @$got;
+                    last;
+                }
+            }
             $why = sprintf '%d %s ahead in line, first %s%s', scalar @ahead, @ahead == 1 ? 'job' : 'jobs',
                 $ahead[0][0] =~ /^0/ ? '(urgent) ' : '', $ahead[0][1];
             # the log has the count only: what the first waiter wrote is its command
@@ -869,7 +916,7 @@ unless ($quick) {
             jlog('job.wait', why => $log_why, waited => $waited, $kind eq 'line' ? () : power_fields($gate_power));
             $last_kind = $kind;
         }
-        if ($waited >= $max_wait) {
+        if ($waited >= $max_wait * (1 + ($passed // 0) / 3)) {    # what passing cost it is not held against it
             leave_line();
             print STDERR "heavy: $why after ${waited}s; giving up (exit 75).\n", status();
             jlog('job.giveup', waited => $waited, why => $log_why);

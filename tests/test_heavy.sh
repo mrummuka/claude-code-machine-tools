@@ -194,12 +194,15 @@ check "a job without -w takes 3 units" "$(overlap | cut -d' ' -f1)" max=2
 
 # --- the queue ---------------------------------------------------------------------------------
 fresh queue
-job "$BIN" A 2 -w 5 &
-sleep 0.4
-job "$BIN" B 0.5 -w 4 &   # 1 unit is free: B waits for 4, holding the queue
-sleep 0.4
-job "$BIN" C 0.5 -w 1 &   # 1 unit is free, but B is ahead: C must not jump the queue
-wait
+(
+  export HEAVY_MAX_HOPS=0
+  job "$BIN" A 2 -w 5 &
+  sleep 0.4
+  job "$BIN" B 0.5 -w 4 &   # 1 unit is free: B waits for 4, holding the queue
+  sleep 0.4
+  job "$BIN" C 0.5 -w 1 &   # 1 unit is free, but B is ahead: with no passes allowed C must not jump the queue
+  wait
+)
 if later_or_same "$(started C)" "$(ended A)" && later_or_same "$(started C)" "$(started B)"; then
   ok "a narrow job does not jump a waiting wide one"
 else
@@ -220,6 +223,52 @@ fresh fifo
   wait
 )
 check "the whole line starts in arrival order" "$(overlap | cut -d' ' -f2)" order=A,B,C,D,E
+
+# Passing: a job that fits in the free units goes ahead of waiting jobs that do not, a limited number of times.
+in_line() { ls "$HEAVY_DIR/line" | grep -c '^[01]-'; }
+until_line() { for _ in $(seq 100); do [ "$(in_line)" = "$1" ] && return 0; sleep 0.1; done; bad "the line never had $1 waiting"; }
+until_started() { for _ in $(seq 100); do [ -n "$(started "$1")" ] && return 0; sleep 0.1; done; bad "$1 never started"; }
+# hold FILE: a job that keeps 5 of the 6 units until FILE exists
+hold() { "$BIN" -w 5 60 sh -c 'echo "A start 0" >>"$1"; until [ -e "$2" ]; do sleep 0.1; done' sh "$LOG" "$1" 2>/dev/null; }
+
+fresh hop
+hold "$T/hop.go" & until_started A
+job "$BIN" B 0.1 -w 4 & until_line 1
+for n in 1 2 3; do job "$BIN" "C$n" 0.1 -w 1; done        # each runs to its end while B waits
+check "narrow jobs that fit pass a waiting wide one" "$(started B)$(awk '/^C. end/' "$LOG" | wc -l | tr -d ' ')" 3
+case $("$BIN" --status) in *"next in line (passed 3 of 3 times): pid "*) ok "status says how often a job was passed" ;; *) bad "status passed: $("$BIN" --status | grep 'in line')" ;; esac
+HEAVY_MAX_WAIT=1 job "$BIN" C4 0.1 -w 1; check "the fourth has to wait: a job is passed 3 times" "$?$(started C4)" 75
+touch "$T/hop.go"; wait
+check "the passed job runs when its units are free" "$([ -n "$(started B)" ] && echo yes)" yes
+
+fresh hopno
+hold "$T/hopno.go" & until_started A
+job "$BIN" B 0.1 -w 4 & until_line 1
+HEAVY_MAX_WAIT=1 HEAVY_HOP_LIMIT=59 job "$BIN" L 0.1 -w 1; check "a job with a long limit does not pass" $? 75
+HEAVY_MAX_WAIT=1 job "$BIN" W 0.1 -w 2; check "a job that does not fit does not pass" $? 75
+HEAVY_MAX_WAIT=1 HEAVY_MAX_LOAD=0 job "$BIN" G 0.1 -w 1; check "a job does not pass while the machine is busy" $? 75
+touch "$T/hopno.go"; wait
+
+fresh hoporder
+hold "$T/hoporder.go" & until_started A
+CLAUDE_CODE_SESSION_ID=u "$BIN" --urgent 1h 2>/dev/null
+CLAUDE_CODE_SESSION_ID=u job "$BIN" U 0.1 -w 4 & until_line 1
+HEAVY_MAX_WAIT=1 job "$BIN" N 0.1 -w 1; check "nobody passes an urgent job" $? 75
+touch "$T/hoporder.go"; wait
+
+fresh hopfits                                              # B fits now but polls slowly: C, which would fit too, leaves it its turn
+hold "$T/hopfits.go" & a=$!; until_started A
+HEAVY_POLL=3 job "$BIN" B 0.1 -w 4 & until_line 1
+touch "$T/hopfits.go"; wait "$a"
+job "$BIN" C 0.1 -w 1; wait
+check "no pass when a job ahead fits as well" "$(overlap | cut -d' ' -f2)" order=A,B,C
+
+fresh hopwait                                              # a pass adds a third of HEAVY_MAX_WAIT to the passed job's wait
+hold "$T/hopwait.go" & until_started A
+( HEAVY_MAX_WAIT=3 "$BIN" -w 4 60 true 2>"$T/hopwait.err"; echo $? >"$T/hopwait.rc" ) & until_line 1
+for n in 1 2 3; do job "$BIN" "C$n" 0 -w 1; done
+until [ -e "$T/hopwait.rc" ]; do sleep 0.1; done; touch "$T/hopwait.go"; wait
+check "a passed job waits longer before it gives up" "$(cat "$T/hopwait.rc") $(sed -n 's/.* after \([0-9]*\)s; giving up.*/\1/p' "$T/hopwait.err")" "75 6"
 
 # A waiter killed with -9 leaves no ticket that blocks the line.
 fresh deadticket

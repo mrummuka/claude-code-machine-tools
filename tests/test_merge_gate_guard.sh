@@ -170,6 +170,7 @@ allowed "eval that is no pull request merge" 'eval "$(ssh-agent)"; git merge x &
 
 # a command head or a script that cannot be read
 denied "a command name that is a variable" 'GH=gh; $GH pr merge 5'
+denied "... that is the only gh in the line" '$GH pr merge 5'
 denied "a shell that reads its script from a pipe" 'printf %s "gh pr merge 5" | sh'
 allowed "... in a repository that is not opted in" '$GH pr merge 5' "$T/gits/plain"
 denied "naming the repository with .git" 'bash -c "gh pr merge $PR -R o/r.git"' "$E"

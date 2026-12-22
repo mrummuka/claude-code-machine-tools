@@ -108,8 +108,9 @@ call's own directory, or it is not known.
 - The merge is a squash onto a default branch that may have moved, so the merged tree can differ from the tested one. The same holds
   with a gate at every push. During the pilot the gate also runs on the default branch once a day.
 - Not seen: a merge in the browser or on another machine; inside a script file or an interpreter, or inside `$(...)` within
-  `$((...))`; through `curl` or a tool other than Bash; through a `gh` alias; behind a wrapper such as `ssh` or `tmux`. A pull
-  request URL held in a variable is judged as the current repository's. A clone not fetched since its opt-in does not show it.
+  `$((...))`; through `curl` or a tool other than Bash; through a `gh` or shell alias; behind a wrapper such as `ssh`, `tmux` or
+  `coproc`; inside zsh's `[[ ... ]] { }` short form, or a heredoc fed to `bash -s` with arguments. A pull request URL held in a
+  variable is judged as the current repository's. A clone not fetched since its opt-in does not show it.
 - A move the text does not show is not seen: an alias, a function or an option (`autocd`, `cdpath`) of the session's shell,
   `find -execdir`, `sudo -D`. Nor is a `cd` inside an unnamed `function { }`, which the parser drops.
 - The price of not following: a merge after any other `cd` (a redirected or `|| exit` one too), `source` or `.` needs `-R`, also

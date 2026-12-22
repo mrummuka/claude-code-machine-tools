@@ -157,6 +157,7 @@ denied "graphql mergePullRequest after a cd" "cd $T/gits/r && $Q" "$E"
 denied "graphql that names the repository" "$Q -f repo=o/r" "$E"
 allowed "graphql mergePullRequest, not opted in" "$Q" "$T/gits/plain"
 allowed "a graphql query that merges nothing" "gh api graphql -f query='{ repository { mergeCommitAllowed } }'"
+allowed "another endpoint that only names the mutation" "gh api repos/o/r/issues -f title=mergePullRequest"
 
 # --- text that cannot be read ------------------------------------------------------------------------------------------
 denied "bash -c with a variable" 'bash -c "gh pr merge $PR --squash"'; has "cannot be read: says so" "$err" "cannot be read"
@@ -175,6 +176,7 @@ denied "naming the repository with .git" 'bash -c "gh pr merge $PR -R o/r.git"' 
 allowed "a longer name is another repository" 'bash -c "gh pr merge $PR -R o/runner"' "$E"
 allowed "a shorter owner is another" 'bash -c "gh pr merge $PR -R zo/r"' "$E"
 allowed "pr and merge far apart are not looked for" "bash -c \"gh pr \$X $(printf '%0300d' 0) merge\""
+allowed "nor pulls/ and /merge" "bash -c \"gh api pulls/$(printf '%0300d' 0)/merge \$X\""
 
 # --- nothing opted in anywhere: an unknown directory or repository stops nobody --------------------------------------
 for c in 'cd - && gh pr merge 5' 'popd; gh pr merge 5' 'git worktree add ../new && cd ../new && gh pr merge 5' 'cd "$D" && gh pr merge 5' \

@@ -1,6 +1,6 @@
 # The full gate once, before the merge
 
-Status: design, 2026-12-22.
+Status: design, 2026-12-22, revised after an independent review.
 
 ## Problem
 
@@ -23,51 +23,66 @@ changed file.
 ### 1. `bin/gate-pass`: the record
 
 A pass is a file named by the git **tree** id in `<git common dir>/gate-pass/`, so all worktrees of a clone share it. It holds the
-time, the commit, the command and the seconds it took.
+time, the commit, the command and the seconds it took, written to a temporary file and renamed.
 
-    gate-pass run <command...>     run the command; when it exits 0, record HEAD's tree
+    gate-pass run                  run the repository's gate; when it exits 0, record HEAD's tree
     gate-pass check [<commit>]     exit 0 when the tree of <commit> (default HEAD) has a pass, 1 when not, 2 on any error
 
-- The gate tests the files on disk, not a commit. So `run` refuses to start unless the working tree equals HEAD (nothing staged,
-  changed or untracked; ignored files are allowed, as the gate reads them), and records nothing when HEAD or the working tree
-  changed while the command ran.
-- A failed command records nothing, removes an earlier pass of the same tree, and passes its exit code through.
-- `run` on a tree that has a pass says so and exits 0 without running. `--force` runs it again.
-- A pass older than 7 days does not count (ignored inputs, tools and dates drift); the next `run` deletes it.
+- `run` takes no command: it goes to the worktree's top level and runs the one line of `.gate-at-merge` as committed in HEAD, with stdin from
+  /dev/null. So nobody can record a pass of something else, and a change that weakens the line shows in its diff.
+- It first drops `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and `GIT_COMMON_DIR` (git exports them into hooks).
+- The gate tests the files on disk, not a commit. `run` refuses, naming the paths, unless the working tree equals HEAD:
+  `git status --porcelain --untracked-files=all --ignore-submodules=none` is empty and no file is marked assume-unchanged or
+  skip-worktree (`git ls-files -v`). Ignored files are allowed, as the gate reads them.
+- When HEAD or the working tree changed during the run, it records nothing and exits non-zero, naming what changed.
+- A failed command records nothing, removes a pass of the same tree, and passes its exit code through. Exit 75 (`heavy` found no room,
+  the gate did not run) changes no record. Of two runs of one tree the last to finish wins; no lock.
+- `run` on a tree that has a pass says so and exits 0.
+- A pass older than 7 days, dated in the future, empty or unreadable does not count.
 
 ### 2. The repository's opt-in and its pre-push hook
 
-Opted in = a tracked file `.gate-at-merge` whose one line is the command that runs the full gate, for example
-`heavy -w 3 1500 gate-pass run bash scripts/pre-push.sh`. The hook then decides by the pushed refs:
+Opted in = a tracked file `.gate-at-merge` whose one line runs the full gate, for example `env -u SKIP_SLOW heavy -w 3 1500 bash scripts/pre-push.sh`.
+The line unsets every variable that weakens that gate (dry run, allowed skips): a run with an escape hatch must never record.
 
 | pushed | runs |
 |---|---|
 | deletes only | nothing |
-| any ref to the default branch, or input it cannot read | the full gate, unless the pushed tree has a pass |
-| anything else | the quick checks (identity audit, validators: seconds), then one line that names the command of `.gate-at-merge` |
+| every updated remote ref is a branch (`refs/heads/*`), none of them the default branch or a branch that deploys | the quick checks (identity audit, validators: seconds), then one line that says `gate-pass run` before the merge |
+| anything else: the default branch (also as `feature:main`), a tag, input it cannot read, no `origin/HEAD` | the full gate, unless every pushed commit has a pass |
 
-### 3. `hooks/merge-gate-guard.sh`: the merge
+The quick path is taken only where the merge guard is live: the settings file names it and its target is executable. Elsewhere (another
+machine, a cloud session, a broken link) the full gate runs at the push, as before, and the hook says why. History checks (the identity audit) stay
+in the push hook, since a tree id does not cover them.
 
-A PreToolUse hook on Bash. For a command that runs `gh pr merge` (as a command, not as text inside a quoted message):
+### 3. `hooks/merge-gate-guard`: the merge
 
-1. Find the repository: `-R/--repo`, else the directory the command runs in; and its local clone.
-2. Not opted in on the default branch as last fetched, nor in the pull request's head: allow.
-3. Ask GitHub for the pull request's head commit, fetch it, run `gate-pass check` on it.
-4. No pass: deny, and print the command of `.gate-at-merge` to run in a worktree of that branch.
-5. `--match-head-commit` must be given and equal the commit that was checked: otherwise a push between the check and the merge
-   slips in untested.
-6. Anything it cannot work out in an opted-in repository (no network, a command it cannot parse, two merges in one command): deny,
-   and say why.
+A PreToolUse hook on Bash, in Perl, on `Heavy::Classify` (which already finds a command inside `bash -c`, `$(...)`, loops, `env`, `heavy`, and
+ignores quoted text). It uses no network.
+
+1. The text holds no `merge`: exit 0 at once, no child process, no module loaded.
+2. For each `gh pr merge` (and `gh api .../pulls/N/merge`): the repository is `-R/--repo` or the URL, else the origin of the effective directory
+   (the hook's cwd, `cd` before it). Its clone is the current one if the origin matches, else one under `GATE_CLONES` (default `~/gits`).
+3. Opted in = `.gate-at-merge` is on the clone's `origin/HEAD` or in the commit to be merged. Not opted in: allow, silently. No clone here: allow, with a message.
+4. Opted in: `--match-head-commit` must be a literal 40-hex commit with a pass (`gate-pass check`, local). GitHub refuses the merge when the head is
+   another commit, so no lookup is needed. `--auto` is denied (a later push would be merged); `--disable-auto` is allowed.
+5. A repository given as a variable, or text that cannot be parsed: deny when the current repository, or an opted-in one named in the text, is opted
+   in; a variable as repository is always denied and asks for a literal.
+6. A denial (exit 2) prints the exact commands to run, and that they are two separate calls: the gate, then the merge.
+7. A failure after a merge was recognised denies; a failure before that allows.
 
 ## Limits
 
-- The merge is a squash onto a default branch that may have moved, so the merged tree can differ from the tested one. The same
-  holds with a gate at every push.
-- A merge in the browser, through `gh api`, or on another machine is not seen by the guard.
-- Ignored inputs of the gate (local databases) are not part of the tree id; the 7 days bound that.
+- The merge is a squash onto a default branch that may have moved, so the merged tree can differ from the tested one. The same holds
+  with a gate at every push. During the pilot the gate also runs on the default branch once a day.
+- Not seen: a merge in the browser, on another machine, or inside a script file.
+- A pull request built elsewhere (a cloud session) has no pass here, so it needs one full run on this machine before its merge.
+- Ignored inputs of the gate (local databases) are not part of the tree id; the 7 days bound that. An edit made and undone during the run is
+  not seen.
 
 ## Order of work
 
-1. `gate-pass` and its tests. 2. The guard and its tests. 3. A few pilot repositories, one after another. 4. After two days, count pushes, full runs, failures found
-only at the merge and red default branches, then decide on other repositories. Rollback: delete `.gate-at-merge`; the hook and the guard
-then behave as before.
+1. `gate-pass` and its tests. 2. The guard and its tests, wired. 3. The pilot repositories, one after another; each one's instructions (and the global ones)
+that say to push under `heavy` change with it, and its ignore patterns must cover linked `.venv` and `node_modules`. 4. After two days per repository, count pushes, full
+runs, failures found only at the merge and red default branches, then decide on others. Rollback: delete `.gate-at-merge`; the hook and the guard then
+behave as before.

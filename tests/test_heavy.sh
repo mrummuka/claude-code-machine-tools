@@ -236,7 +236,7 @@ hold "$T/hop.go" & until_started A
 job "$BIN" B 0.1 -w 4 & until_line 1
 for n in 1 2 3; do job "$BIN" "C$n" 0.1 -w 1; done        # each runs to its end while B waits
 check "narrow jobs that fit pass a waiting wide one" "$(started B)$(awk '/^C. end/' "$LOG" | wc -l | tr -d ' ')" 3
-case $("$BIN" --status) in *"next in line (passed 3 of 3 times): pid "*) ok "status says how often a job was passed" ;; *) bad "status passed: $("$BIN" --status | grep 'in line')" ;; esac
+case $("$BIN" --status) in *"next in line (passed 3x): pid "*) ok "status says how often a job was passed" ;; *) bad "status passed: $("$BIN" --status | grep 'in line')" ;; esac
 HEAVY_MAX_WAIT=1 job "$BIN" C4 0.1 -w 1; check "the fourth has to wait: a job is passed 3 times" "$?$(started C4)" 75
 touch "$T/hop.go"; wait
 check "the passed job runs when its units are free" "$([ -n "$(started B)" ] && echo yes)" yes
@@ -263,12 +263,31 @@ touch "$T/hopfits.go"; wait "$a"
 job "$BIN" C 0.1 -w 1; wait
 check "no pass when a job ahead fits as well" "$(overlap | cut -d' ' -f2)" order=A,B,C
 
-fresh hopwait                                              # a pass adds a third of HEAVY_MAX_WAIT to the passed job's wait
+fresh hopwait                                              # a pass adds the passing job's limit to the passed job's wait
 hold "$T/hopwait.go" & until_started A
-( HEAVY_MAX_WAIT=3 "$BIN" -w 4 60 true 2>"$T/hopwait.err"; echo $? >"$T/hopwait.rc" ) & until_line 1
-for n in 1 2 3; do job "$BIN" "C$n" 0 -w 1; done
-until [ -e "$T/hopwait.rc" ]; do sleep 0.1; done; touch "$T/hopwait.go"; wait
-check "a passed job waits longer before it gives up" "$(cat "$T/hopwait.rc") $(sed -n 's/.* after \([0-9]*\)s; giving up.*/\1/p' "$T/hopwait.err")" "75 6"
+( HEAVY_MAX_WAIT=1 "$BIN" -w 6 60 true 2>"$T/hopwait.err"; echo $? >"$T/hopwait.rc" ) & b=$!; until_line 1
+"$BIN" -w 1 40 sh -c 'echo "C start 1" >>"$1"; until [ -e "$2" ]; do sleep 0.1; done' sh "$LOG" "$T/hopwait.c" 2>/dev/null &
+until_started C; touch "$T/hopwait.go"; sleep 2            # past B's own HEAVY_MAX_WAIT: only the pass keeps it in line
+check "a passed job outwaits the job that passed it" "$(in_line)" 1
+touch "$T/hopwait.c"; wait
+check "... and then runs" "$(cat "$T/hopwait.rc")" 0
+
+fresh hopend                                               # without passes left it gives up, not before its own wait plus the limits
+hold "$T/hopend.go" & until_started A
+( HEAVY_MAX_WAIT=1 "$BIN" -w 4 60 true 2>"$T/hopend.err"; echo $? >"$T/hopend.rc" ) & b=$!; until_line 1
+for n in 1 2; do "$BIN" -w 1 1 true 2>/dev/null; done
+wait "$b"; touch "$T/hopend.go"; wait
+check "the longer wait ends too" "$(cat "$T/hopend.rc") $(perl -ne 'print $1 >= 3 ? "after 3 s or more" : "after $1 s" if / after (\d+)s; giving up/' "$T/hopend.err")" "75 after 3 s or more"
+
+fresh hopmany                                              # 4 units free, jobs of 5 and 6 wait: a 1-unit job passes both and takes one unit
+"$BIN" -w 2 60 sh -c 'echo "A start 0" >>"$1"; until [ -e "$2" ]; do sleep 0.1; done' sh "$LOG" "$T/hopmany.go" 2>/dev/null & until_started A
+job "$BIN" B 0.1 -w 5 & until_line 1
+job "$BIN" D 0.1 -w 6 & until_line 2
+"$BIN" -w 1 60 sh -c 'echo "C start 0" >>"$1"; until [ -e "$2" ]; do sleep 0.1; done' sh "$LOG" "$T/hopmany.go" 2>/dev/null & until_started C
+st=$("$BIN" --status)
+check "the passing job takes only its own units" "$(printf '%s' "$st" | sed -n 's/^heavy units: \([0-9]*\) of.*/\1/p')" 3
+check "every job it passed counts the pass" "$(printf '%s' "$st" | grep -c '(passed 1x): pid')" 2
+touch "$T/hopmany.go"; wait
 
 # A waiter killed with -9 leaves no ticket that blocks the line.
 fresh deadticket

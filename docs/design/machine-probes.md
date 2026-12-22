@@ -258,7 +258,7 @@ Admission (phase 3): the job first in line takes its units as today and then che
 `reserved <= headroom` (formula above). If it does not fit, it releases the units and waits,
 with the reason "this job reserves 4.0 GB and 2.1 GB is free for it (2 running jobs reserve 3.0
 GB more than they use)". It stays first in line, so a large job is not starved by small ones
-(the same rule as for units). A job with `reserved=0` skips the check.
+(for units, small jobs may pass it a limited number of times: the header of `bin/heavy`). A job with `reserved=0` skips the check.
 
 `headroom` subtracts only the unused part of running reservations, because `used` already
 includes what those jobs have allocated. A job that reserved 4 GB and uses 3 GB holds back 1 GB.

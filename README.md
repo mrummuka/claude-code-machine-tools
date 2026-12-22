@@ -39,8 +39,8 @@ heavy -w 1 120 python -m pytest tests/test_one_module.py
 ```
 
 Exit 142 means the time limit fired (a hang to fix, never a pass); exit 75 means the machine stayed busy for
-`HEAVY_MAX_WAIT` seconds (default 900); exit 76 means the job overran its width under `HEAVY_ENFORCE=kill`. Settings:
-`HEAVY_UNITS`, `HEAVY_DEFAULT_WIDTH`, `HEAVY_MAX_LOAD`, `HEAVY_MAX_MEM`, `HEAVY_MAX_WAIT`, `HEAVY_GRACE`, `HEAVY_DIR`, the
+`HEAVY_MAX_WAIT` seconds (default 900, plus the time limits of the jobs that passed it in line); exit 76 means the job overran its width under `HEAVY_ENFORCE=kill`. Settings:
+`HEAVY_UNITS`, `HEAVY_DEFAULT_WIDTH`, `HEAVY_MAX_LOAD`, `HEAVY_MAX_MEM`, `HEAVY_MAX_WAIT`, `HEAVY_MAX_HOPS`, `HEAVY_HOP_LIMIT`, `HEAVY_GRACE`, `HEAVY_DIR`, the
 ones for the gates below, and the ones for the measuring; the header of [`bin/heavy`](bin/heavy) documents each and the design (flock-based, so a
 killed job never leaves a stale unit).
 

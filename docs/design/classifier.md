@@ -104,7 +104,7 @@ Steps, applied repeatedly until the head is stable:
    thresholds and readings of the gates (`HEAVY_MAX_SWAPOUT`, `HEAVY_MAX_THERMAL`,
    `HEAVY_THERMAL_CALM`, `HEAVY_MIN_BATTERY`, `HEAVY_SWAP_SAMPLE`, `HEAVY_PROBE_FILE`,
    `HEAVY_PROBE_TTL`, `HEAVY_PROBE_TIMEOUT`, and the stubs `HEAVY_SYSCTL`, `HEAVY_VM_STAT`,
-   `HEAVY_NOTIFYUTIL`, `HEAVY_PMSET`, `HEAVY_OSASCRIPT`), `HEAVY_QUICK_MAX`, and the test-only
+   `HEAVY_NOTIFYUTIL`, `HEAVY_PMSET`, `HEAVY_OSASCRIPT`), `HEAVY_QUICK_MAX`, `HEAVY_MAX_HOPS`, `HEAVY_HOP_LIMIT`, and the test-only
    `HEAVY_PS` (the sampler's `ps`: a stub that fails turns measurement off),
    `HEAVY_TEST_NO_HELPER` (turns the throttle into `warn`), `HEAVY_TEST`, `HEAVY_TEST_NOW` and
    `HEAVY_TEST_QUICK_WALL` and `HEAVY_TEST_QUICK_CORES`, make the segment **not wrapped** (they leave the shared

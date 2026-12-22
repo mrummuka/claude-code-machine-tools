@@ -90,14 +90,21 @@ sub run {
     my $pass = "$dir/$tree";
     if (passed($pass)) { print "gate-pass: this tree has a pass already ($tree)\n"; return 0 }
 
-    my ($pid, $sig);
+    require POSIX;
+    my ($pid, $sig, $due);
     my %num = (HUP => 1, INT => 2, QUIT => 3, ALRM => 14, TERM => 15);
-    local @SIG{ keys %num } = (sub { $sig = shift; kill $sig, -$pid if $pid }) x keys %num;    # to the gate's whole group
+    local @SIG{ keys %num } = (sub { $sig = $due = shift }) x keys %num;    # noted here, sent on by the wait below
     my $start = time;
     $pid = fork // die "cannot fork: $!\n";
     unless ($pid) { setpgrp(0, 0); open STDIN, '<', '/dev/null' or exit 127; exec '/bin/sh', '-c', $cmd; exit 127 }
     setpgrp($pid, $pid);    # here too: a signal may come before the child has done it
-    waitpid $pid, 0;
+    # To the gate's whole group; heavy does not handle QUIT, so that goes on as TERM. The wait is polled: a signal that
+    # arrives before the pid is known, or just before a blocking wait, would not be sent on until the gate ended.
+    my $forward = sub { kill(($due eq 'QUIT' ? 'TERM' : $due), -$pid) if $due; undef $due };
+    until (waitpid $pid, POSIX::WNOHANG()) { $forward->(); select undef, undef, undef, 0.05 }
+    my $status = $?;
+    $forward->();    # the gate has ended; what it left in its group gets the signal too
+    $? = $status;
     my $rc = $? & 127 ? 128 + ($? & 127) : $? >> 8;
     if ($sig) { refuse("stopped by SIG$sig: nothing recorded"); return 128 + $num{$sig} }
     if ($rc == 75) { refuse('exit 75, the gate did not run: no record changed'); return $rc }

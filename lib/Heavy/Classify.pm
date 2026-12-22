@@ -189,6 +189,17 @@ sub moved {
     return $d->{s} =~ m{^/} ? apath('/', $d->{s}) : undef;
 }
 
+# What a subshell does to the directory and GH_REPO ends with it: ( ), a substitution, a stage of a pipeline and a
+# string that another process runs. apart() runs $code that way; child() is a command string run that way.
+sub apart {
+    my ($code) = @_;
+    my @was = @$C{qw(cwd gh_repo)};
+    my $r = $code->();
+    @$C{qw(cwd gh_repo)} = @was;
+    return $r;
+}
+sub child { my ($text) = @_; return apart(sub { string($text) }) }
+
 # --- rules layers ---------------------------------------------------------------------------------------------------
 # The rules layers of the current directory (the one the call started in when a cd led somewhere unknown). The trust list
 # holds real paths, so the directory is resolved through symlinks first.
@@ -238,7 +249,7 @@ sub known_head {
 # the aliases and path aliases, the tools that are refined or normalised), so a command added to one of them is in the prefilter
 # without a second list to keep. Left out: the commands that only change the shell's own state (`cd`, `export` ...): they are
 # light, and what follows them is matched on its own words.
-my %STATE_ONLY = map { $_ => 1 } qw(cd pushd popd shift export declare typeset set);
+my %STATE_ONLY = map { $_ => 1 } qw(cd pushd popd shift export declare typeset set unset);
 sub all_heads {
     return ((grep { !$STATE_ONLY{$_} } keys %STRUCT), keys %WRAP, keys %RUN, keys %ALIAS, keys %PATH_ALIAS, Heavy::Tools::heads(),
             qw(npm pnpm yarn bun npx bunx uvx python));
@@ -260,8 +271,13 @@ sub list {
     my ($l) = @_;
     my @r;
     my ($max, $run) = (0, 0);
+    my @was = @$C{qw(cwd gh_repo)};    # before this and-or list: `a && b &` runs all of it in a subshell
     for my $it (@{$l->{seq}}) {
         my $r = node($it->[0]);
+        if ($it->[1] ne '&&' && $it->[1] ne '||') {
+            @$C{qw(cwd gh_repo)} = @was if $it->[1] eq '&';
+            @was = @$C{qw(cwd gh_repo)};
+        }
         push @r, $r;
         $run += $r->{w};
         if ($it->[1] ne '&') { $max = $run if $run > $max; $run = 0 }
@@ -274,24 +290,35 @@ sub list {
 
 sub node {
     my ($n) = @_;
-    my @pre = map { list($_) } @{$n->{rsubs} || []};
+    my @pre = map { my $l = $_; apart(sub { list($l) }) } @{$n->{rsubs} || []};
     my $r;
     if ($n->{t} eq 'cmd') { $r = cmd($n) }
     elsif ($n->{t} eq 'pipe') {
-        my @p = map { node($_) } @{$n->{cmds}};
+        my @p = stages(@{$n->{cmds}});
         my $text = piped_script($n->{cmds});
-        $p[-1] = string($text) if defined $text;    # echo 'cmd' | bash: the script is the text that is piped in
+        $p[-1] = child($text) if defined $text;    # echo 'cmd' | bash: the script is the text that is piped in
         $r = seq(@p);
         my $w = 0;
         $w += $_->{w} for @p;
         $r->{w} = $w;
     }
     else {
-        my @save = @$C{qw(cwd gh_repo)};
-        $r = list($n->{body});
-        @$C{qw(cwd gh_repo)} = @save if $n->{sub};
+        $r = $n->{sub} ? apart(sub { list($n->{body}) }) : list($n->{body});
     }
     return @pre ? seq(@pre, $r) : $r;
+}
+
+# The stages of a pipeline. Each is a subshell, but zsh runs the last one in the current shell and bash does not: where
+# the two would differ, the directory and GH_REPO are not known, so that a merge after it is never judged by a guess.
+sub stages {
+    my @cmds = @_;
+    my $last = pop @cmds;
+    my @p = map { my $c = $_; apart(sub { node($c) }) } @cmds;
+    my @was = @$C{qw(cwd gh_repo)};
+    push @p, node($last);
+    $C->{cwd} = undef if ($C->{cwd} // "\0") ne ($was[0] // "\0");
+    $C->{gh_repo} = '$GH_REPO' if ($C->{gh_repo} // "\0") ne ($was[1] // "\0");    # no literal owner/repo
+    return @p;
 }
 
 # The script that a pipeline hands to a shell on its standard input, when the command before it only prints text that is
@@ -313,12 +340,12 @@ sub piped_script {
 sub cmd {
     my ($n) = @_;
     my @r;
-    for my $w (@{$n->{words}}, map { $_->[2] } @{$n->{assigns}}) { push @r, list($_) for @{$w->{subs}} }
+    for my $w (@{$n->{words}}, map { $_->[2] } @{$n->{assigns}}) { for my $l (@{$w->{subs}}) { push @r, apart(sub { list($l) }) } }
     unless (@{$n->{words}}) {    # NAME=value alone: remembered, and exported while `set -a` is on
         for (@{$n->{assigns}}) {
             if ($_->[0] eq 'GH_REPO') {    # exported already, or by `set -a`: what runs next has it
                 $C->{vars}{GH_REPO} = $_->[1];
-                $C->{gh_repo} = $_->[1] if $C->{allexport} || defined $C->{gh_repo};
+                $C->{gh_repo} = $_->[1] if $C->{allexport} || length($C->{gh_repo} // '');
             }
             next unless $_->[0] =~ /^HEAVY_/;
             $C->{vars}{$_->[0]} = $_->[1];
@@ -463,6 +490,12 @@ sub unwrap {
     while (@a) {
         my $s = $a[0]{s};
         if ($s eq '--') { shift @a; last }
+        if ($env && $s =~ /^(?:-u|--unset=?)(.*)\z/s) {    # env -u NAME
+            shift @a;
+            my $name = length $1 ? $1 : @a ? shift(@a)->{s} : '';
+            $st->{gh_repo} = '' if $name eq 'GH_REPO';    # '': unset, also the one the session has
+            next;
+        }
         if ($env && $s =~ /^(?:-C|--chdir=?)(.*)\z/s) {    # env -C DIR
             my $o = shift @a;
             $st->{chdir} = length $1 ? { s => $1, dyn => $o->{dyn} } : shift @a;

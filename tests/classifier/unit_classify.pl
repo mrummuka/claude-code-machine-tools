@@ -218,6 +218,13 @@ is(dirs('env -C "$X" gh pr view; gh pr view'), "-,$T", 'env -C to a variable: un
 is(dirs('cd sub && heavy 600 env -C deeper gh pr view; gh pr view'), "$T/sub/deeper,$T/sub", 'env -C under heavy');
 is(f0('GH_REPO=o/r gh pr view')->{gh_repo}, 'o/r', 'a finding has the GH_REPO it runs with');
 ok(!exists f0('gh pr view')->{gh_repo}, 'and none when there is none');
+is(dirs('x=$(cd sub && gh pr view); gh pr view'), "$T/sub,$T", 'a cd in a substitution applies inside it only');
+is(dirs('cd sub | gh pr view; gh pr view'), "$T,$T", 'a cd in a stage of a pipeline stays there');
+is(dirs('cd sub && gh pr view & gh pr view'), "$T/sub,$T", 'a cd in an & list stays there');
+is(dirs('cd sub; true && cd deeper & gh pr view'), "$T/sub", '... which starts after the last ; before it');
+is(dirs('true | cd sub; gh pr view'), '-', 'a cd in the last stage: not known (zsh moves, bash does not)');
+is(dirs('cd sub; true | cd .; gh pr view'), "$T/sub", '... unless both end in the same place');
+is(c('true | export GH_REPO=o/r; gh pr view')->{findings}[-1]{gh_repo}, '$GH_REPO', 'GH_REPO from the last stage: not known');
 require Heavy::Shape;
 local $ENV{HEAVY_STATE_DIR} = "$T/state";
 my $logged = Heavy::Shape::fields('gh pr view', cwd => "$T/a-private-dir", config_dir => "$T/cfg", units => 4);

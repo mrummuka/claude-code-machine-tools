@@ -38,12 +38,20 @@ $STRUCT{shift} = sub {
 $STRUCT{export} = $STRUCT{declare} = $STRUCT{typeset} = sub {
     my ($w, $st, $nh, $norm, $args) = @_;
     return undef if $nh ne 'export' && !grep { /^-[a-zA-Z]*x/ } @$args;
+    my $no = grep { $_ eq '-n' } @$args;    # export -n: not exported any more
     for (@$args) {
-        if (/^GH_REPO(?:=(.*))?\z/s) { $C->{gh_repo} = $1 // $C->{vars}{GH_REPO} }
+        if (/^GH_REPO(?:=(.*))?\z/s) { $C->{gh_repo} = $no ? '' : $1 // $C->{vars}{GH_REPO} }
         elsif (/^(HEAVY_\w+)=(.*)\z/s) { $C->{exported}{$1} = $2 }
         elsif (/^(HEAVY_\w+)\z/ && exists $C->{vars}{$1}) { $C->{exported}{$1} = $C->{vars}{$1} }
     }
     return res(mk('light', {}, "x:$nh", $norm, $st));
+};
+
+# `unset GH_REPO`: '' stands for unset, also over the one the session has. The rules decide the verdict.
+$STRUCT{unset} = sub {
+    my ($w, $st, $nh, $norm, $args) = @_;
+    if (grep { $_ eq 'GH_REPO' } @$args) { $C->{gh_repo} = ''; delete $C->{vars}{GH_REPO} }
+    return undef;
 };
 
 # `set -a` / `set -o allexport`: assignments from now on are exported; `+a` stops that (what was exported stays).
@@ -111,9 +119,7 @@ sub local_script {
     my $text = Heavy::Resolve::script_text($abs, $hook);
     return res(final(unk('x:local-script', $norm, $st, 'not a shell script, or not readable'), $norm)) unless defined $text;
     local $C->{script} = 1;
-    my $save = $C->{cwd};
-    my $r = string($text);
-    $C->{cwd} = $save;
+    my $r = child($text);
     return res(final(collapse($r, 'x:local-script', $norm, $st), $norm));
 }
 
@@ -221,7 +227,7 @@ $STRUCT{git} = sub {
         my @r = res(mk('light', {}, 'x:git-rebase', $norm, $st));
         for my $k (0 .. $#rest) {
             my $cmd = $rest[$k] =~ /^(?:-x|--exec)\z/ ? $rest[$k + 1] : $rest[$k] =~ /^--exec=(.*)\z/s ? $1 : $rest[$k] =~ /^-x(.+)\z/s ? $1 : next;
-            push @r, defined $cmd ? string($cmd) : res(unk('x:git-rebase', $norm, $st, 'no command after --exec'));
+            push @r, defined $cmd ? child($cmd) : res(unk('x:git-rebase', $norm, $st, 'no command after --exec'));
         }
         return @r > 1 ? seq(@r) : undef;
     }
@@ -233,7 +239,7 @@ $STRUCT{git} = sub {
         my ($k) = grep { $rest[$_] eq 'foreach' } 0 .. $#rest;
         my @c = grep { $_ ne '--recursive' } @rest[$k + 1 .. $#rest];
         return res(unk('x:git-submodule', $norm, $st, 'no command after foreach')) unless @c;
-        return seq(res(mk('light', {}, 'x:git-submodule', $norm, $st)), string(join ' ', @c));
+        return seq(res(mk('light', {}, 'x:git-submodule', $norm, $st)), child(join ' ', @c));
     }
     return undef unless $sub eq 'push' || $sub eq 'commit';
     return undef if grep { $_ eq '--no-verify' || ($sub eq 'commit' && $_ eq '-n') } @rest;    # push -n is --dry-run, which runs the hook
@@ -245,10 +251,7 @@ $STRUCT{git} = sub {
     my $text = Heavy::Resolve::script_text($h->{path}, 1);
     return res(final(unk('x:git-hook', $norm, $st, 'the hook is not a shell script'), $norm)) unless defined $text;
     return res(unk('x:git-hook', $norm, $st, 'a hook that starts a script')) if $C->{script};
-    my $save = $C->{cwd};
-    $C->{cwd} = $h->{root};
-    my $r = do { local $C->{script} = 1; string($text) };
-    $C->{cwd} = $save;
+    my $r = apart(sub { local $C->{cwd} = $h->{root}; local $C->{script} = 1; string($text) });
     my $f = collapse($r, 'x:git-hook', $norm, $st);
     $f->{note} = 'the hook could not be resolved: ' . ($f->{via} // 'unknown') if $f->{verdict} eq 'unknown';
     return res(final($f, $norm));
@@ -259,7 +262,7 @@ $STRUCT{trap} = sub {
     my ($w, $st, $nh, $norm, $args) = @_;
     my @a = grep { $_ !~ /^(?:-p|-l|--)\z/ } @$args;
     return undef unless @a >= 2 && length $a[0] && $a[0] ne '-';
-    return seq(res(mk('light', {}, 'x:trap', $norm, $st)), string($a[0]));
+    return seq(res(mk('light', {}, 'x:trap', $norm, $st)), child($a[0]));
 };
 
 # docker exec [options] CONTAINER COMMAND... (also podman, and `compose exec [options] SERVICE COMMAND...`): what it costs is
@@ -284,7 +287,7 @@ $STRUCT{python} = sub {
     my ($w, $st, $nh, $norm, $args) = @_;
     my ($i) = grep { $args->[$_] eq '-c' } 0 .. $#$args;
     return undef unless defined $i && $i < $#$args && !$w->[$i + 2]{dyn};
-    my @r = map { string($_) } Heavy::Resolve::python_c($args->[$i + 1]);
+    my @r = map { child($_) } Heavy::Resolve::python_c($args->[$i + 1]);
     return undef unless @r;
     $_->{via} = 'python -c' for map { @{$_->{f}} } @r;
     return seq(@r);
@@ -331,7 +334,7 @@ sub script_result {
     my @r;
     for my $n ($mgr eq 'npm' ? ("pre$name", $name, "post$name") : ($name)) {
         next unless defined $scripts->{$n} && !ref $scripts->{$n};
-        push @r, string($scripts->{$n});
+        push @r, child($scripts->{$n});
     }
     my $r = @r ? seq(@r) : undef;
     $C->{pkgres}{$key} = $r;
@@ -352,7 +355,7 @@ sub run_all {
     my $scripts = Heavy::Resolve::scripts_of($C->{cwd}) || {};
     my @r;
     for my $n (@names) {
-        if ($nh eq 'concurrently' && $n !~ /^(?:npm|pnpm|yarn|bun):/) { push @r, string($n); next }
+        if ($nh eq 'concurrently' && $n !~ /^(?:npm|pnpm|yarn|bun):/) { push @r, child($n); next }
         (my $s = $n) =~ s/^(?:npm|pnpm|yarn|bun)://;
         my @m = $s =~ /\*/ ? grep { Heavy::Rules::glob_match($s, $_) } sort keys %$scripts : ($s);
         for my $m (@m) { my $r = script_result($m, $C->{cwd}, 'npm'); push @r, $r if $r }

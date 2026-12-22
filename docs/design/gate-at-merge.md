@@ -38,7 +38,8 @@ time, the commit, the command and the seconds it took, written to a temporary fi
 - A failed command records nothing, removes a pass of the same tree, and passes its exit code through. Exit 75 (`heavy` found no room,
   the gate did not run) changes no record. Of two runs of one tree the last to finish wins; no lock.
 - `run` on a tree that has a pass says so and exits 0.
-- The gate runs in its own process group: a signal to `run` goes to the whole group, so nothing is left behind, and records nothing.
+- The gate runs in its own process group: HUP, INT, QUIT (sent on as TERM), ALRM or TERM to `run` goes to the whole group, and
+  records nothing. A SIGKILL to the caller's group does not reach it: the gate then lives on until its own limit.
   A `run` from inside a `run` of the same work tree is refused (an environment marker): a gate line that calls it would recurse.
 - A pass older than 7 days, dated in the future, empty or unreadable does not count.
 
@@ -80,7 +81,9 @@ ignores quoted text). It uses no network.
 1. The text holds no `merge`: exit 0 at once, no child process, no module loaded.
 2. For each `gh pr merge` (and `gh api .../pulls/N/merge`): the repository is `-R/--repo` or the URL, else the origin of the effective directory
    (the hook's cwd, `cd` and `env -C` before it). `GH_REPO` counts as `-R` where it is assigned before that `gh`, exported
-   earlier in the line, or set for the session. Through `gh api` only a `PUT` merges. Its clone is the current one if the origin matches, else one under `GATE_CLONES` (default `~/gits`).
+   earlier in the line, or set for the session, and not unset since. A `cd` or an export inside `( )`, a substitution, a
+   pipeline stage, a `&` list or a string that another process runs stays there; in the last stage of a pipeline, where zsh and
+   bash differ, the directory (or repository) is then unknown. Through `gh api` only a `PUT` merges. Its clone is the current one if the origin matches, else one under `GATE_CLONES` (default `~/gits`).
 3. Opted in = `.gate-at-merge` is on the clone's `origin/HEAD` (`origin/main` or `origin/master` where that is not set) or in the commit to be merged. Not opted in: allow, silently. No clone here: allow, with a message.
 4. Opted in: `--match-head-commit` must be a literal 40-hex commit with a pass (`gate-pass check`, local). GitHub refuses the merge when the head is
    another commit, so no lookup is needed. `--auto` is denied (a later push would be merged); `--disable-auto` is allowed. A merge through `gh api` is denied: it is done with `gh pr merge`. So is a merge in the same call as
@@ -93,7 +96,9 @@ ignores quoted text). It uses no network.
    `pr ... merge`, or `pulls/.../merge`). Cannot be parsed: a syntax the parser gives up on, `bash -c` and `eval` with a
    variable in the string, a command name that is a variable, a shell that reads its script from standard input.
 7. A denial (exit 2) prints the exact commands to run, and that they are two separate calls: the gate, then the merge.
-8. A failure after a merge was recognised denies, a git that fails or hangs included; a failure before that allows.
+8. A failure after a merge was recognised denies; a failure before that allows. A git that fails or hangs is one, exit 128 in a
+   work tree included (a broken global gitconfig, dubious ownership, an unreadable `.git/config`), and so is a `.git/config`
+   under `GATE_CLONES` that cannot be opened. A directory that is no repository is no failure.
 
 ## Limits
 
@@ -102,6 +107,9 @@ ignores quoted text). It uses no network.
 - Not seen: a merge in the browser or on another machine; inside a script file or an interpreter; through `curl` or a tool other
   than Bash; through a `gh` alias; behind a wrapper such as `ssh` or `tmux`. A pull request URL held in a variable is judged as
   the current repository's. A clone not fetched since its opt-in does not show it.
+- A `cd` or `export` under a condition (`if`, `&&`, `||`, a loop) is taken to happen.
+- Through GraphQL, `enablePullRequestAutoMerge` and a query read from a file are not seen.
+- A `git show` that fails on a pushed commit reads as no `deploys:` line there.
 - The files tested can differ from the commit where git does not say so: files hidden by `info/exclude`, `core.fileMode=false`,
   clean and smudge filters, a case-only rename, assume-unchanged inside a submodule.
 - A pull request built elsewhere (a cloud session) has no pass here, so it needs one full run on this machine before its merge.

@@ -573,6 +573,7 @@ history checks run for a `skip` too, except deletes only:
 
 ```sh
 in=$(cat)
+[ -n "$1" ] && [ -z "$in" ] && exit 0    # nothing to push
 v=$(printf '%s\n' "$in" | gate-pass push "$1") || v=full
 [ "$v" = "skip: deletes only" ] && exit 0
 run_history_checks || exit 1    # author identity and the like: a tree id does not cover them

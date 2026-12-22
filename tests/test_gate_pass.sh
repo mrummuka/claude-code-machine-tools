@@ -88,10 +88,12 @@ reset; gate 'kill -TERM $$'; run; check "a gate that was killed: 128+signal" "$r
 reset; rm -f "$T/got"; gate "trap 'echo got >$T/got; exit 0' TERM; kill -TERM \$PPID; for i in \$(seq 100); do sleep 0.1; done"
 run; check "gate-pass killed: the gate got the signal" "$(cat "$T/got" 2>/dev/null)" got; check "gate-pass killed: 128+signal" "$rc" 143; check "gate-pass killed: nothing recorded" "$(recorded)" no
 # the signal goes to the gate's whole process group: a child of the gate that is still running gets it too
-for s in TERM INT HUP ALRM; do
-  reset; rm -f "$T/grand"
-  gate "trap 'exit 0' $s; GP=\$PPID sh -c 'trap \"echo got >$T/grand; exit 0\" $s; kill -$s \$GP; for i in \$(seq 100); do sleep 0.1; done'"
-  run; check "SIG$s to gate-pass: a child of the gate gets the signal" "$(cat "$T/grand" 2>/dev/null)" got; check "SIG$s: nothing recorded" "$(recorded)" no
+# The child is perl: it has its handler before it sends the signal, and waits for it, for at most 10 s.
+for s in TERM:TERM INT:INT HUP:HUP ALRM:ALRM QUIT:TERM; do
+  sent=${s%:*} got=${s#*:}; reset; rm -f "$T/grand"
+  printf '%s\n' "\$SIG{$got} = sub { open my \$h, '>', '$T/grand'; print \$h 'got'; close \$h; exit 0 }; kill '$sent', \$ENV{GP}; select undef, undef, undef, 0.05 for 1 .. 200;" >"$T/grand.pl"
+  gate "trap 'exit 0' $got; GP=\$PPID perl $T/grand.pl"
+  run; check "SIG$sent to gate-pass: a child of the gate gets SIG$got" "$(cat "$T/grand" 2>/dev/null)" got; check "SIG$sent: nothing recorded" "$(recorded)" no
 done
 # a gate line that runs gate-pass run again: refused, not repeated without end (the marker file stops the test's own recursion)
 reset; rm -f "$T/deep" "$T/inner"; gate "[ -e $T/deep ] && exit 9; : >$T/deep; \"$P\" run >$T/inner 2>&1; echo \$? >>$T/inner"
@@ -217,5 +219,20 @@ git tag -a -m t2 v2
 verdict "the default branch, every commit passed" skip "$(line refs/heads/passed "$P1" refs/heads/main)"
 verdict "an annotated tag of a passed commit, and a delete" skip "$(line refs/tags/v2 "$(git rev-parse v2)" refs/tags/v2)" "$DEL"
 verdict "one passed and one not, to the default branch" full "$(line refs/heads/passed "$P1" refs/heads/main)" "$(line refs/heads/feature "$F" refs/heads/feature2)"
+
+# --- the README's pre-push hook, on real pushes ----------------------------------------------------------------------
+repo h
+mkdir .githooks
+{ echo '#!/bin/sh'
+  echo "log() { echo \"\$1\" >>$T/hooklog; }"
+  echo 'log called; run_history_checks() { log history; }; run_quick_checks() { log quick; }; run_full_gate() { log full; }'
+  awk '/^A hook treats/ { f = 1 } f && /^```sh$/ { g = 1; next } g && /^```$/ { exit } g' "$R/README.md"
+} >.githooks/pre-push; chmod +x .githooks/pre-push
+git config core.hooksPath .githooks; git add -A; git commit -qm hook; PATH="$R/bin:$PATH" git push -q origin main 2>/dev/null
+logged() { tr '\n' ' ' <"$T/hooklog"; rm -f "$T/hooklog"; }
+check "README hook: a push of the default branch runs the full gate" "$(logged)" "called history full "
+PATH="$R/bin:$PATH" git push -q origin main 2>/dev/null; check "README hook: a push with nothing to send runs nothing" "$(logged)" "called "
+gate 'exec sh .githooks/pre-push'; out=$(PATH="$R/bin:$PATH" "$P" run 2>&1); check "README hook as the gate line: passes" $? 0
+check "README hook as the gate line: the full gate runs" "$(logged)" "called history full "
 
 echo "$pass passed, $fail failed"; [ $fail = 0 ]

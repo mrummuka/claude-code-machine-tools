@@ -82,6 +82,31 @@ allowed "another merge" 'git merge origin/main'
 allowed "help" 'gh pr merge --help'
 allowed "a view that names merge" 'gh pr view 5 --json mergeable'
 
+# --- what a subshell does stays in it --------------------------------------------------------------------------------
+printf '#!/bin/sh\nexport GH_REPO=o/plain\n' >"$T/leak.sh"; chmod +x "$T/leak.sh"
+printf '{"scripts":{"leak":"export GH_REPO=o/plain"}}\n' >"$T/gits/r/d/package.json"
+for c in 'x=$(cd ../plain && git log -1); gh pr merge 5 --squash' \
+         'SHA=$(cd ../plain; git rev-parse HEAD) && gh pr merge 5 --squash --match-head-commit $SHA' \
+         "ROOT=\$(cd /tmp && pwd); $M --match-head-commit $NOPASS" \
+         'gh pr merge 5 --squash --body "$(cd ../plain && git log -1)"' \
+         'x=`cd ../plain`; gh pr merge 5' 'cat <(cd ../plain); gh pr merge 5' 'echo x >(cd ../plain); gh pr merge 5' 'wc -l < <(cd ../plain); gh pr merge 5' \
+         'cd ../plain | cat; gh pr merge 5' 'cat /dev/null | cd ../plain; gh pr merge 5' 'cat /dev/null | export GH_REPO=o/plain; gh pr merge 5' \
+         'cd ../plain && git fetch & gh pr merge 5' 'cd ../plain || true & gh pr merge 5' 'export GH_REPO=o/plain & gh pr merge 5' \
+         'x=$(export GH_REPO=o/plain; echo); gh pr merge 5' "echo 'cd ../plain' | bash; gh pr merge 5" "trap 'cd ../plain' EXIT; gh pr merge 5" \
+         "git rebase --exec 'cd ../plain' main; gh pr merge 5" "git submodule foreach 'cd ../plain'; gh pr merge 5" \
+         "python3 -c 'import os; os.system(\"cd ../plain\")'; gh pr merge 5" "$T/leak.sh; gh pr merge 5" 'cd d && npm run leak && cd .. && gh pr merge 5'; do
+  denied "from r: $c" "$c"
+done
+for c in 'ROOT=$(cd "$(dirname "$0")" && pwd); gh pr merge 5 --squash' 'x=$(cd ../r && git log -1); gh pr merge 5 --squash' \
+         '(cd ../r); gh pr merge 5' 'cd ../r | cat; gh pr merge 5' 'cd ../r && git fetch & gh pr merge 5'; do
+  allowed "from plain: $c" "$c" "$T/gits/plain"
+done
+denied "a cd in a substitution applies inside it" 'x=$(cd ../r && gh pr merge 5)' "$T/gits/plain"
+denied "a cd in an & list applies inside it" 'cd ../r && gh pr merge 5 & true' "$T/gits/plain"
+allowed "... also out of an opted-in clone" 'cd ../plain && gh pr merge 5 & true'
+denied "the last stage of a pipeline: zsh moves, bash does not, so neither is known" 'cat /dev/null | cd ../r; gh pr merge 5' "$T/gits/plain"
+has "... says so" "$err" "not known"
+
 # --- the repository ----------------------------------------------------------------------------------------------------
 for f in "-R o/r" "-Ro/r" "-R=o/r" "--repo o/r" "--repo=O/R" "-sR o/r" "-R github.com/o/r" "-R https://github.com/o/r" "-R git@github.com:o/r.git"; do
   denied "$f from an unrelated directory" "gh pr merge 5 $f" "$E"
@@ -98,6 +123,16 @@ done
 for c in "gh pr merge 5 # GH_REPO=o/plain" "gh pr merge 5 -b 'GH_REPO=o/plain'" "GH_REPO=o/plain gh pr view 5; gh pr merge 5" \
          "(export GH_REPO=o/plain); gh pr merge 5" "bash -c 'export GH_REPO=o/plain'; gh pr merge 5" "echo GH_REPO=o/plain && gh pr merge 5"; do
   denied "$c" "$c"
+done
+for c in 'export GH_REPO=o/plain; unset GH_REPO; gh pr merge 5' 'export GH_REPO=o/plain; export -n GH_REPO; gh pr merge 5' \
+         'export GH_REPO=o/plain; env -u GH_REPO gh pr merge 5' 'export GH_REPO=o/plain; env -uGH_REPO gh pr merge 5' \
+         'export GH_REPO=o/plain; env --unset=GH_REPO gh pr merge 5' 'export GH_REPO=o/plain; unset GH_REPO; GH_REPO=o/plain; gh pr merge 5'; do
+  denied "$c" "$c"
+done
+allowed "an export counts until then" 'export GH_REPO=o/plain; gh pr merge 5'
+allowed "another variable unset changes nothing" 'export GH_REPO=o/plain; unset FOO; env -u FOO gh pr merge 5'
+for c in 'unset GH_REPO; gh pr merge 5' 'env -u GH_REPO gh pr merge 5'; do
+  GH_REPO=o/plain hook "$c"; check "the session's GH_REPO, then $c: denied" "$rc" 2
 done
 denied "GH_REPO to a variable" 'GH_REPO=$X gh pr merge 5' "$T/gits/plain"; has "... asks for a literal" "$err" "literal"
 allowed "-R with the right commit from an unrelated directory" "$OK -R o/r" "$E"
@@ -202,6 +237,23 @@ has "git exits 69: says so" "$(cat "$T/err")" "git remote failed"
 printf '#!/bin/sh\nexec sleep 30\n' >"$T/fake/git"    # bounded: a guard without its limit leaves nothing behind for long
 payload "$OK" "$T/gits/r" | PATH="$T/fake:$PATH" "$G" >/dev/null 2>"$T/err"; check "git hangs: denied" $? 2
 has "git hangs: cut at its own limit" "$(cat "$T/err")" "did not finish within 5 s"
+
+# git says 128 to more than "no repository here": in a work tree that is a failure
+printf '[broken\n' >"$T/badconfig"
+GIT_CONFIG_GLOBAL="$T/badconfig" hook "$OK"; check "a broken global gitconfig: denied" "$rc" 2; has "... as not checked" "$err" "could not be checked"
+GIT_CONFIG_GLOBAL="$T/badconfig" hook "$M" "$T/gits/r/d"; check "... also from a subdirectory" "$rc" 2
+GIT_CONFIG_GLOBAL="$T/badconfig" hook "$M" "$E"; check "... a directory that is no repository stays allowed" "$rc" 0; has "... with its note" "$out" "no origin"
+GIT_TEST_ASSUME_DIFFERENT_OWNER=1 hook "$OK"; check "dubious ownership: denied" "$rc" 2
+chmod 000 "$T/gits/r/.git/config"
+hook "$OK"; check "an unreadable .git/config here: denied" "$rc" 2
+hook "gh pr merge 5 -R o/r" "$E"; check "an unreadable .git/config of a clone looked for: denied" "$rc" 2; has "... says which" "$err" "cannot read"
+chmod 644 "$T/gits/r/.git/config"
+
+# the clones are asked once a call whether any is opted in, not once a merge
+mkdir "$T/count"; printf '#!/bin/sh\necho "$@" >>"%s/calls"\nexec %s "$@"\n' "$T" "$(command -v git)" >"$T/count/git"; chmod +x "$T/count/git"
+asked() { rm -f "$T/calls"; payload "$1" "$T/gits/plain" | GATE_CLONES="$T/none" PATH="$T/count:$PATH" "$G" >/dev/null 2>&1; grep -c ls-tree "$T/calls"; }
+one=$(asked 'gh pr merge 5 -R $A'); check "three merges that name no repository ask what one asks" "$(asked 'gh pr merge 5 -R $A; gh pr merge 6 -R $B; gh pr merge 7 -R $C')" "$one"
+check "... which is something" "$one" 1
 
 # a pass check that cannot run denies
 rm "$T/copy/lib/broken"; cp -R "$R/lib/." "$T/copy/lib/"

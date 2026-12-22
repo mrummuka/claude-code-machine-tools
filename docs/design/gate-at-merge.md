@@ -42,7 +42,7 @@ time, the commit, the command and the seconds it took, written to a temporary fi
 
 ### 2. The repository's opt-in and its pre-push hook
 
-Opted in = a tracked file `.gate-at-merge` whose one line runs the full gate, for example `env -u SKIP_SLOW heavy -w 3 1500 bash scripts/pre-push.sh`.
+Opted in = a tracked file `.gate-at-merge` whose one line (the first that is not a comment; `#` starts a comment line) runs the full gate, for example `env -u SKIP_SLOW heavy -w 3 1500 bash scripts/pre-push.sh`.
 The line unsets every variable that weakens that gate (dry run, allowed skips): a run with an escape hatch must never record.
 
 | pushed | runs |
@@ -50,6 +50,17 @@ The line unsets every variable that weakens that gate (dry run, allowed skips): 
 | deletes only | nothing |
 | every updated remote ref is a branch (`refs/heads/*`), none of them the default branch or a branch that deploys | the quick checks (identity audit, validators: seconds), then one line that says `gate-pass run` before the merge |
 | anything else: the default branch (also as `feature:main`), a tag, input it cannot read, no `origin/HEAD` | the full gate, unless every pushed commit has a pass |
+
+That table has one owner, so the repositories' hooks do not each copy it:
+
+    gate-pass push [<remote>]      reads git's pre-push lines on stdin; prints one line, `skip: why`, `quick: why` or `full: why`; exit 0
+
+`skip`: deletes only, or every pushed commit has a pass. `quick`: the second row, and only when the merge guard is live. `full`:
+everything else, any doubt or error included (still exit 0, with `full: ...`). A hook that gets no output or a non-zero exit must
+treat it as full. `full` also when the remote is not `origin` (the guard knows a clone by its origin), and when
+`.gate-at-merge` is neither on `origin/HEAD` nor in every pushed commit (not opted in: the guard would not stand behind a
+quick push). Branches that deploy are further lines `deploys: <branch>` in `.gate-at-merge`, on the default branch or in a
+pushed commit.
 
 The quick path is taken only where the merge guard is live: the settings file names it and its target is executable. Elsewhere (another
 machine, a cloud session, a broken link) the full gate runs at the push, as before, and the hook says why. History checks (the identity audit) stay
@@ -62,12 +73,15 @@ ignores quoted text). It uses no network.
 
 1. The text holds no `merge`: exit 0 at once, no child process, no module loaded.
 2. For each `gh pr merge` (and `gh api .../pulls/N/merge`): the repository is `-R/--repo` or the URL, else the origin of the effective directory
-   (the hook's cwd, `cd` before it). Its clone is the current one if the origin matches, else one under `GATE_CLONES` (default `~/gits`).
-3. Opted in = `.gate-at-merge` is on the clone's `origin/HEAD` or in the commit to be merged. Not opted in: allow, silently. No clone here: allow, with a message.
+   (the hook's cwd, `cd` and `env -C` before it). `GH_REPO` counts as `-R`. Through `gh api` only a `PUT` merges. Its clone is the current one if the origin matches, else one under `GATE_CLONES` (default `~/gits`).
+3. Opted in = `.gate-at-merge` is on the clone's `origin/HEAD` (`origin/main` or `origin/master` where that is not set) or in the commit to be merged. Not opted in: allow, silently. No clone here: allow, with a message.
 4. Opted in: `--match-head-commit` must be a literal 40-hex commit with a pass (`gate-pass check`, local). GitHub refuses the merge when the head is
-   another commit, so no lookup is needed. `--auto` is denied (a later push would be merged); `--disable-auto` is allowed.
+   another commit, so no lookup is needed. `--auto` is denied (a later push would be merged); `--disable-auto` is allowed. A merge through `gh api` is denied: it is done with `gh pr merge`. So is a merge in the same call as
+   `gate-pass run`: after `;` it would run also when the gate fails and removes the pass the hook has just seen.
 5. A repository given as a variable, or text that cannot be parsed: deny when the current repository, or an opted-in one named in the text, is opted
-   in; a variable as repository is always denied and asks for a literal.
+   in; a variable as repository is always denied and asks for a literal, as is a directory that is one (`cd "$D"`) with no `-R`.
+   "Cannot be parsed" also covers `bash -c` and `eval` with a variable in the string, and applies only to text that reads like a
+   pull request merge (`gh` with `pr ... merge`, or `pulls/.../merge`).
 6. A denial (exit 2) prints the exact commands to run, and that they are two separate calls: the gate, then the merge.
 7. A failure after a merge was recognised denies; a failure before that allows.
 

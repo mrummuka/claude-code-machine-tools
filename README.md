@@ -11,6 +11,8 @@ stepping on each other. Plain Perl and bash using only what macOS ships (the hoo
 | [`hooks/junk-identity-guard.sh`](hooks/junk-identity-guard.sh) | A Claude Code `PreToolUse` / `PostToolUse` hook that blocks a `git push` carrying commits by a throwaway identity such as `t@t` (usually made by a test that ran git inside a pre-push hook, where `GIT_DIR` points at the real repository). |
 | [`bin/repo-sync`](bin/repo-sync) | Keeps every repo's **main checkout** current: fetches `origin` and fast-forwards the default branch, and only when that is provably safe (clean tracked files, nothing ahead, no merge or rebase running, no untracked file in the way). Otherwise it changes nothing and says why. Needed because a repo's `core.hooksPath` can point into its main checkout, so every push from every worktree runs whatever hooks that stale checkout holds. |
 | [`bin/worktree-new`](bin/worktree-new) | Makes a git worktree that is ready to use: `worktree-new <repo> <name> [ref]` fetches `origin` and creates `~/gits/worktrees/<repo>/<name>` on a new branch, then links the main checkout's `.venv` and `node_modules` into it (only when the dependency manifests are identical; never `.env`). `worktree-new --link` does the linking alone, for a worktree somebody else made. |
+| [`bin/gate-pass`](bin/gate-pass) | Runs a repository's full gate once and remembers which tree passed, so a push to a branch can stay quick: `gate-pass run` before the merge, `gate-pass push` tells a pre-push hook what it still has to run. |
+| [`hooks/merge-gate-guard`](hooks/merge-gate-guard) | A Claude Code `PreToolUse` hook that denies a `gh pr merge` of an opted-in repository whose head has no such pass. |
 | [`hooks/repo-sync-session.sh`](hooks/repo-sync-session.sh) | A Claude Code `SessionStart` hook that runs `repo-sync --repo "$PWD" --quiet` (20 s limit, at most 3 lines of output, never fails the session). |
 | [`agents/implementer.md`](agents/implementer.md), [`agents/reviewer.md`](agents/reviewer.md) | Two subagent definitions that use the tools above: a cost-conscious implementer and an independent reviewer. They are opinionated; edit them to taste. |
 
@@ -552,6 +554,36 @@ installs, workspace links). They do not see an editable install made another way
 symlinks deeper than three levels in `node_modules`, or a monorepo's sub-packages (only the repo's top directory is looked at): build the
 worktree's own copy there. Test: `tests/test_worktree_new.sh`.
 
+## The full gate once, before the merge
+
+A repository opts in with a tracked file `.gate-at-merge`: the first line that is not a comment is the command of its full
+gate, with its own time limit and nothing that weakens it (`heavy -w 3 1500 bash scripts/pre-push.sh`); `deploys: <branch>`
+lines name further branches whose push still needs the gate. The design is
+[`docs/design/gate-at-merge.md`](docs/design/gate-at-merge.md).
+
+```
+gate-pass run                  run the gate on a work tree equal to HEAD; exit 0 records HEAD's tree for 7 days
+gate-pass check [<commit>]     exit 0 when the commit's tree has a pass, 1 when not, 2 on an error
+gate-pass push [<remote>]      in a pre-push hook, with git's lines on stdin: prints `skip: why`, `quick: why` or `full: why`
+```
+
+A hook treats everything but `skip:` and `quick:` with exit 0 as `full` (no output, another exit code, no `gate-pass`):
+
+```sh
+in=$(cat)
+case $(printf '%s\n' "$in" | gate-pass push "$1") in
+  skip:*) exit 0 ;;
+  quick:*) run_quick_checks; echo "before the merge: gate-pass run" >&2 ;;
+  *) run_full_gate ;;
+esac
+```
+
+`quick` is answered only where `hooks/merge-gate-guard` is wired in `~/.claude/settings.json` and executable. The guard looks
+at every Bash call of a session, does nothing unless the text holds `merge`, and uses no network. It looks for clones of a
+repository named by `-R` under `GATE_CLONES` (default `~/gits`). It does not see a merge made in a browser, on another
+machine, inside a script file or through GraphQL. `GATE_SETTINGS` and `GATE_GUARD` point `gate-pass push` at another settings
+file and hook (tests).
+
 ## Install
 
 ```
@@ -583,6 +615,14 @@ To wire the identity hook, add this to `~/.claude/settings.json` (it needs `jq`)
 }
 ```
 
+To wire the merge guard (only needed where a repository has `.gate-at-merge`):
+
+```json
+"hooks": {
+  "PreToolUse":  [{"matcher": "Bash", "hooks": [{"type": "command", "command": "~/.claude/hooks/merge-gate-guard", "timeout": 30}]}]
+}
+```
+
 ## Tests
 
 ```
@@ -609,7 +649,9 @@ nothing and leaks no command text; `tests/doctor/unit_transcript.pl` holds the t
 and to a speed budget. `tests/test_probe.sh` (about 1.5 minutes) runs the unit tests of the probe parsers and the gate decisions (`tests/probe/`, against
 real recorded output of `pmset`, `notifyutil`, `vm_stat` and `sysctl` in `tests/probe/fixtures/` and synthetic variants of it),
 counts the commands a start runs, walks the hysteresis and battery sequences, checks the failure of each probe (one warning, the
-other gates still work) and the `--status` and doctor lines, and reads the live machine once. `tests/test_job.sh` (about 1.5 minutes) runs the job events: their order, the exact fields of each record, that nothing but the design's records is written on the fast path and no command text anywhere, the nested-call records, the failing sampler and the missing throttle helper, a log that cannot be written, and twelve heavies appending at once. `tests/test_mine.sh` needs `node`. `tests/test_repo_sync.sh` (about 4 minutes, one core: `heavy -w 1 600 bash tests/test_repo_sync.sh`) builds real repositories in a temp directory (with no `GIT_*` variable of the caller's) and covers every skip reason, the worktree resolution, `--all`, `--dry-run`, `--quiet`, a fetch that blocks (also one that ignores TERM, ten runs each), a merge that must never be signalled, ignored files and symlinks in the way, `core.sshCommand`, signals to the process group, and the `SessionStart` hook; run it under `heavy` like any suite (only `heavy`'s own tests are run directly). `tests/test_worktree_new.sh` (about 15 seconds, light) builds real repositories and worktrees in a temp directory and covers both modes: identical and differing manifests of each kind, existing targets, a missing or dangling main directory, an unwritable worktree, the refusals (each leaves the repo as it was), the default ref, a fetch that hangs and a TERM, INT or HUP during it (nothing left running), and a caller's `GIT_*` variables.
+other gates still work) and the `--status` and doctor lines, and reads the live machine once. `tests/test_job.sh` (about 1.5 minutes) runs the job events: their order, the exact fields of each record, that nothing but the design's records is written on the fast path and no command text anywhere, the nested-call records, the failing sampler and the missing throttle helper, a log that cannot be written, and twelve heavies appending at once. `tests/test_mine.sh` needs `node`. `tests/test_repo_sync.sh` (about 4 minutes, one core: `heavy -w 1 600 bash tests/test_repo_sync.sh`) builds real repositories in a temp directory (with no `GIT_*` variable of the caller's) and covers every skip reason, the worktree resolution, `--all`, `--dry-run`, `--quiet`, a fetch that blocks (also one that ignores TERM, ten runs each), a merge that must never be signalled, ignored files and symlinks in the way, `core.sshCommand`, signals to the process group, and the `SessionStart` hook; run it under `heavy` like any suite (only `heavy`'s own tests are run directly). `tests/test_worktree_new.sh` (about 15 seconds, light) builds real repositories and worktrees in a temp directory and covers both modes: identical and differing manifests of each kind, existing targets, a missing or dangling main directory, an unwritable worktree, the refusals (each leaves the repo as it was), the default ref, a fetch that hangs and a TERM, INT or HUP during it (nothing left running), and a caller's `GIT_*` variables. `tests/test_gate_pass.sh` and `tests/test_merge_gate_guard.sh` (seconds each) build throwaway
+clones with their own `HOME`: every refusal of `gate-pass run`, every row of the push table, and the guard's decisions over
+hook payloads.
 
 ## Known limits
 

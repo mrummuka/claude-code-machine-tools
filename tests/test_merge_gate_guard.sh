@@ -135,7 +135,8 @@ for c in 'export GH_REPO=o/plain; unset GH_REPO; gh pr merge 5' 'export GH_REPO=
 done
 allowed "an export counts until then" 'export GH_REPO=o/plain; gh pr merge 5'
 allowed "another variable unset changes nothing" 'export GH_REPO=o/plain; unset FOO; env -u FOO gh pr merge 5'
-for c in 'unset GH_REPO; gh pr merge 5' 'env -u GH_REPO gh pr merge 5'; do
+denied "export -n of a shell variable" 'GH_REPO=o/plain; export GH_REPO; export -n GH_REPO; gh pr merge 5'
+for c in 'unset GH_REPO; gh pr merge 5' 'env -u GH_REPO gh pr merge 5' 'export -n GH_REPO; gh pr merge 5'; do
   GH_REPO=o/plain hook "$c"; check "the session's GH_REPO, then $c: denied" "$rc" 2
 done
 denied "GH_REPO to a variable" 'GH_REPO=$X gh pr merge 5' "$T/gits/plain"; has "... asks for a literal" "$err" "literal"

@@ -12,7 +12,8 @@
 #   $r->{findings}                                                      one per simple command, each with verdict, width, mem,
 #                                                                       limit, reason, cmd (normalised) and, where they apply:
 #                                                                       has_limit, overrides, advice, inner/declared_width/quick
-#                                                                       (under heavy), ignored (untrusted rules that would loosen)
+#                                                                       (under heavy), ignored (untrusted rules that would loosen),
+#                                                                       dir (where it runs, undef when not known; never logged)
 # The width of a list is the largest of its parts, a pipeline's is the sum (they run together), capped at the units.
 package Heavy::Classify;
 use strict;
@@ -118,7 +119,7 @@ sub seq { my @r = @_; my $w = 0; $w = $_->{w} > $w ? $_->{w} : $w for @r; return
 
 sub mk {
     my ($verdict, $h, $reason, $norm, $st) = @_;
-    my %f = (verdict => $verdict, reason => $reason, cmd => $norm);
+    my %f = (verdict => $verdict, reason => $reason, cmd => $norm, dir => $C->{cwd});
     $f{words} = [@$WORDS] if $WORDS;
     $f{at} = [@$AT] if $AT;
     if (my $d = $DEF{$verdict}) {
@@ -167,7 +168,7 @@ sub summary {
 sub collapse {
     my ($r, $reason, $norm, $st) = @_;
     my $s = summary($r);
-    my %f = (verdict => $s->{verdict}, reason => $reason, cmd => $norm, via => $s->{reason});
+    my %f = (verdict => $s->{verdict}, reason => $reason, cmd => $norm, dir => $C->{cwd}, via => $s->{reason});
     $f{words} = [@$WORDS] if $WORDS;
     $f{at} = [@$AT] if $AT;
     @f{qw(width mem limit advice)} = @$s{qw(width mem limit advice)} if $DEF{$s->{verdict}};
@@ -175,6 +176,14 @@ sub collapse {
     $f{has_limit} = 1 if $st && $st->{limit};
     $f{overrides} = [ @{$st->{over}} ] if $st && @{$st->{over}};
     return \%f;
+}
+
+# The current directory after a cd to the word $d: undef when it cannot be named.
+sub moved {
+    my ($d) = @_;
+    return undef if $d->{dyn};
+    return apath($C->{cwd}, $d->{s}) if defined $C->{cwd};
+    return $d->{s} =~ m{^/} ? apath('/', $d->{s}) : undef;
 }
 
 # --- rules layers ---------------------------------------------------------------------------------------------------
@@ -312,7 +321,10 @@ sub cmd {
     if (@{$n->{words}}) {
         my $st = { over => [], limit => 0, forge => 0, heredoc => $n->{heredoc} };
         note_assign($st, $_->[0], $_->[1]) for @{$n->{assigns}};
+        my $save = $C->{cwd};
+        local $C->{moved};    # set by `env -C`: the directory of this command only
         push @r, simple(subst_params($n->{words}), $st);
+        $C->{cwd} = $save if $C->{moved};
     }
     return @r ? seq(@r) : res();
 }
@@ -355,6 +367,7 @@ sub simple {
             if ($base eq 'command' && @$w > 1 && $w->[1]{s} =~ /^-[vV]$/) { return res(mk('light', {}, 'x:command-v', join(' ', map { $_->{s} } @$w), $st)) }
             $st->{limit} = 1 if $wr->{limit};
             $w = unwrap($w, $wr, $st);
+            if (my $d = delete $st->{chdir}) { $C->{cwd} = moved($d); $C->{moved} = 1 }
             next;
         }
         return heavy_wrapper($w, $st) if $name eq 'heavy' || is_heavy_path($name);
@@ -442,6 +455,11 @@ sub unwrap {
     while (@a) {
         my $s = $a[0]{s};
         if ($s eq '--') { shift @a; last }
+        if ($env && $s =~ /^(?:-C|--chdir=?)(.*)\z/s) {    # env -C DIR
+            my $o = shift @a;
+            $st->{chdir} = length $1 ? { s => $1, dyn => $o->{dyn} } : shift @a;
+            next;
+        }
         if ($env && $s =~ /^(?:-S|--split-string)(?:=(.*))?\z|^-S(.+)\z/s) {    # env -S 'words': the words are the command
             shift @a;
             my $str = defined $1 ? $1 : defined $2 ? $2 : @a ? shift(@a)->{s} : '';

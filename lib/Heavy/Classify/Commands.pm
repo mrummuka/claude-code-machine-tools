@@ -19,9 +19,7 @@ $STRUCT{cd} = $STRUCT{pushd} = sub {
     if (!defined $d) { $C->{cwd} = $ENV{HOME} if $nh eq 'cd' && defined $ENV{HOME} }
     else {
         $d = expand_home($d) // $d;
-        if ($d->{dyn} || $d->{s} eq '-') { $C->{cwd} = undef }
-        elsif (defined $C->{cwd}) { $C->{cwd} = apath($C->{cwd}, $d->{s}) }
-        elsif ($d->{s} =~ m{^/}) { $C->{cwd} = apath('/', $d->{s}) }
+        $C->{cwd} = $d->{s} eq '-' ? undef : moved($d);
     }
     return res(mk('light', {}, "x:$nh", $norm, $st));
 };

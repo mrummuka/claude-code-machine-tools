@@ -203,5 +203,22 @@ is(c('perl -e \'alarm 600; exec @ARGV\' mvn test')->{findings}[0]{cmd}, 'mvn tes
     is($w->{declared_width}, 2, '... and the width');
 }
 
+# --- the directory a command runs in: on every finding (the merge guard reads it), never in the log ------------------------
+sub dirs { return join ',', map { $_->{dir} // '-' } grep { $_->{cmd} =~ /^gh / } @{ c(@_)->{findings} } }
+is(f0('gh pr view')->{dir}, $T, 'a finding has the directory of the call');
+is(dirs('gh pr view; cd sub && gh pr view'), "$T,$T/sub", 'a cd moves what follows');
+is(dirs('cd "$X" && gh pr view'), '-', 'a directory that is not known is undef');
+is(dirs('cd "$X"; cd /x && gh pr view'), '/x', '... until a cd to an absolute path');
+is(dirs('(cd sub); gh pr view'), $T, 'a subshell takes its cd with it');
+is(dirs('env -C sub gh pr view; gh pr view'), "$T/sub,$T", 'env -C moves its own command only');
+is(dirs('env -Csub gh pr view'), "$T/sub", 'env -Cdir');
+is(dirs('env --chdir=sub gh pr view'), "$T/sub", 'env --chdir=dir');
+is(dirs('env --chdir sub gh pr view'), "$T/sub", 'env --chdir dir');
+is(dirs('env -C "$X" gh pr view; gh pr view'), "-,$T", 'env -C to a variable: unknown, for that command');
+is(dirs('cd sub && heavy 600 env -C deeper gh pr view; gh pr view'), "$T/sub/deeper,$T/sub", 'env -C under heavy');
+require Heavy::Shape;
+local $ENV{HEAVY_STATE_DIR} = "$T/state";
+my $logged = Heavy::Shape::fields('gh pr view', cwd => "$T/a-private-dir", config_dir => "$T/cfg", units => 4);
+ok(!exists $logged->{dir} && !grep({ !ref && defined && /a-private-dir/ } values %$logged), 'the log\'s fields hold no directory');
 
 done();

@@ -557,8 +557,9 @@ worktree's own copy there. Test: `tests/test_worktree_new.sh`.
 ## The full gate once, before the merge
 
 A repository opts in with a tracked file `.gate-at-merge`: the first line that is not a comment is the command of its full
-gate, with its own time limit and nothing that weakens it (`heavy -w 3 1500 bash scripts/pre-push.sh`); `deploys: <branch>`
-lines name further branches whose push still needs the gate. The design is
+gate, with its own time limit and nothing that weakens it (`env -u SKIP_SLOW heavy -w 3 1500 bash scripts/pre-push.sh`, where
+`SKIP_SLOW` is that hook's escape variable). One simple command, not ending in a pipeline: the pass is its exit status.
+`deploys: <branch>` lines name further branches whose push still needs the gate. The design is
 [`docs/design/gate-at-merge.md`](docs/design/gate-at-merge.md).
 
 ```
@@ -567,21 +568,25 @@ gate-pass check [<commit>]     exit 0 when the commit's tree has a pass, 1 when 
 gate-pass push [<remote>]      in a pre-push hook, with git's lines on stdin: prints `skip: why`, `quick: why` or `full: why`
 ```
 
-A hook treats everything but `skip:` and `quick:` with exit 0 as `full` (no output, another exit code, no `gate-pass`):
+A hook treats everything but `skip:` and `quick:` with exit 0 as `full` (no output, another exit code, no `gate-pass`). The
+history checks run for a `skip` too, except deletes only:
 
 ```sh
 in=$(cat)
-case $(printf '%s\n' "$in" | gate-pass push "$1") in
-  skip:*) exit 0 ;;
-  quick:*) run_quick_checks; echo "before the merge: gate-pass run" >&2 ;;
+v=$(printf '%s\n' "$in" | gate-pass push "$1") || v=full
+[ "$v" = "skip: deletes only" ] && exit 0
+run_history_checks || exit 1    # author identity and the like: a tree id does not cover them
+case $v in
+  skip:*) ;;
+  quick:*) run_quick_checks || exit 1; echo "before the merge: gate-pass run" >&2 ;;
   *) run_full_gate ;;
 esac
 ```
 
 `quick` is answered only where `hooks/merge-gate-guard` is wired in `~/.claude/settings.json` and executable. The guard looks
 at every Bash call of a session, does nothing unless the text holds `merge`, and uses no network. It looks for clones of a
-repository named by `-R` under `GATE_CLONES` (default `~/gits`). It does not see a merge made in a browser, on another
-machine, inside a script file or through GraphQL. `GATE_SETTINGS` and `GATE_GUARD` point `gate-pass push` at another settings
+repository named by `-R` under `GATE_CLONES` (default `~/gits`). It does not see a merge made in a browser or on another
+machine, inside a script or through `curl`, a `gh` alias or a wrapper such as `ssh` (all limits: the design). `GATE_SETTINGS` and `GATE_GUARD` point `gate-pass push` at another settings
 file and hook (tests).
 
 ## Install

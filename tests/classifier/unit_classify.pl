@@ -216,6 +216,8 @@ is(dirs('env --chdir=sub gh pr view'), "$T/sub", 'env --chdir=dir');
 is(dirs('env --chdir sub gh pr view'), "$T/sub", 'env --chdir dir');
 is(dirs('env -C "$X" gh pr view; gh pr view'), "-,$T", 'env -C to a variable: unknown, for that command');
 is(dirs('cd sub && heavy 600 env -C deeper gh pr view; gh pr view'), "$T/sub/deeper,$T/sub", 'env -C under heavy');
+is(f0('GH_REPO=o/r gh pr view')->{gh_repo}, 'o/r', 'a finding has the GH_REPO it runs with');
+ok(!exists f0('gh pr view')->{gh_repo}, 'and none when there is none');
 require Heavy::Shape;
 local $ENV{HEAVY_STATE_DIR} = "$T/state";
 my $logged = Heavy::Shape::fields('gh pr view', cwd => "$T/a-private-dir", config_dir => "$T/cfg", units => 4);

@@ -13,7 +13,8 @@
 #                                                                       limit, reason, cmd (normalised) and, where they apply:
 #                                                                       has_limit, overrides, advice, inner/declared_width/quick
 #                                                                       (under heavy), ignored (untrusted rules that would loosen),
-#                                                                       dir (where it runs, undef when not known; never logged)
+#                                                                       dir (where it runs, undef when not known; never logged),
+#                                                                       gh_repo (the GH_REPO it runs with; never logged)
 # The width of a list is the largest of its parts, a pipeline's is the sum (they run together), capped at the units.
 package Heavy::Classify;
 use strict;
@@ -122,6 +123,8 @@ sub mk {
     my %f = (verdict => $verdict, reason => $reason, cmd => $norm, dir => $C->{cwd});
     $f{words} = [@$WORDS] if $WORDS;
     $f{at} = [@$AT] if $AT;
+    my $repo = $st && defined $st->{gh_repo} ? $st->{gh_repo} : $C->{gh_repo};
+    $f{gh_repo} = $repo if defined $repo;
     if (my $d = $DEF{$verdict}) {
         my $w = $h->{w} // $d->[0];
         $f{width} = $w > $C->{units} ? $C->{units} : $w;
@@ -284,9 +287,9 @@ sub node {
         $r->{w} = $w;
     }
     else {
-        my $save = $C->{cwd};
+        my @save = @$C{qw(cwd gh_repo)};
         $r = list($n->{body});
-        $C->{cwd} = $save if $n->{sub};
+        @$C{qw(cwd gh_repo)} = @save if $n->{sub};
     }
     return @pre ? seq(@pre, $r) : $r;
 }
@@ -313,6 +316,10 @@ sub cmd {
     for my $w (@{$n->{words}}, map { $_->[2] } @{$n->{assigns}}) { push @r, list($_) for @{$w->{subs}} }
     unless (@{$n->{words}}) {    # NAME=value alone: remembered, and exported while `set -a` is on
         for (@{$n->{assigns}}) {
+            if ($_->[0] eq 'GH_REPO') {    # exported already, or by `set -a`: what runs next has it
+                $C->{vars}{GH_REPO} = $_->[1];
+                $C->{gh_repo} = $_->[1] if $C->{allexport} || defined $C->{gh_repo};
+            }
             next unless $_->[0] =~ /^HEAVY_/;
             $C->{vars}{$_->[0]} = $_->[1];
             $C->{exported}{$_->[0]} = $_->[1] if $C->{allexport};
@@ -331,6 +338,7 @@ sub cmd {
 
 sub note_assign {
     my ($st, $name, $value) = @_;
+    $st->{gh_repo} = $value if $name eq 'GH_REPO';
     return unless $name =~ /^HEAVY_/;
     push @{$st->{over}}, $name;
     $st->{forge} = 1 if forges($name, $value);
@@ -562,7 +570,7 @@ sub heavy_wrapper {
     }
     return usage($w, $st) unless @a && $a[0]{s} =~ /^[1-9]\d*\z/ && @a > 1;
     my $seconds = shift(@a)->{s};
-    my $inner = simple(\@a, { over => [], limit => 0, forge => 0 });
+    my $inner = simple(\@a, { over => [], limit => 0, forge => 0, gh_repo => $st->{gh_repo} });
     my $forged = $st->{forge} || grep { forges($_, $C->{exported}{$_}) } keys %{$C->{exported}};
     my $default = $C->{units} >= 2 ? int($C->{units} / 2) : 1;
     $declared = $declared > $C->{units} ? $C->{units} : $declared if defined $declared;

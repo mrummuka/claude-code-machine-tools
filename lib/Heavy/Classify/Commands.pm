@@ -39,7 +39,8 @@ $STRUCT{export} = $STRUCT{declare} = $STRUCT{typeset} = sub {
     my ($w, $st, $nh, $norm, $args) = @_;
     return undef if $nh ne 'export' && !grep { /^-[a-zA-Z]*x/ } @$args;
     for (@$args) {
-        if (/^(HEAVY_\w+)=(.*)\z/s) { $C->{exported}{$1} = $2 }
+        if (/^GH_REPO(?:=(.*))?\z/s) { $C->{gh_repo} = $1 // $C->{vars}{GH_REPO} }
+        elsif (/^(HEAVY_\w+)=(.*)\z/s) { $C->{exported}{$1} = $2 }
         elsif (/^(HEAVY_\w+)\z/ && exists $C->{vars}{$1}) { $C->{exported}{$1} = $C->{vars}{$1} }
     }
     return res(mk('light', {}, "x:$nh", $norm, $st));
@@ -72,6 +73,7 @@ sub shell {
         $i++;
     }
     my $save = $C->{cwd};
+    local $C->{gh_repo} = $st->{gh_repo} // $C->{gh_repo};    # the shell inherits it, and its exports end with it
     my $r;
     if ($code) {
         return res(unk('x:shell-c', $norm, $st, 'the command string is not known before it runs')) if $code->{dyn};

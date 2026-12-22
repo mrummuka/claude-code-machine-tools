@@ -91,7 +91,15 @@ denied "a pull request URL" "gh pr merge https://github.com/o/r/pull/5 --squash"
 denied "a URL beats the directory" "gh pr merge https://github.com/o/r/pull/5" "$T/gits/plain"
 GH_REPO=o/r hook "gh pr merge 5" "$E"; check "GH_REPO in the hook's environment: denied" "$rc" 2
 GH_REPO= hook "$OK"; check "an empty GH_REPO is none" "$rc/$err" "0/"
-denied "GH_REPO on the line" "GH_REPO=o/r gh pr merge 5" "$E"
+for c in "GH_REPO=o/r gh pr merge 5" "env GH_REPO=o/r gh pr merge 5" "export GH_REPO=o/r; gh pr merge 5" "GH_REPO=o/r; export GH_REPO; gh pr merge 5" \
+         "GH_REPO=o/r heavy 600 gh pr merge 5" "GH_REPO=o/r bash -c 'gh pr merge 5'" "export GH_REPO=o/r && bash -c 'gh pr merge 5'"; do
+  denied "$c" "$c" "$T/gits/plain"
+done
+for c in "gh pr merge 5 # GH_REPO=o/plain" "gh pr merge 5 -b 'GH_REPO=o/plain'" "GH_REPO=o/plain gh pr view 5; gh pr merge 5" \
+         "(export GH_REPO=o/plain); gh pr merge 5" "bash -c 'export GH_REPO=o/plain'; gh pr merge 5" "echo GH_REPO=o/plain && gh pr merge 5"; do
+  denied "$c" "$c"
+done
+denied "GH_REPO to a variable" 'GH_REPO=$X gh pr merge 5' "$T/gits/plain"; has "... asks for a literal" "$err" "literal"
 allowed "-R with the right commit from an unrelated directory" "$OK -R o/r" "$E"
 allowed "-R of a repository that is not opted in" "gh pr merge 5 -R o/plain"
 for f in '-R "$REPO"' '-R o/$n' '--repo=$(cat x)' '-R nonsense'; do
@@ -139,7 +147,16 @@ done
 allowed "gh api: asking whether it is merged" "gh api repos/o/r/pulls/5/merge"
 allowed "gh api: a repository that is not opted in" "gh api -X PUT repos/o/plain/pulls/5/merge"
 allowed "gh api: another endpoint" "gh api repos/o/r/pulls/5/merge-upstream -X PUT"
-denied "gh api: a variable repository" 'gh api -X PUT repos/o/$r/pulls/5/merge' "$T/gits/plain"
+for c in 'gh api -X PUT repos/o/$r/pulls/5/merge' 'gh api -X PUT "repos/$REPO/pulls/5/merge"' 'gh api -X PUT "repos/$(cat x)/pulls/5/merge"' 'gh api -X PUT repos/${REPO}/pulls/$N/merge'; do
+  denied "gh api, a variable repository: $c" "$c" "$T/gits/plain"; has "$c: asks for a literal" "$err" "literal"
+done
+# graphql has no commit to check: its merge is denied where a repository is opted in
+Q="gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'"
+denied "graphql mergePullRequest" "$Q"; has "graphql: says to use gh pr merge" "$err" "gh pr merge"
+denied "graphql mergePullRequest after a cd" "cd $T/gits/r && $Q" "$E"
+denied "graphql that names the repository" "$Q -f repo=o/r" "$E"
+allowed "graphql mergePullRequest, not opted in" "$Q" "$T/gits/plain"
+allowed "a graphql query that merges nothing" "gh api graphql -f query='{ repository { mergeCommitAllowed } }'"
 
 # --- text that cannot be read ------------------------------------------------------------------------------------------
 denied "bash -c with a variable" 'bash -c "gh pr merge $PR --squash"'; has "cannot be read: says so" "$err" "cannot be read"
@@ -150,6 +167,23 @@ allowed "the same in a repository that is not opted in" 'bash -c "gh pr merge $P
 allowed "a git merge that cannot be read" 'git merge "x'
 allowed "eval that is no pull request merge" 'eval "$(ssh-agent)"; git merge x && gh pr view'
 
+# a command head or a script that cannot be read
+denied "a command name that is a variable" 'GH=gh; $GH pr merge 5'
+denied "a shell that reads its script from a pipe" 'printf %s "gh pr merge 5" | sh'
+allowed "... in a repository that is not opted in" '$GH pr merge 5' "$T/gits/plain"
+denied "naming the repository with .git" 'bash -c "gh pr merge $PR -R o/r.git"' "$E"
+allowed "a longer name is another repository" 'bash -c "gh pr merge $PR -R o/runner"' "$E"
+allowed "a shorter owner is another" 'bash -c "gh pr merge $PR -R zo/r"' "$E"
+allowed "pr and merge far apart are not looked for" "bash -c \"gh pr \$X $(printf '%0300d' 0) merge\""
+
+# --- nothing opted in anywhere: an unknown directory or repository stops nobody --------------------------------------
+for c in 'cd - && gh pr merge 5' 'popd; gh pr merge 5' 'git worktree add ../new && cd ../new && gh pr merge 5' 'cd "$D" && gh pr merge 5' \
+         'gh pr merge 5 -R $REPO' 'gh api -X PUT repos/$REPO/pulls/5/merge'; do
+  GATE_CLONES="$T/none" hook "$c" "$T/gits/plain"; check "nothing opted in: $c" "$rc/$out$err" "0/"
+done
+GATE_CLONES="$T/none" hook 'gh pr merge 5 -R $REPO'; check "the current clone opted in: a variable repository is denied" "$rc" 2
+GATE_CLONES="$T/none" hook 'cd "$D" && gh pr merge 5'; check "the current clone opted in: an unknown directory is denied" "$rc" 2
+
 # --- what goes wrong ---------------------------------------------------------------------------------------------------
 echo '{ "tool_input": { "command": "gh pr merge 5"' | "$G" 2>"$T/err"; check "broken JSON: allowed" $? 0
 echo '{"tool_input":{"other":"merge"}}' | "$G" 2>"$T/err"; check "no command: allowed" "$?$(cat "$T/err")" 0
@@ -158,6 +192,14 @@ payload "$M" "$T/gits/r" | "$T/copy/hooks/merge-gate-guard" >/dev/null 2>&1; che
 printf '#!/bin/sh\ncase "$*" in *ls-tree*) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v git)" >"$T/fake/git"
 payload "$OK" "$T/gits/r" | PATH="$T/fake:$PATH" "$G" >/dev/null 2>"$T/err"; check "a crash after a merge is recognised: denied" $? 2
 has "a crash: says so" "$(cat "$T/err")" "could not be checked"
+# a git that fails or hangs is not "not opted in"
+printf '#!/bin/sh\nexit 69\n' >"$T/fake/git"
+payload "$OK" "$T/gits/r" | PATH="$T/fake:$PATH" "$G" >/dev/null 2>"$T/err"; check "git exits 69: denied" $? 2
+has "git exits 69: says so" "$(cat "$T/err")" "git remote failed"
+printf '#!/bin/sh\nexec sleep 30\n' >"$T/fake/git"    # bounded: a guard without its limit leaves nothing behind for long
+payload "$OK" "$T/gits/r" | PATH="$T/fake:$PATH" "$G" >/dev/null 2>"$T/err"; check "git hangs: denied" $? 2
+has "git hangs: cut at its own limit" "$(cat "$T/err")" "did not finish within 5 s"
+
 # a pass check that cannot run denies
 rm "$T/copy/lib/broken"; cp -R "$R/lib/." "$T/copy/lib/"
 payload "$OK" "$T/gits/r" | "$T/copy/hooks/merge-gate-guard" >/dev/null 2>&1; check "no gate-pass beside it: denied" $? 2

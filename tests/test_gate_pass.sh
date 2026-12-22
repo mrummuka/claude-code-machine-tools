@@ -4,6 +4,7 @@ set -u
 R=$(cd "$(dirname "$0")/.." && pwd); P="$R/bin/gate-pass"
 T=$(cd "$(mktemp -d)" && pwd -P); trap 'chmod -R u+rw "$T"; rm -rf "$T"' EXIT
 for v in $(env | sed -n 's/^\(GIT_[A-Z0-9_]*\)=.*/\1/p'); do unset "$v"; done
+unset GATE_PASS_RUNNING
 export HOME=$T GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_NOSYSTEM=1 GATE_SETTINGS="$T/settings.json" GATE_GUARD="$T/guard"
 printf '[user]\n\tname = a\n\temail = a@example.org\n[init]\n\tdefaultBranch = main\n[protocol "file"]\n\tallow = always\n' >"$GIT_CONFIG_GLOBAL"
 pass=0 fail=0
@@ -86,6 +87,19 @@ reset; gate 'kill -TERM $$'; run; check "a gate that was killed: 128+signal" "$r
 # gate-pass itself is told to stop: the signal reaches the gate, and even a gate that then exits 0 records nothing
 reset; rm -f "$T/got"; gate "trap 'echo got >$T/got; exit 0' TERM; kill -TERM \$PPID; for i in \$(seq 100); do sleep 0.1; done"
 run; check "gate-pass killed: the gate got the signal" "$(cat "$T/got" 2>/dev/null)" got; check "gate-pass killed: 128+signal" "$rc" 143; check "gate-pass killed: nothing recorded" "$(recorded)" no
+# the signal goes to the gate's whole process group: a child of the gate that is still running gets it too
+for s in TERM INT HUP ALRM; do
+  reset; rm -f "$T/grand"
+  gate "trap 'exit 0' $s; GP=\$PPID sh -c 'trap \"echo got >$T/grand; exit 0\" $s; kill -$s \$GP; for i in \$(seq 100); do sleep 0.1; done'"
+  run; check "SIG$s to gate-pass: a child of the gate gets the signal" "$(cat "$T/grand" 2>/dev/null)" got; check "SIG$s: nothing recorded" "$(recorded)" no
+done
+# a gate line that runs gate-pass run again: refused, not repeated without end (the marker file stops the test's own recursion)
+reset; rm -f "$T/deep" "$T/inner"; gate "[ -e $T/deep ] && exit 9; : >$T/deep; \"$P\" run >$T/inner 2>&1; echo \$? >>$T/inner"
+run; check "run inside run: refused" "$(tail -1 "$T/inner")" 1; has "run inside run: says why" "$(cat "$T/inner")" "inside"
+# both clones run gate.sh, which does nothing the second time through (in b2)
+repo b2; cd "$T/a" || exit 1; reset; gate "[ \"\$PWD\" = $T/b2 ] && exit 0; cd $T/b2 && \"$P\" run"
+run; check "a run of another clone inside a gate is allowed" "$rc" 0
+
 # a record that another run of the same tree wrote meanwhile
 other="mkdir -p .git/gate-pass; echo \"time: \$(date +%s)\" >.git/gate-pass/$(tree)"
 reset; gate "$other; exit 75"; run; check "exit 75: passes through" "$rc" 75; check "exit 75: the record stays" "$(recorded)" yes
@@ -144,6 +158,22 @@ out=$("$P" push origin </dev/null); check "push, empty stdin: full" "${out%%:*}"
 verdict "a line that cannot be read" full "$FL" "garbage"
 REMOTE=fork verdict "another remote" full "$FL"
 REMOTE= verdict "no remote named: origin" quick "$FL"
+REMOTE=https://user:hunter2@example.org/o/p.git verdict "a URL with a credential as the remote" full "$FL"
+case "$out" in *hunter2*|*example.org*) bad "the remote is printed: $out" ;; *) ok "the remote is not printed" ;; esac
+verdict "feature:master, which is no branch here" full "$(line refs/heads/feature "$F" refs/heads/master)"
+git update-ref refs/remotes/origin/trunk origin/main; git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+verdict "the default branch by another name" full "$(line refs/heads/feature "$F" refs/heads/trunk)"
+verdict "main beside another default" full "$(line refs/heads/feature "$F" refs/heads/main)"
+git remote set-head origin main
+# the matcher of the settings entry must cover Bash
+for m in '' '*' 'Bash' 'Edit|Bash' '.*'; do
+  sed "s/\"Bash\"/\"$m\"/" "$T/settings.ok" >"$GATE_SETTINGS"; verdict "matcher '$m'" quick "$FL"
+done
+sed 's/"matcher":"Bash",//' "$T/settings.ok" >"$GATE_SETTINGS"; verdict "no matcher" quick "$FL"
+for m in 'Edit|Write' 'BashOutput' 'Bas' '('; do
+  sed "s/\"Bash\"/\"$m\"/" "$T/settings.ok" >"$GATE_SETTINGS"; verdict "matcher '$m'" full "$FL"
+done
+cp "$T/settings.ok" "$GATE_SETTINGS"
 (cd "$T" && printf '%s\n' "$FL" | "$P" push origin) >"$T/o" 2>&1; check "push outside a repository: full, exit 0" "$? $(cut -c1-5 "$T/o")" "0 full:"
 git remote set-head origin -d; verdict "origin/HEAD unset" full "$FL"; git remote set-head origin main
 # the guard must be live
@@ -166,13 +196,20 @@ printf 'deploys: elsewhere\n' >>.gate-at-merge; git commit -qam deploys2
 verdict "a branch named by deploys: in the pushed commit" full "$(line refs/heads/feature "$(git rev-parse HEAD)" refs/heads/elsewhere)"
 echo false >>.gate-at-merge; git commit -qam broken
 verdict "a .gate-at-merge that cannot be read" full "$(line refs/heads/feature "$(git rev-parse HEAD)" refs/heads/x)"
-# opted in: on the default branch, or in every pushed commit
+# deploys: takes branch names only
+git switch -q main
+for d in 'release/*' 'refs/heads/live' 'v?' 'x[1]'; do
+  printf 'exec sh %s/gate.sh\ndeploys: %s\n' "$T" "$d" >.gate-at-merge; git commit -qam "deploys $d"; git push -q -f origin main
+  verdict "deploys: $d is an error" full "$(line refs/heads/feature "$F" refs/heads/release/1)"
+done
+git reset -q --hard "$M"; git push -q -f origin main; git switch -q feature
+# opted in: on the default branch only, as the guard sees it without a commit
 git rm -q .gate-at-merge; git commit -qm gone; G=$(git rev-parse HEAD)
 verdict "the file deleted in the commit, still on the default branch" quick "$(line refs/heads/feature "$G" refs/heads/x)"
 git push -q -f origin feature:main
 verdict "not opted in at all" full "$(line refs/heads/feature "$G" refs/heads/x)"
 verdict "only one of two commits has the file" full "$FL" "$(line refs/heads/g "$G" refs/heads/g)"
-verdict "every pushed commit has the file" quick "$(line refs/heads/feature "$F" refs/heads/x)"
+verdict "the file in the pushed commit only" full "$(line refs/heads/feature "$F" refs/heads/x)"
 git push -q -f origin "$M:main"
 # passes
 git switch -q -c passed "$M"; echo three >f; git commit -qam three; P1=$(git rev-parse HEAD); gate 'exit 0'; run; check "setup: a pass to push" "$rc" 0

@@ -38,18 +38,23 @@ time, the commit, the command and the seconds it took, written to a temporary fi
 - A failed command records nothing, removes a pass of the same tree, and passes its exit code through. Exit 75 (`heavy` found no room,
   the gate did not run) changes no record. Of two runs of one tree the last to finish wins; no lock.
 - `run` on a tree that has a pass says so and exits 0.
+- The gate runs in its own process group: a signal to `run` goes to the whole group, so nothing is left behind, and records nothing.
+  A `run` from inside a `run` of the same work tree is refused (an environment marker): a gate line that calls it would recurse.
 - A pass older than 7 days, dated in the future, empty or unreadable does not count.
 
 ### 2. The repository's opt-in and its pre-push hook
 
 Opted in = a tracked file `.gate-at-merge` whose one line (the first that is not a comment; `#` starts a comment line) runs the full gate, for example `env -u SKIP_SLOW heavy -w 3 1500 bash scripts/pre-push.sh`.
+The line is one simple command and does not end in a pipeline: the pass is its exit status, and a pipeline's is its last command's.
 The line unsets every variable that weakens that gate (dry run, allowed skips): a run with an escape hatch must never record.
 
 | pushed | runs |
 |---|---|
-| deletes only | nothing |
+| deletes only (`skip: deletes only`) | nothing |
 | every updated remote ref is a branch (`refs/heads/*`), none of them the default branch or a branch that deploys | the quick checks (identity audit, validators: seconds), then one line that says `gate-pass run` before the merge |
 | anything else: the default branch (also as `feature:main`), a tag, input it cannot read, no `origin/HEAD` | the full gate, unless every pushed commit has a pass |
+
+History checks (the identity audit) run for every push but a deletes only, a `skip` included: a tree id does not cover them.
 
 That table has one owner, so the repositories' hooks do not each copy it:
 
@@ -58,13 +63,14 @@ That table has one owner, so the repositories' hooks do not each copy it:
 `skip`: deletes only, or every pushed commit has a pass. `quick`: the second row, and only when the merge guard is live. `full`:
 everything else, any doubt or error included (still exit 0, with `full: ...`). A hook that gets no output or a non-zero exit must
 treat it as full. `full` also when the remote is not `origin` (the guard knows a clone by its origin), and when
-`.gate-at-merge` is neither on `origin/HEAD` nor in every pushed commit (not opted in: the guard would not stand behind a
-quick push). Branches that deploy are further lines `deploys: <branch>` in `.gate-at-merge`, on the default branch or in a
-pushed commit.
+`.gate-at-merge` is not on `origin/HEAD` (not opted in as far as the guard sees without a commit: it would not stand behind a
+quick push, so the pull request that opts in is gated at its push). `main` and `master` always count as default branches.
+Branches that deploy are further lines `deploys: <branch>` in `.gate-at-merge`, on the default branch or in a pushed commit;
+a pattern or a `refs/` name there is an error, so `full`.
 
-The quick path is taken only where the merge guard is live: the settings file names it and its target is executable. Elsewhere (another
-machine, a cloud session, a broken link) the full gate runs at the push, as before, and the hook says why. History checks (the identity audit) stay
-in the push hook, since a tree id does not cover them.
+The quick path is taken only where the merge guard is live: the settings file runs it before a `Bash` call and its target is
+executable. Elsewhere (another machine,
+a cloud session, a broken link) the full gate runs at the push, as before, and the hook says why.
 
 ### 3. `hooks/merge-gate-guard`: the merge
 
@@ -73,23 +79,31 @@ ignores quoted text). It uses no network.
 
 1. The text holds no `merge`: exit 0 at once, no child process, no module loaded.
 2. For each `gh pr merge` (and `gh api .../pulls/N/merge`): the repository is `-R/--repo` or the URL, else the origin of the effective directory
-   (the hook's cwd, `cd` and `env -C` before it). `GH_REPO` counts as `-R`. Through `gh api` only a `PUT` merges. Its clone is the current one if the origin matches, else one under `GATE_CLONES` (default `~/gits`).
+   (the hook's cwd, `cd` and `env -C` before it). `GH_REPO` counts as `-R` where it is assigned before that `gh`, exported
+   earlier in the line, or set for the session. Through `gh api` only a `PUT` merges. Its clone is the current one if the origin matches, else one under `GATE_CLONES` (default `~/gits`).
 3. Opted in = `.gate-at-merge` is on the clone's `origin/HEAD` (`origin/main` or `origin/master` where that is not set) or in the commit to be merged. Not opted in: allow, silently. No clone here: allow, with a message.
 4. Opted in: `--match-head-commit` must be a literal 40-hex commit with a pass (`gate-pass check`, local). GitHub refuses the merge when the head is
    another commit, so no lookup is needed. `--auto` is denied (a later push would be merged); `--disable-auto` is allowed. A merge through `gh api` is denied: it is done with `gh pr merge`. So is a merge in the same call as
    `gate-pass run`: after `;` it would run also when the gate fails and removes the pass the hook has just seen.
-5. A repository given as a variable, or text that cannot be parsed: deny when the current repository, or an opted-in one named in the text, is opted
-   in; a variable as repository is always denied and asks for a literal, as is a directory that is one (`cd "$D"`) with no `-R`.
-   "Cannot be parsed" also covers `bash -c` and `eval` with a variable in the string, and applies only to text that reads like a
-   pull request merge (`gh` with `pr ... merge`, or `pulls/.../merge`).
-6. A denial (exit 2) prints the exact commands to run, and that they are two separate calls: the gate, then the merge.
-7. A failure after a merge was recognised denies; a failure before that allows.
+5. A repository given as a variable, or a directory that is one or does not exist yet (`cd "$D"`, `cd -`) with no `-R`: denied,
+   asking for a literal, where this clone or one under `GATE_CLONES` is opted in; on a machine with none, nothing is stopped.
+   Where one is, a session in a repository that did not opt in is stopped for these too.
+6. What has no commit to check is denied where the repository of the directory, or one named in the text, is opted in: a
+   `mergePullRequest` in `gh api graphql`, and text that cannot be parsed and reads like a pull request merge (`gh` with
+   `pr ... merge`, or `pulls/.../merge`). Cannot be parsed: a syntax the parser gives up on, `bash -c` and `eval` with a
+   variable in the string, a command name that is a variable, a shell that reads its script from standard input.
+7. A denial (exit 2) prints the exact commands to run, and that they are two separate calls: the gate, then the merge.
+8. A failure after a merge was recognised denies, a git that fails or hangs included; a failure before that allows.
 
 ## Limits
 
 - The merge is a squash onto a default branch that may have moved, so the merged tree can differ from the tested one. The same holds
   with a gate at every push. During the pilot the gate also runs on the default branch once a day.
-- Not seen: a merge in the browser, on another machine, or inside a script file.
+- Not seen: a merge in the browser or on another machine; inside a script file or an interpreter; through `curl` or a tool other
+  than Bash; through a `gh` alias; behind a wrapper such as `ssh` or `tmux`. A pull request URL held in a variable is judged as
+  the current repository's. A clone not fetched since its opt-in does not show it.
+- The files tested can differ from the commit where git does not say so: files hidden by `info/exclude`, `core.fileMode=false`,
+  clean and smudge filters, a case-only rename, assume-unchanged inside a submodule.
 - A pull request built elsewhere (a cloud session) has no pass here, so it needs one full run on this machine before its merge.
 - Ignored inputs of the gate (local databases) are not part of the tree id; the 7 days bound that. An edit made and undone during the run is
   not seen.

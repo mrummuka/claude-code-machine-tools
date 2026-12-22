@@ -29,9 +29,11 @@ sub git {
 sub line { my $o = git(@_); chomp $o if defined $o; return $o }
 sub tree { return scalar line('rev-parse', '--verify', '--quiet', '--end-of-options', "$_[0]^{tree}") }
 
+my $top;    # the work tree's top, set by enter()
+
 # Goes to the top of the work tree; returns where the clone keeps its passes.
 sub enter {
-    my $top = line('rev-parse', '--show-toplevel');
+    $top = line('rev-parse', '--show-toplevel');
     die "not inside a git work tree\n" unless defined $top && length $top && chdir $top;
     my $common = line('rev-parse', '--git-common-dir') // die "no git directory\n";
     return "$common/gate-pass";
@@ -45,7 +47,11 @@ sub gate_file {
     for (split /\n/, $text) {
         next if /^\s*(?:#|$)/;
         if (!defined $cmd) { $cmd = $_ }
-        elsif (/^deploys:\s*(\S+)\s*$/) { push @deploys, $1 }
+        elsif (/^deploys:\s*(\S+)\s*$/) {
+            my $branch = $1;
+            die ".gate-at-merge: deploys: takes a branch name, no pattern and no refs/\n" if $branch =~ m{[*?\[\]{}]|^refs/};
+            push @deploys, $branch;
+        }
         else { die ".gate-at-merge has a second command line: one line is the gate\n" }
     }
     die ".gate-at-merge has no command line\n" unless defined $cmd;
@@ -73,6 +79,9 @@ sub refuse { print STDERR 'gate-pass: ', join("\n  ", @_), "\n"; return 1 }
 
 sub run {
     my $dir = enter();
+    my @running = split /\n/, $ENV{GATE_PASS_RUNNING} // '';    # the work trees a run is inside of
+    return refuse('this is inside a `gate-pass run` of this work tree already: a gate must not call it') if grep { $_ eq $top } @running;
+    local $ENV{GATE_PASS_RUNNING} = join "\n", @running, $top;
     my $head = line('rev-parse', '--verify', '--quiet', 'HEAD^{commit}') // die "no commit yet\n";
     my $tree = tree($head) // die "no tree for HEAD\n";
     my ($cmd) = gate_file($head) or die ".gate-at-merge is not committed in HEAD\n";
@@ -82,13 +91,15 @@ sub run {
     if (passed($pass)) { print "gate-pass: this tree has a pass already ($tree)\n"; return 0 }
 
     my ($pid, $sig);
-    local @SIG{qw(INT TERM HUP)} = (sub { $sig = shift; kill $sig, $pid if $pid }) x 3;
+    my %num = (HUP => 1, INT => 2, QUIT => 3, ALRM => 14, TERM => 15);
+    local @SIG{ keys %num } = (sub { $sig = shift; kill $sig, -$pid if $pid }) x keys %num;    # to the gate's whole group
     my $start = time;
     $pid = fork // die "cannot fork: $!\n";
-    unless ($pid) { open STDIN, '<', '/dev/null' or exit 127; exec '/bin/sh', '-c', $cmd; exit 127 }
+    unless ($pid) { setpgrp(0, 0); open STDIN, '<', '/dev/null' or exit 127; exec '/bin/sh', '-c', $cmd; exit 127 }
+    setpgrp($pid, $pid);    # here too: a signal may come before the child has done it
     waitpid $pid, 0;
     my $rc = $? & 127 ? 128 + ($? & 127) : $? >> 8;
-    if ($sig) { refuse("stopped by SIG$sig: nothing recorded"); return 128 + { INT => 2, TERM => 15, HUP => 1 }->{$sig} }
+    if ($sig) { refuse("stopped by SIG$sig: nothing recorded"); return 128 + $num{$sig} }
     if ($rc == 75) { refuse('exit 75, the gate did not run: no record changed'); return $rc }
     if ($rc) { unlink $pass; refuse("the gate failed (exit $rc): nothing recorded"); return $rc }
 
@@ -120,8 +131,9 @@ sub guard_missing {
     local $/;
     my $j = JSON::PP->new->utf8->decode(<$h> // '');
     return 'all hooks are disabled, the merge guard with them' if $j->{disableAllHooks};
-    return 'the settings do not run merge-gate-guard before a tool call'
-        unless grep { ($_->{command} // '') =~ /merge-gate-guard/ } map { @{ $_->{hooks} || [] } } @{ $j->{hooks}{PreToolUse} || [] };
+    my @on_bash = grep { my $m = $_->{matcher} // ''; $m eq '' || $m eq '*' || eval { 'Bash' =~ /\A(?:$m)\z/ } } @{ $j->{hooks}{PreToolUse} || [] };
+    return 'the settings do not run merge-gate-guard before a Bash call'
+        unless grep { ($_->{command} // '') =~ /merge-gate-guard/ } map { @{ $_->{hooks} || [] } } @on_bash;
     return -f $hook && -x _ ? undef : "the merge guard $hook is not an executable file";
 }
 
@@ -137,21 +149,18 @@ sub verdict {
     return 'skip: deletes only' unless @up;
     my $dir = enter();
     return 'skip: every pushed commit has a pass' unless grep { my $t = tree($_->[0]); !defined $t || !passed("$dir/$t") } @up;
-    return "full: the remote is $remote, not origin" unless $remote eq 'origin';
+    return 'full: the remote is not origin' unless $remote eq 'origin';    # never printed: a URL may hold a credential
     my $head = line('symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD') // '';
     my ($default) = $head =~ m{^refs/remotes/origin/(.+)$} or return 'full: origin/HEAD is not set';
     for (@up) { return "full: $_->[1] is not a branch" unless $_->[1] =~ m{^refs/heads/} }
 
-    # a deploys: line counts wherever it is; opted in on the default branch, or in every pushed commit
-    my @base = gate_file($head);
-    my %deploys = map { $_ => 1 } $default, @base[1 .. $#base];
-    my $without = 0;
+    # opted in on the default branch, which is what the guard sees; a deploys: line counts in a pushed commit too
+    my @base = gate_file($head) or return 'full: no .gate-at-merge on the default branch';
+    my %deploys = map { $_ => 1 } $default, qw(main master), @base[1 .. $#base];
     for (@up) {
-        my @g = gate_file($_->[0]);
-        $without++ unless @g;
-        $deploys{$_} = 1 for @g[1 .. $#g];
+        my (undef, @d) = gate_file($_->[0]);
+        $deploys{$_} = 1 for @d;
     }
-    return 'full: no .gate-at-merge on the default branch or in every pushed commit' if !@base && $without;
     for (@up) { return "full: $1 is the default branch or deploys" if $_->[1] =~ m{^refs/heads/(.+)} && $deploys{$1} }
     my $why = guard_missing();
     return defined $why ? "full: $why" : 'quick: branches only; run `gate-pass run` before the merge';

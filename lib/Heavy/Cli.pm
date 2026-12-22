@@ -47,7 +47,7 @@ sub classify {
     my $r = Heavy::Classify::classify(join(' ', @a), cwd => $cwd, config_dir => cfgdir(), units => $o{units}, heavy_path => $o{self});
     if ($json) {
         require JSON::PP;
-        my %pub = (%$r, findings => [ map { my %f = %$_; delete @f{qw(words at declared_limit quick_at dir)}; \%f } @{ $r->{findings} || [] } ]);    # words, at, quick_at, declared_limit, dir: for the log and the guards, not part of the output
+        my %pub = (%$r, findings => [ map { my %f = %$_; delete @f{qw(words at declared_limit quick_at dir gh_repo)}; \%f } @{ $r->{findings} || [] } ]);    # words, at, quick_at, declared_limit, dir, gh_repo: for the log and the guards, not part of the output
         delete @pub{qw(words at)};
         print JSON::PP->new->canonical->pretty->encode(\%pub);
         return 0;

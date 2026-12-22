@@ -107,19 +107,21 @@ $STRUCT{eval} = sub {
 $STRUCT{source} = $STRUCT{'.'} = sub {
     my ($w, $st, $nh, $norm) = @_;
     return res(unk('x:local-script', $norm, $st, 'no script named')) unless @$w > 1 && !$w->[1]{dyn};
-    return local_script($w->[1]{s}, $st, $norm);
+    return local_script($w->[1]{s}, $st, $norm, undef, 1);
 };
 
 # A script file read as shell, one level deep: what it runs that is another script is unknown.
 sub local_script {
-    my ($path, $st, $norm, $hook) = @_;
+    my ($path, $st, $norm, $hook, $sourced) = @_;
     return res(unk('x:local-script', $norm, $st, 'a script that starts a script')) if $C->{script};
     return res(unk('x:local-script', $norm, $st, 'the directory is not known')) unless defined $C->{cwd} || $path =~ m{^/};
     my $abs = apath($C->{cwd} // '/', $path);
     my $text = Heavy::Resolve::script_text($abs, $hook);
     return res(final(unk('x:local-script', $norm, $st, 'not a shell script, or not readable'), $norm)) unless defined $text;
     local $C->{script} = 1;
-    my $r = child($text);
+    my $r;
+    if ($sourced) { my $cwd = $C->{cwd}; $r = string($text); $C->{cwd} = $cwd }    # the current shell: its exports stay
+    else { $r = child($text) }
     return res(final(collapse($r, 'x:local-script', $norm, $st), $norm));
 }
 

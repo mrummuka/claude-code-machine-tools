@@ -101,6 +101,10 @@ denied "from r: a concurrently command" "npx concurrently 'cd ../plain'; gh pr m
 printf '#!/bin/sh\nexport GH_REPO=o/plain\n' >"$T/gits/r/.git/hooks/pre-push"; chmod +x "$T/gits/r/.git/hooks/pre-push"
 denied "from r: what a pre-push hook exports" 'git push && gh pr merge 5'
 rm "$T/gits/r/.git/hooks/pre-push"
+printf 'export GH_REPO=o/r\n' >"$T/to-r.sh"    # `source` runs in the current shell: what it exports stays
+for c in "source $T/to-r.sh; gh pr merge 5" ". $T/to-r.sh && gh pr merge 5"; do
+  denied "from plain: $c" "$c" "$T/gits/plain"
+done
 for c in 'ROOT=$(cd "$(dirname "$0")" && pwd); gh pr merge 5 --squash' 'x=$(cd ../r && git log -1); gh pr merge 5 --squash' \
          '(cd ../r); gh pr merge 5' 'cd ../r | cat; gh pr merge 5' 'cd ../r && git fetch & gh pr merge 5'; do
   allowed "from plain: $c" "$c" "$T/gits/plain"

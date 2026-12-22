@@ -1,0 +1,191 @@
+#!/usr/bin/perl
+# gate-pass — run a repository's full gate once and remember which tree passed (docs/design/gate-at-merge.md).
+#
+#   gate-pass run               run the gate; when it exits 0, record HEAD's tree. Exit: the gate's; 1 when the work tree
+#                               is not HEAD (before or after the run); 2 on an error
+#   gate-pass check [<commit>]  exit 0 when the tree of <commit> (default HEAD) has a pass, 1 when not, 2 on any error
+#   gate-pass push [<remote>]   for a pre-push hook: reads git's ref lines on stdin, prints one line `skip: why`,
+#                               `quick: why` or `full: why` and exits 0. No output or another exit code means full.
+#
+# The opt-in is .gate-at-merge, read as committed: the first line that is not a comment is the gate command (run by
+# `/bin/sh -c` at the work tree's top with stdin /dev/null; it carries its own time limit), `deploys: <branch>` lines name
+# branches that deploy, `#` starts a comment line. A pass is <git common dir>/gate-pass/<tree>, so every work tree of a
+# clone shares it, and counts for 7 days. Test: tests/test_gate_pass.sh
+use strict;
+use warnings;
+
+my $MAX_AGE = 7 * 86400;
+delete @ENV{qw(GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR)};    # git exports them into hooks
+$| = 1;
+
+# git's output, or undef when it fails. The alarm survives the exec: the call has its own limit.
+sub git {
+    my $pid = open(my $h, '-|') // return undef;
+    unless ($pid) { open STDIN, '<', '/dev/null'; open STDERR, '>', '/dev/null'; alarm 120; exec 'git', @_; exit 127 }
+    local $/;
+    my $out = <$h> // '';
+    return close($h) ? $out : undef;
+}
+sub line { my $o = git(@_); chomp $o if defined $o; return $o }
+sub tree { return scalar line('rev-parse', '--verify', '--quiet', '--end-of-options', "$_[0]^{tree}") }
+
+my $top;    # the work tree's top, set by enter()
+
+# Goes to the top of the work tree; returns where the clone keeps its passes.
+sub enter {
+    $top = line('rev-parse', '--show-toplevel');
+    die "not inside a git work tree\n" unless defined $top && length $top && chdir $top;
+    my $common = line('rev-parse', '--git-common-dir') // die "no git directory\n";
+    return "$common/gate-pass";
+}
+
+# The gate command and the deploy branches of .gate-at-merge in commit $rev; () when it has none.
+sub gate_file {
+    my ($rev) = @_;
+    my $text = git('show', "$rev:.gate-at-merge") // return;
+    my ($cmd, @deploys);
+    for (split /\n/, $text) {
+        next if /^\s*(?:#|$)/;
+        if (!defined $cmd) { $cmd = $_ }
+        elsif (/^deploys:\s*(\S+)\s*$/) {
+            my $branch = $1;
+            die ".gate-at-merge: deploys: takes a branch name, no pattern and no refs/\n" if $branch =~ m{[*?\[\]{}]|^refs/};
+            push @deploys, $branch;
+        }
+        else { die ".gate-at-merge has a second command line: one line is the gate\n" }
+    }
+    die ".gate-at-merge has no command line\n" unless defined $cmd;
+    return ($cmd, @deploys);
+}
+
+# How the files on disk differ from HEAD, a line each; none when they do not. Ignored files are allowed.
+sub dirty {
+    my $status = git('status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none') // die "git status failed\n";
+    my $files = git('ls-files', '-v') // die "git ls-files failed\n";
+    return (split(/\n/, $status),
+            map { 'marked assume-unchanged or skip-worktree: ' . substr($_, 2) } grep { /^[a-zS]/ } split /\n/, $files);
+}
+
+sub passed {
+    my ($file) = @_;
+    open my $h, '<', $file or return 0;
+    local $/;
+    my ($at) = (<$h> // '') =~ /^time: (\d+)$/m or return 0;
+    my $age = time - $at;
+    return $age >= 0 && $age <= $MAX_AGE;
+}
+
+sub refuse { print STDERR 'gate-pass: ', join("\n  ", @_), "\n"; return 1 }
+
+sub run {
+    my $dir = enter();
+    my @running = split /\n/, $ENV{GATE_PASS_RUNNING} // '';    # the work trees a run is inside of
+    return refuse('this is inside a `gate-pass run` of this work tree already: a gate must not call it') if grep { $_ eq $top } @running;
+    local $ENV{GATE_PASS_RUNNING} = join "\n", @running, $top;
+    my $head = line('rev-parse', '--verify', '--quiet', 'HEAD^{commit}') // die "no commit yet\n";
+    my $tree = tree($head) // die "no tree for HEAD\n";
+    my ($cmd) = gate_file($head) or die ".gate-at-merge is not committed in HEAD\n";
+    my @d = dirty();
+    return refuse('the work tree differs from HEAD, so a run would not test a commit:', @d) if @d;
+    my $pass = "$dir/$tree";
+    if (passed($pass)) { print "gate-pass: this tree has a pass already ($tree)\n"; return 0 }
+
+    require POSIX;
+    my ($pid, $sig, $due);
+    my %num = (HUP => 1, INT => 2, QUIT => 3, ALRM => 14, TERM => 15);
+    local @SIG{ keys %num } = (sub { $sig = $due = shift }) x keys %num;    # noted here, sent on by the wait below
+    my $start = time;
+    $pid = fork // die "cannot fork: $!\n";
+    unless ($pid) { setpgrp(0, 0); open STDIN, '<', '/dev/null' or exit 127; exec '/bin/sh', '-c', $cmd; exit 127 }
+    setpgrp($pid, $pid);    # here too: a signal may come before the child has done it
+    # To the gate's whole group; heavy does not handle QUIT, so that goes on as TERM. The wait is polled: a signal that
+    # arrives before the pid is known, or just before a blocking wait, would not be sent on until the gate ended.
+    my $forward = sub { kill(($due eq 'QUIT' ? 'TERM' : $due), -$pid) if $due; undef $due };
+    until (waitpid $pid, POSIX::WNOHANG()) { $forward->(); select undef, undef, undef, 0.05 }
+    my $status = $?;
+    $forward->();    # the gate has ended; what it left in its group gets the signal too
+    $? = $status;
+    my $rc = $? & 127 ? 128 + ($? & 127) : $? >> 8;
+    if ($sig) { refuse("stopped by SIG$sig: nothing recorded"); return 128 + $num{$sig} }
+    if ($rc == 75) { refuse('exit 75, the gate did not run: no record changed'); return $rc }
+    if ($rc) { unlink $pass; refuse("the gate failed (exit $rc): nothing recorded"); return $rc }
+
+    my $now = line('rev-parse', '--verify', '--quiet', 'HEAD^{commit}') // '';
+    my @changed = (($now eq $head ? () : "HEAD moved from $head to $now"), dirty());
+    return refuse('changed during the run, nothing recorded:', @changed) if @changed;
+    mkdir $dir;
+    my $tmp = "$dir/.$tree.$$";
+    open my $h, '>', $tmp or die "cannot write $tmp: $!\n";
+    printf $h "time: %d\ncommit: %s\ncommand: %s\nseconds: %d\n", time, $head, $cmd, time - $start;
+    close $h and rename $tmp, $pass or die "cannot write $pass: $!\n";
+    print "gate-pass: passed, tree $tree recorded\n";
+    return 0;
+}
+
+sub check {
+    my ($commit) = @_;
+    my $dir = enter();
+    my $tree = tree($commit // 'HEAD') // die "no such commit: $commit\n";
+    return passed("$dir/$tree") ? 0 : 1;
+}
+
+# Why the merge guard is not live on this machine, or undef when it is.
+sub guard_missing {
+    require JSON::PP;
+    my $settings = $ENV{GATE_SETTINGS} // "$ENV{HOME}/.claude/settings.json";
+    my $hook = $ENV{GATE_GUARD} // "$ENV{HOME}/.claude/hooks/merge-gate-guard";
+    open my $h, '<', $settings or return 'no settings file, so no merge guard';
+    local $/;
+    my $j = JSON::PP->new->utf8->decode(<$h> // '');
+    return 'all hooks are disabled, the merge guard with them' if $j->{disableAllHooks};
+    my @on_bash = grep { my $m = $_->{matcher} // ''; $m eq '' || $m eq '*' || eval { 'Bash' =~ /\A(?:$m)\z/ } } @{ $j->{hooks}{PreToolUse} || [] };
+    return 'the settings do not run merge-gate-guard before a Bash call'
+        unless grep { ($_->{command} // '') =~ /merge-gate-guard/ } map { @{ $_->{hooks} || [] } } @on_bash;
+    return -f $hook && -x _ ? undef : "the merge guard $hook is not an executable file";
+}
+
+# What a pre-push hook has to run: the table of section 2 of the design. Any doubt is `full`.
+sub verdict {
+    my ($remote, @lines) = @_;
+    return 'full: no ref lines on stdin' unless @lines;
+    my @up;    # [commit or tag object, remote ref] of what is not a delete
+    for (@lines) {
+        my ($sha, $ref) = /^\S+ ([0-9a-f]{40,64}) (\S+) [0-9a-f]{40,64}$/ or return 'full: a ref line on stdin cannot be read';
+        push @up, [$sha, $ref] if $sha =~ /[^0]/;
+    }
+    return 'skip: deletes only' unless @up;
+    my $dir = enter();
+    return 'skip: every pushed commit has a pass' unless grep { my $t = tree($_->[0]); !defined $t || !passed("$dir/$t") } @up;
+    return 'full: the remote is not origin' unless $remote eq 'origin';    # never printed: a URL may hold a credential
+    my $head = line('symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD') // '';
+    my ($default) = $head =~ m{^refs/remotes/origin/(.+)$} or return 'full: origin/HEAD is not set';
+    for (@up) { return "full: $_->[1] is not a branch" unless $_->[1] =~ m{^refs/heads/} }
+
+    # opted in on the default branch, which is what the guard sees; a deploys: line counts in a pushed commit too
+    my @base = gate_file($head) or return 'full: no .gate-at-merge on the default branch';
+    my %deploys = map { $_ => 1 } $default, qw(main master), @base[1 .. $#base];
+    for (@up) {
+        my (undef, @d) = gate_file($_->[0]);
+        $deploys{$_} = 1 for @d;
+    }
+    for (@up) { return "full: $1 is the default branch or deploys" if $_->[1] =~ m{^refs/heads/(.+)} && $deploys{$1} }
+    my $why = guard_missing();
+    return defined $why ? "full: $why" : 'quick: branches only; run `gate-pass run` before the merge';
+}
+
+my $sub = shift // '';
+if ($sub eq 'push') {
+    my @lines = <STDIN>;
+    chomp @lines;
+    my $v = eval { verdict($ARGV[0] || 'origin', @lines) } // "full: cannot decide: $@";
+    $v =~ s/\s*\n\s*/ /g;
+    print "$v\n";
+    exit 0;
+}
+unless (($sub eq 'run' && !@ARGV) || ($sub eq 'check' && @ARGV <= 1)) {
+    print STDERR "usage: gate-pass run | gate-pass check [<commit>] | gate-pass push [<remote>]\n";
+    exit 2;
+}
+my $rc = eval { $sub eq 'run' ? run() : check(@ARGV) };
+unless (defined $rc) { print STDERR "gate-pass: $@"; exit 2 }
+exit $rc;

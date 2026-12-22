@@ -1,0 +1,263 @@
+#!/usr/bin/perl
+# merge-gate-guard — PreToolUse hook on Claude Code's Bash tool: no `gh pr merge` of an opted-in repository without a pass
+# of its full gate (bin/gate-pass) for the head that is merged (docs/design/gate-at-merge.md section 3). No network.
+# Exit 2 denies, the reason on stderr (Claude Code shows it to the model); anything else lets the call through. A failure
+# before a merge was recognised allows, after that it denies. GATE_CLONES (default ~/gits) is where clones are looked for.
+# Test: tests/test_merge_gate_guard.sh
+use strict;
+use warnings;
+
+my $raw = do { local $/; <STDIN> } // '';
+exit 0 unless $raw =~ /merge/;    # nearly every call ends here: no module, no child
+
+my $found = 0;    # a merge was recognised
+my $root;         # this repository: hooks/.. of where this file really is
+my $GIT_LIMIT = 5;    # seconds, for each git call
+delete @ENV{qw(GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR)};
+$SIG{ALRM} = sub { die "timed out\n" };
+alarm 20;
+my ($deny, $notes) = eval { guard($raw) };
+if (!defined $deny) {
+    exit 0 unless $found;
+    print STDERR "merge-gate-guard: denied: the merge could not be checked: $@";
+    exit 2;
+}
+if (@$deny) { print STDERR join("\n", @$deny), "\n"; exit 2 }
+if (@$notes) {
+    print JSON::PP->new->canonical->utf8->encode({ hookSpecificOutput => { hookEventName => 'PreToolUse', additionalContext => join("\n", @$notes) } }), "\n";
+}
+exit 0;
+
+# (denials, notes) for the call on stdin.
+sub guard {
+    require JSON::PP;
+    my $p = JSON::PP->new->utf8->decode($_[0]);
+    my $text = $p->{tool_input}{command};
+    return ([], []) unless defined $text && $text =~ /merge/;
+    require Cwd;
+    ($root = Cwd::abs_path($0)) =~ s{/[^/]*/[^/]*\z}{};
+    unshift @INC, "$root/lib";
+    require Heavy::Classify;
+    my @f = @{ Heavy::Classify::classify($text, cwd => $p->{cwd})->{findings} };
+    my $unread = grep { $_->{reason} =~ /^x:(?:shell|budget|shell-c|eval|shell-stdin|dynamic-head)\z/ } @f;
+    my $place = place($text, $p->{cwd}, @f);
+
+    my (@merges, $graphql, $gate_run);
+    for my $f (@f) {
+        my @w = @{ $f->{words} || [] } or next;
+        $gate_run = 1 if $w[0] =~ m{(?:^|/)gate-pass\z} && @w > 1 && $w[1] eq 'run';
+        $graphql = 1 if $w[0] eq 'gh' && grep({ /mergePullRequest/ } @w) && grep({ $_ eq 'api' } @w) && grep({ m{(?:^|/)graphql\z} } @w);
+        my $m = $w[0] eq 'gh' && merge_of(@w[1 .. $#w]) or next;
+        push @merges, { %$m, dir => $place };
+        $found = 1;
+    }
+    my $anywhere = anywhere($p->{cwd}, @merges);
+    my (@deny, @notes);
+    for my $m (@merges) {
+        my ($why, $note) = judge($m, $anywhere, $gate_run);
+        push @deny, $why if defined $why;
+        push @notes, $note if defined $note;
+    }
+    # What names no repository and no commit to check: a GraphQL merge, and text that cannot be read with gh and the word
+    # merge in it. Denied where any clone here is opted in.
+    my @blind = $graphql ? 'this GraphQL call merges a pull request' : ();
+    push @blind, 'this command cannot be read, and it may merge a pull request' if $unread && $text =~ /\bgh\b/i && $text =~ /\bmerge\b/;
+    for my $what (@blind) {
+        $found = 1;
+        push @deny, "merge-gate-guard: denied: $what, and a repository here has a full gate. "
+            . 'Write the merge plainly, in its own call: gh pr merge <number> -R <owner>/<repo> --squash --match-head-commit <40-hex sha>'
+            if $anywhere->();
+    }
+    return (\@deny, \@notes);
+}
+
+# Where the call's merges run: the hook's directory, or where literal `cd DIR` commands at the very start of the text lead.
+# undef (not known) when anything else in the text could move one: nothing is followed, -R says the repository.
+sub place {
+    my ($text, $dir, @findings) = @_;
+    my $lead = 0;
+    while ($text =~ s{\A\s*cd[ \t]+(?:--[ \t]+)?("[^"\$`\\]*"|'[^']*'|[^\s;&|<>()\$`"'\\*?\[\]{}]+)[ \t]*(?:&&|;|\n)}{}) {
+        (my $d = $1) =~ s{\A~(?=/|\z)}{$ENV{HOME}};    # before the quotes come off: a quoted ~ is a name
+        $d =~ s{\A(["'])(.*)\1\z}{$2}s;
+        $dir = $d =~ m{\A/} ? $d : defined $dir ? "$dir/$d" : undef;
+        $lead++;
+    }
+    # every other cd, or script that may hold one, wherever the classifier found it
+    my $moves = grep { my @w = @{ $_->{words} || [] }; @w && ($w[0] eq '.' || grep { /\A(?:cd|pushd|popd|chdir|source)\z/ } @w) } @findings;
+    return undef if $moves > $lead
+        || $ENV{GH_REPO} || $text =~ /GH_(?:REPO|HOST)/    # another repository or host for gh
+        || $text =~ /\b(?:env|gh)\b[^;&|\n]*\s(?:-C|--chdir)/    # env -C, or a git-style -C on gh
+        || $lead && $text =~ /(?<![&<>|])&(?![&>])/;    # behind a lone & the cd may run apart from the merge
+    return defined $dir && -d $dir ? $dir : undef;
+}
+
+# The words after `gh` as a merge: a hash, or undef when they merge nothing.
+sub merge_of {
+    my @a = @_;
+    my %short = (R => 'repo', A => 'author-email', b => 'body', F => 'body-file', t => 'subject', X => 'method',
+                 f => 'raw-field', H => 'header', q => 'jq', p => 'preview', C => 'chdir');
+    my %takes = map { $_ => 1 } values %short, qw(match-head-commit field template hostname cache input);
+    my (@pos, %o);
+    while (@a) {
+        my $w = shift @a;
+        if ($w =~ /^--([^=]+)(?:=(.*))?\z/s) {
+            my ($n, $v) = ($1, $2);
+            $v //= shift @a if $takes{$n};
+            push @{ $o{$n} }, $v // 'true';
+        } elsif ($w =~ /^-(.+)\z/s) {
+            my $c = $1;
+            while (length $c) {
+                my $x = substr($c, 0, 1, '');
+                unless ($short{$x}) { push @{ $o{$x} }, 'true'; next }
+                (my $v = length $c ? $c : shift(@a) // '') =~ s/^=//;
+                push @{ $o{ $short{$x} } }, $v;
+                last;
+            }
+        } else { push @pos, $w }
+    }
+    return undef if @pos < 2 || $o{help} || $o{h};
+    my $last = sub { $o{ $_[0] } ? $o{ $_[0] }[-1] : undef };
+    if ($pos[0] eq 'pr' && $pos[1] eq 'merge') {
+        return undef if ($last->('disable-auto') // 'false') ne 'false';
+        my $url = defined $pos[2] && $pos[2] =~ m{^https?://[^/]+/(.+?)/pull/} ? $1 : undef;
+        return { sel => $pos[2], repo => $url // $last->('repo'), sha => $last->('match-head-commit'),
+                 auto => ($last->('auto') // 'false') ne 'false' };
+    }
+    # the repository is taken whole, also when it is one variable: slug() rejects what is not written out
+    return undef unless $pos[0] eq 'api' && $pos[1] =~ m{(?:^|/)repos/(.+)/pulls/([^/]+)/merge/?(?:\?.*)?\z}s;
+    my ($repo, $n) = ($1, $2);
+    my @fields = map { @{ $o{$_} || [] } } qw(raw-field field body-file);    # -F is `field` here
+    my $method = uc($last->('method') // (@fields || $o{input} ? 'POST' : 'GET'));
+    return undef unless $method eq 'PUT' || $method =~ /\$/;    # only PUT merges
+    my ($sha) = map { /^sha=(.*)\z/s ? $1 : () } @fields;
+    my $here = $repo =~ m{^(?:\{owner\}|:owner)/(?:\{repo\}|:repo)\z};
+    return { api => 1, sel => $n, repo => $here ? undef : $repo, sha => $sha, auto => 0 };
+}
+
+# For the merges that name no repository: is any clone here opted in (this call's directories, those under GATE_CLONES)?
+# Asked once a call, however many merges it has.
+sub anywhere {
+    my ($cwd, @merges) = @_;
+    my %seen;
+    my @shas = grep { /^[0-9a-fA-F]{40}\z/ && !$seen{$_}++ } map { $_->{sha} // () } @merges;
+    my $any;
+    return sub {
+        $any //= do {
+            my %dir;
+            my @dirs = grep { !$dir{$_}++ } grep({ defined && -d } $cwd, map { $_->{dir} } @merges), map { $_->[0] } all_clones();
+            (grep { opted($_, @shas) } @dirs) ? 1 : 0;
+        };
+    };
+}
+
+# (why it is denied, a note) for one merge; neither when it may run.
+sub judge {
+    my ($m, $anywhere, $gate_run) = @_;
+    my ($spec, $dir) = @$m{qw(repo dir)};
+    my $sha = defined $m->{sha} && $m->{sha} =~ /^[0-9a-fA-F]{40}\z/ ? $m->{sha} : undef;
+    # without a repository there is nothing to look up: denied only where some clone here is opted in at all
+    my $literal = 'Add the repository as a literal: gh pr merge <number> -R <owner>/<repo> --squash --match-head-commit <40-hex sha>';
+    my $want;
+    if (defined $spec) {
+        $want = slug($spec) // return $anywhere->() ? "merge-gate-guard: denied: the repository `$spec` is not a literal owner/repo. $literal" : ();
+    } elsif (!defined $dir) {
+        return $anywhere->() ? "merge-gate-guard: denied: where this merge runs is not known, so neither is its repository. $literal" : ();
+    }
+    my $here = defined $dir ? slug(git($dir, 'remote', 'get-url', 'origin')) : undef;
+    $want //= $here // return (undef, 'merge-gate-guard: no origin in this directory, so the full gate was not checked');
+    my @clones = defined $here && $here eq $want ? ($dir) : map { $_->[0] } grep { $_->[1] eq $want } all_clones();
+    return (undef, "merge-gate-guard: no clone of $want here, so the full gate was not checked") unless @clones;
+
+    my @in = grep { opted($_, $sha) } @clones or return;
+    my $why = $gate_run        ? '`gate-pass run` and the merge are in one call'
+            : $m->{api}        ? 'merge it with `gh pr merge`, not through the API'
+            : $m->{auto}       ? '--auto would merge a later push too'
+            : !defined $sha    ? '--match-head-commit with a literal 40-hex commit is needed'
+            : (grep { has_pass($_, $sha) } @in) ? undef
+            : "the full gate has no pass for $sha";
+    return unless defined $why;
+    my $sel = $m->{sel} // '<number>';
+    my $head = $sha // "<40-hex head: gh pr view $sel -R $want --json headRefOid -q .headRefOid>";
+    return "merge-gate-guard: denied: $why.\n"
+        . "$want runs its full gate before the merge (.gate-at-merge). These are two separate calls, in this order:\n"
+        . "  1. gate-pass run     (in a checkout of the pull request's head commit, under $in[0] or a work tree of it)\n"
+        . "  2. gh pr merge $sel -R $want --squash --match-head-commit $head";
+}
+
+# owner/repo, lower case, of an origin URL, -R value or path; undef when it is not written out.
+sub slug {
+    my ($s) = @_;
+    return undef unless defined $s;
+    $s =~ s/\s+\z//;
+    $s =~ s{/+\z}{};
+    $s =~ s{\.git\z}{};
+    return $s =~ m{(?:^|[/:])([\w.-]+)/([\w.-]+)\z} ? lc "$1/$2" : undef;
+}
+
+# [directory, owner/repo] of each clone under GATE_CLONES, from its .git/config alone.
+sub all_clones {
+    my $top = $ENV{GATE_CLONES} || "$ENV{HOME}/gits";
+    opendir my $d, $top or return;
+    my @c;
+    for (sort readdir $d) {
+        my $config = "$top/$_/.git/config";
+        open my $h, '<', $config or do { die "cannot read $config\n" if -e $config; next };
+        my $origin;
+        while (my $l = <$h>) {
+            if ($l =~ /^\s*\[/) { $origin = $l =~ /^\s*\[remote "origin"\]/ }
+            elsif ($origin && $l =~ /^\s*url\s*=\s*"?(.*?)"?\s*$/) {
+                my $s = slug($1);
+                push @c, ["$top/$_", $s] if defined $s;
+                last;
+            }
+        }
+    }
+    return @c;
+}
+
+# Is $dir inside a work tree: is there a .git in it or above it?
+sub in_work_tree {
+    my ($dir) = @_;
+    for (my $d = Cwd::abs_path($dir) // return 1; length $d; $d =~ s{/[^/]*\z}{}) { return 1 if -e "$d/.git" }
+    return 0;
+}
+
+# git in $dir: its output, or undef when git says no (exit 1 or 2, or 128 where there is no work tree). Anything else
+# dies, so that a git that fails or hangs never reads as "not opted in": 128 is also what a broken global gitconfig,
+# dubious ownership and an unreadable .git/config give. The alarm survives the exec: the call has its own limit.
+sub git {
+    my ($dir, @args) = @_;
+    my $pid = open(my $h, '-|') // die "cannot fork: $!\n";
+    unless ($pid) { open STDERR, '>', '/dev/null'; alarm $GIT_LIMIT; exec 'git', '-C', $dir, @args; exit 127 }
+    local $/;
+    my $out = <$h> // '';
+    close $h;
+    my ($signal, $rc) = ($? & 127, $? >> 8);
+    die "git $args[0] did not finish within $GIT_LIMIT s in $dir\n" if $signal == 14;
+    die "git $args[0] failed in $dir (signal $signal, exit $rc)\n"
+        if $signal || !grep({ $rc == $_ } 0, 1, 2, 128) || $rc == 128 && in_work_tree($dir);
+    return $rc ? undef : $out;
+}
+
+# Is the repository at $dir opted in: .gate-at-merge on origin's default branch, or in a commit to be merged?
+sub opted {
+    my ($dir, @shas) = @_;
+    return 0 unless defined git($dir, 'rev-parse', '--git-dir');
+    my $has = sub { defined git($dir, 'rev-parse', '--verify', '--quiet', "$_[0]^{commit}") };
+    my @revs = $has->('refs/remotes/origin/HEAD') ? 'refs/remotes/origin/HEAD'
+             : grep { $has->($_) } qw(refs/remotes/origin/main refs/remotes/origin/master);
+    push @revs, grep { defined && $has->($_) } @shas;
+    for my $rev (@revs) {
+        my $o = git($dir, 'ls-tree', '--full-tree', '--name-only', $rev, '--', '.gate-at-merge') // die "git ls-tree failed in $dir\n";
+        return 1 if length $o;
+    }
+    return 0;
+}
+
+sub has_pass {
+    my ($dir, $sha) = @_;
+    my $pid = fork // die "cannot fork: $!\n";
+    unless ($pid) { chdir $dir or exit 2; open STDERR, '>', '/dev/null'; alarm 10; exec $^X, "$root/bin/gate-pass", 'check', $sha; exit 2 }
+    waitpid $pid, 0;
+    return $? == 0;
+}

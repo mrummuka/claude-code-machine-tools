@@ -209,6 +209,18 @@ sleep 0.7
 mv "$(pf power=battery battery_pct=3)" "$SNAP"
 wait $BG; check "a job already running is not stopped when the battery runs down" "$(cat "$T/ran" 2>/dev/null)" done
 
+# the order of the line on a capped machine: 2 of 4 units usable and free, a -w 4 job waits for them with a slow poll and would take 2, so a
+# -w 1 job does not pass it
+fresh batline
+bat power=ac low_power=1
+line_n() { for _ in $(seq 100); do [ "$(ls "$HEAVY_DIR/line" 2>/dev/null | grep -c '^[01]-')" = "$1" ] && return 0; sleep 0.1; done; bad "the line never had $1 waiting"; }
+lim "$BIN" -w 2 30 sh -c 'until [ -e "$0" ]; do sleep 0.1; done' "$T/batline.go" 2>/dev/null & A=$!
+for _ in $(seq 100); do ls "$HEAVY_DIR"/lease/* >/dev/null 2>&1 && break; sleep 0.1; done
+HEAVY_POLL=3 lim "$BIN" -w 4 30 sh -c 'echo wide >>"$0"' "$T/batline" 2>/dev/null & line_n 1
+touch "$T/batline.go"; wait $A
+lim "$BIN" -w 1 30 sh -c 'echo narrow >>"$0"' "$T/batline" 2>/dev/null; wait
+check "on a capped machine a job that would start is not passed" "$(tr '\n' ' ' <"$T/batline")" "wide narrow "
+
 # on battery the slots above the usable count stay free: two 2-unit jobs run one after the other, not together
 fresh bat4
 bat power=battery battery_pct=69

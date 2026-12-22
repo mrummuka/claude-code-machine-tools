@@ -92,7 +92,7 @@ HEAVY_PROBE_FILE=$SNAP lim "$BIN" 5 true; check "a plain job runs" $? 0
 check "the fast path writes job.queued, job.start and job.end, in this order, and nothing else" "$(evs "$D")" "job.queued job.start job.end"
 check "no gate or probe record on a calm machine" "$(nrec "$D")" 3
 check "job.queued: the common and command fields, width, limit, rank, overrides" "$(ks "$D" job.queued)" "$(sorted $COMMON $CMD width limit rank overrides)"
-check "job.start: waited, units, enforce and the power state (and no command)" "$(ks "$D" job.start)" "$(sorted $COMMON waited units enforce power battery_pct low_power)"
+check "job.start: waited, units, enforce and the power state (and no command)" "$(ks "$D" job.start)" "$(sorted $COMMON waited passed units enforce power battery_pct low_power)"
 check "job.end: the result and the measurements, no peak memory yet" "$(ks "$D" job.end)" "$(sorted $COMMON $CMD rc wall cpu cores_avg throttled_s leftovers measured)"
 check "job.queued: width is the default of 2 units" "$(jf "$D" width job.queued)" 2
 check "job.queued: limit and rank" "$(jf "$D" limit job.queued) $(jf "$D" rank job.queued)" "5 1"
@@ -221,7 +221,7 @@ HEAVY_MAX_WAIT=1 lim "$BIN" -w 1 20 true >/dev/null 2>&1; check "a job that wait
 wait $H1
 export HEAVY_UNITS=4
 check "the one that gave up wrote job.queued, job.wait and job.giveup, and never started" "$(jobevs "$D" "$(jf "$D" job job.giveup)")" "job.queued job.wait job.giveup"
-check "job.giveup: the common fields, how long and why" "$(ks "$D" job.giveup)" "$(sorted $COMMON waited why)"
+check "job.giveup: the common fields, how long, how often passed and why" "$(ks "$D" job.giveup)" "$(sorted $COMMON waited passed why)"
 has "job.giveup: the reason" "$(jf "$D" why job.giveup)" "0 of 1 are free"
 check "job.giveup: waited" "$(jf "$D" waited job.giveup)" 1
 

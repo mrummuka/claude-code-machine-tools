@@ -150,7 +150,7 @@ sub message {
     } else { $why = "heavy: $name is a heavy job (about " . cores($width) . "). Run it through the machine's queue:" }
     unless ($code eq 'quick-nolimit' || $code eq 'service') {
         my $timeout = $d->{timeout_ms} // 120000;
-        push @opt, "Run it with run_in_background: the queue can wait up to " . int($max_wait / 60) . " min before the job starts." if !$d->{bg} && ($max_wait + $limit) * 1000 > $timeout;
+        push @opt, "Run it with run_in_background: the queue can wait up to " . int($max_wait / 60) . " min before the job starts, longer when other jobs pass it." if !$d->{bg} && ($max_wait + $limit) * 1000 > $timeout;
     }
     if ($code eq 'quick-nolimit') { push @opt, "A command that runs past its limit is stopped (exit 142)." }
     elsif (@flags) { push @opt, "heavy measures it: above " . cores($width) . " it is slowed down to fit" . flag_clause($cmd, @flags) }

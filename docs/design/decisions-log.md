@@ -59,7 +59,7 @@ seconds, from the sampler), `peak_rss`, `cores_avg` (`cpu / wall`), `cores_p90` 
 samples, each throttled sample counted as its unthrottled estimate `cores / duty`, as the
 throttle itself computes it), `throttled_s`, `leftovers` (processes the end sweep stopped),
 `measured` (false under `HEAVY_ENFORCE=off` or when the job ended before its first sample),
-`enforce` (the `HEAVY_ENFORCE` value), `duty`, `waited`, `units`, `agent`, `tool_use_id`, `mode`,
+`enforce` (the `HEAVY_ENFORCE` value), `duty`, `waited`, `passed`, `units`, `agent`, `tool_use_id`, `mode`,
 `dur_ms` (the guard's own run time), `overrides` (names of `HEAVY_*` variables the caller set,
 never their values), and the power fields `power` (`ac`, `battery`, `charging`), `battery_pct`,
 `low_power`.
@@ -83,12 +83,12 @@ A record is at most 4 KiB; `flags` is cut first, then other text fields, so the 
 | `probe.error`, `probe.mismatch` | a probe failed or disagreed (deduplicated hourly) | `source`, `error` |
 | `job.queued` | a job took a ticket | command fields, `width`, `mem`, `limit`, `rank`, `overrides` |
 | `job.wait` | first wait, then every 60 s of waiting, and on a change of reason | `why`, `waited`, power fields |
-| `job.start` | units taken | `waited`, `units`, `mem`, `enforce`, power fields |
+| `job.start` | units taken | `waited`, `passed` (how many times other jobs went ahead of it), `units`, `mem`, `enforce`, power fields |
 | `job.overrun` | the sampler's overrun report (today one stderr line per episode) | `cores`, `width`, `action` (`throttle`, `warn`, `kill`, `warn-nohelper`) |
 | `job.throttle` | throttling starts or ends (today: "no longer throttled" on stderr) | `state` (`on`, `off`), `duty`, `cores` (unthrottled estimate) |
 | `job.end` | the job ended | `rc`, `wall`, `cpu`, `cores_avg`, `cores_p90`, `throttled_s`, `leftovers`, `measured`, `peak_rss`, `class`, `rule`, `signal`; `rc` 76 with `why` `width` or `memory` |
 | `job.timeout` | the limit fired | `limit`, `throttled_s` (stopped time counts against the limit, heavy-v2.md F4) |
-| `job.giveup` | exit 75 | `waited`, `why` |
+| `job.giveup` | exit 75 | `waited`, `passed`, `why` |
 | `job.quick`, `quick.misuse` | `--quick` run, and one that was not quick | `wall`, `cpu`, `cores_avg` |
 | `held.nested` | a nested call charged its lease | `lease`, `pool` (the lease's width), `width`, `waited` |
 | `held.forged`, `held.legacy` | a nested call refused (queued normally) or run under the legacy rule (heavy-v2.md 5.3) | `outer` (pid), `reason` |

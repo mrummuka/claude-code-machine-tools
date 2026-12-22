@@ -5,7 +5,7 @@ stepping on each other. Plain Perl and bash using only what macOS ships (the hoo
 
 | Tool | What it does |
 |---|---|
-| [`bin/heavy`](bin/heavy) | A job queue for the machine. Runs a heavy job (test suite, build, E2E, mutation sweep) only when there is room: units of capacity shared by every session, one line in arrival order, a load / memory / swap gate, `nice 10`, and a hard time limit. `heavy --status` shows who holds the machine and who waits; `heavy --urgent` puts one session's jobs ahead for a while. |
+| [`bin/heavy`](bin/heavy) | A job queue for the machine. Runs a heavy job (test suite, build, E2E, mutation sweep) only when there is room: units of capacity shared by every session, one line in arrival order (a job that fits may pass one that does not, at most 3 times), a load / memory / swap gate, `nice 10`, and a hard time limit. `heavy --status` shows who holds the machine and who waits; `heavy --urgent` puts one session's jobs ahead for a while. |
 | [`bin/mine`](bin/mine) | Finds, and closes, the leftover processes **this** Claude Code session started (browsers, emulators, dev servers), using the `CLAUDE_CODE_SESSION_ID` every child process inherits. Never touches another session's processes, GUI apps or system processes. |
 | [`bin/awake`](bin/awake) | "Caffeine for infinity": keeps the Mac awake with an indefinite [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) session, verified, with a `caffeinate` fallback. |
 | [`hooks/junk-identity-guard.sh`](hooks/junk-identity-guard.sh) | A Claude Code `PreToolUse` / `PostToolUse` hook that blocks a `git push` carrying commits by a throwaway identity such as `t@t` (usually made by a test that ran git inside a pre-push hook, where `GIT_DIR` points at the real repository). |
@@ -41,8 +41,8 @@ heavy -w 1 120 python -m pytest tests/test_one_module.py
 ```
 
 Exit 142 means the time limit fired (a hang to fix, never a pass); exit 75 means the machine stayed busy for
-`HEAVY_MAX_WAIT` seconds (default 900); exit 76 means the job overran its width under `HEAVY_ENFORCE=kill`. Settings:
-`HEAVY_UNITS`, `HEAVY_DEFAULT_WIDTH`, `HEAVY_MAX_LOAD`, `HEAVY_MAX_MEM`, `HEAVY_MAX_WAIT`, `HEAVY_GRACE`, `HEAVY_DIR`, the
+`HEAVY_MAX_WAIT` seconds (default 900, plus the time limits of the jobs that passed it in line); exit 76 means the job overran its width under `HEAVY_ENFORCE=kill`. Settings:
+`HEAVY_UNITS`, `HEAVY_DEFAULT_WIDTH`, `HEAVY_MAX_LOAD`, `HEAVY_MAX_MEM`, `HEAVY_MAX_WAIT`, `HEAVY_MAX_HOPS`, `HEAVY_HOP_LIMIT`, `HEAVY_GRACE`, `HEAVY_DIR`, the
 ones for the gates below, and the ones for the measuring; the header of [`bin/heavy`](bin/heavy) documents each and the design (flock-based, so a
 killed job never leaves a stale unit).
 

@@ -97,6 +97,10 @@ for c in 'x=$(cd ../plain && git log -1); gh pr merge 5 --squash' \
          "python3 -c 'import os; os.system(\"cd ../plain\")'; gh pr merge 5" "$T/leak.sh; gh pr merge 5" 'cd d && npm run leak && cd .. && gh pr merge 5'; do
   denied "from r: $c" "$c"
 done
+denied "from r: a concurrently command" "npx concurrently 'cd ../plain'; gh pr merge 5"
+printf '#!/bin/sh\nexport GH_REPO=o/plain\n' >"$T/gits/r/.git/hooks/pre-push"; chmod +x "$T/gits/r/.git/hooks/pre-push"
+denied "from r: what a pre-push hook exports" 'git push && gh pr merge 5'
+rm "$T/gits/r/.git/hooks/pre-push"
 for c in 'ROOT=$(cd "$(dirname "$0")" && pwd); gh pr merge 5 --squash' 'x=$(cd ../r && git log -1); gh pr merge 5 --squash' \
          '(cd ../r); gh pr merge 5' 'cd ../r | cat; gh pr merge 5' 'cd ../r && git fetch & gh pr merge 5'; do
   allowed "from plain: $c" "$c" "$T/gits/plain"
@@ -220,6 +224,7 @@ for c in 'cd - && gh pr merge 5' 'popd; gh pr merge 5' 'git worktree add ../new 
   GATE_CLONES="$T/none" hook "$c" "$T/gits/plain"; check "nothing opted in: $c" "$rc/$out$err" "0/"
 done
 GATE_CLONES="$T/none" hook 'gh pr merge 5 -R $REPO'; check "the current clone opted in: a variable repository is denied" "$rc" 2
+GATE_CLONES="$T/none" hook "$M --match-head-commit $LATE -R \$REPO" "$T/gits/late"; check "opted in only in the commit: a variable repository is denied" "$rc" 2
 GATE_CLONES="$T/none" hook 'cd "$D" && gh pr merge 5'; check "the current clone opted in: an unknown directory is denied" "$rc" 2
 
 # --- what goes wrong ---------------------------------------------------------------------------------------------------

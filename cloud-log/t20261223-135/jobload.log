@@ -1,0 +1,21 @@
+== coarse (procps, whole seconds)
+coarse6 test_job.sh rc=0 sec=42 ok=156 FAIL=0 last=[156 passed, 0 failed]
+coarse2 test_job.sh rc=0 sec=42 ok=156 FAIL=0 last=[156 passed, 0 failed]
+coarse1 test_job.sh rc=0 sec=42 ok=156 FAIL=0 last=[156 passed, 0 failed]
+coarse4 test_job.sh rc=0 sec=43 ok=156 FAIL=0 last=[156 passed, 0 failed]
+coarse3 test_job.sh rc=0 sec=45 ok=156 FAIL=0 last=[156 passed, 0 failed]
+coarse5 test_job.sh rc=0 sec=45 ok=156 FAIL=0 last=[156 passed, 0 failed]
+coarse8 test_job.sh rc=1 sec=25 ok=154 FAIL=2 last=[154 passed, 2 failed]
+    FAIL job.end: wall, cpu and cores_avg agree with what the job says of itself (got 'wall cpu cores p90?0 of 0.33', want 'wall cpu cores p90')
+    FAIL job.end's cpu has what the sampler saw of a process outside the group that nobody waited for (1.5 s of it) (got 'cpu 1', want 'ok')
+coarse7 test_job.sh rc=1 sec=26 ok=155 FAIL=1 last=[155 passed, 1 failed]
+    FAIL job.end: wall, cpu and cores_avg agree with what the job says of itself (got 'wall cpu cores p90?0 of 0.32', want 'wall cpu cores p90')
+== fine (hundredths, as macOS)
+fine2 test_job.sh rc=0 sec=45 ok=156 FAIL=0 last=[156 passed, 0 failed]
+fine6 test_job.sh rc=0 sec=45 ok=156 FAIL=0 last=[156 passed, 0 failed]
+fine5 test_job.sh rc=0 sec=46 ok=156 FAIL=0 last=[156 passed, 0 failed]
+fine3 test_job.sh rc=0 sec=48 ok=156 FAIL=0 last=[156 passed, 0 failed]
+fine1 test_job.sh rc=0 sec=48 ok=156 FAIL=0 last=[156 passed, 0 failed]
+fine4 test_job.sh rc=0 sec=50 ok=156 FAIL=0 last=[156 passed, 0 failed]
+fine8 test_job.sh rc=0 sec=24 ok=156 FAIL=0 last=[156 passed, 0 failed]
+fine7 test_job.sh rc=0 sec=25 ok=156 FAIL=0 last=[156 passed, 0 failed]

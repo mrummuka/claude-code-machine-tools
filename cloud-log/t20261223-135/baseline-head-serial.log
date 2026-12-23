@@ -1,0 +1,22 @@
+test_awake rc=0 sec=2.8 ok=14 FAIL=0 SKIP=0
+test_classifier rc=0 sec=5.6 ok=54 FAIL=0 SKIP=0
+test_doctor rc=0 sec=18.7 ok=131 FAIL=0 SKIP=0
+test_gate_pass rc=0 sec=5.6 ok=157 FAIL=0 SKIP=0
+test_guard rc=1 sec=49.7 ok=474 FAIL=1 SKIP=0
+test_heavy rc=0 sec=69.5 ok=237 FAIL=0 SKIP=0
+test_install rc=0 sec=1.8 ok=41 FAIL=0 SKIP=0
+test_job rc=0 sec=22.6 ok=156 FAIL=0 SKIP=0
+test_junk_identity_guard rc=0 sec=1.4 ok=0 FAIL=0 SKIP=0
+test_log rc=1 sec=42.2 ok=156 FAIL=2 SKIP=0
+test_merge_gate_guard rc=0 sec=23.8 ok=288 FAIL=0 SKIP=0
+test_mine rc=0 sec=10.2 ok=12 FAIL=0 SKIP=0
+test_plugin rc=0 sec=5.3 ok=49 FAIL=0 SKIP=0
+test_probe rc=0 sec=15.8 ok=182 FAIL=0 SKIP=0
+test_repo_sync rc=0 sec=61.1 ok=225 FAIL=0 SKIP=0
+test_worktree_new rc=1 sec=13.1 ok=125 FAIL=1 SKIP=0
+/mnt/t135/out/head-serial/test_guard.log:FAIL a command too long for the classifier: logged as a pass of class unknown (got '-', want 'unknown')
+/mnt/t135/out/head-serial/test_log.log:FAIL 20 writers x 200 records: 4000 lines, every one parses, each record once, none over 4 KiB (got 'lines=4044 bad=44 distinct=4000 dups=0 long=0', want 'lines=4000 bad=0 distinct=4000 dups=0 long=0')
+/mnt/t135/out/head-serial/test_log.log:FAIL rotation under 12 concurrent writers x 100 records (about 230 KB through a 90 KB maximum): none lost, duplicated or torn (got 'bad=3 distinct=1200 dups=0', want 'bad=0 distinct=1200 dups=0')
+/mnt/t135/out/head-serial/test_worktree_new.log:FAIL new: an explicit ref (a tag) is the base
+total ok=2301 FAIL=4 SKIP=0 files=16 nonzero=3
+wall=349 s

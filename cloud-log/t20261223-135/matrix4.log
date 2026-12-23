@@ -1,0 +1,50 @@
+clean_head.r4 test_heavy.sh rc=1 sec=90 ok=236 FAIL=1 last=[236 passed, 1 failed]
+    FAIL a nested call whose parents are gone, still in the job's process group, is accepted (got '', want '0')
+clean_head.r3 test_heavy.sh rc=1 sec=91 ok=236 FAIL=1 last=[236 passed, 1 failed]
+    FAIL a nested call whose parents are gone, still in the job's process group, is accepted (got '', want '0')
+clean_head.r1 test_heavy.sh rc=1 sec=92 ok=236 FAIL=1 last=[236 passed, 1 failed]
+    FAIL a nested call whose parents are gone, still in the job's process group, is accepted (got '', want '0')
+clean_head.r2 test_heavy.sh rc=0 sec=92 ok=237 FAIL=0 last=[237 passed, 0 failed]
+clean_head.r6 test_heavy.sh rc=1 sec=85 ok=236 FAIL=1 last=[236 passed, 1 failed]
+    FAIL a nested call whose parents are gone, still in the job's process group, is accepted (got '', want '0')
+clean_head.r5 test_heavy.sh rc=1 sec=87 ok=236 FAIL=1 last=[236 passed, 1 failed]
+    FAIL a nested call whose parents are gone, still in the job's process group, is accepted (got '', want '0')
+clean_head.r8 test_heavy.sh rc=1 sec=86 ok=236 FAIL=1 last=[236 passed, 1 failed]
+    FAIL a nested call whose parents are gone, still in the job's process group, is accepted (got '', want '0')
+clean_head.r7 test_heavy.sh rc=0 sec=87 ok=237 FAIL=0 last=[237 passed, 0 failed]
+clean_main.r2 test_heavy.sh rc=1 sec=221 ok=222 FAIL=11 last=[222 passed, 11 failed]
+    FAIL --status with every probe working has no such line (got '1', want '0')
+    FAIL warn mode slowed the job or the machine has no room for this test (7.6 CPU s in 6 s)
+    FAIL throttling is announced (got '1', want '0')
+    FAIL a throttled job says so when it ends (got '1', want '0')
+    FAIL throttling did not bring the CPU down (free 7.6 CPU s, throttled 5.7 CPU s)
+    FAIL status measure line: load 5.93 12.73 10.79 on 4 cores (heavy waits above 1000.0)
+    FAIL workers outside the group were not throttled (free 7.6 CPU s, throttled 7.7 CPU s)
+    FAIL kept workers were slowed down or the machine has no room (8.3 CPU s in 6 s)
+clean_main.r1 test_heavy.sh rc=1 sec=221 ok=222 FAIL=11 last=[222 passed, 11 failed]
+    FAIL --status with every probe working has no such line (got '1', want '0')
+    FAIL warn mode slowed the job or the machine has no room for this test (6.7 CPU s in 6 s)
+    FAIL throttling is announced (got '1', want '0')
+    FAIL a throttled job says so when it ends (got '1', want '0')
+    FAIL throttling did not bring the CPU down (free 6.7 CPU s, throttled 5.8 CPU s)
+    FAIL status measure line: load 5.93 12.73 10.79 on 4 cores (heavy waits above 1000.0)
+    FAIL workers outside the group were not throttled (free 6.7 CPU s, throttled 7.1 CPU s)
+    FAIL kept workers were slowed down or the machine has no room (8.1 CPU s in 6 s)
+clean_main.r4 test_heavy.sh rc=1 sec=225 ok=221 FAIL=12 last=[221 passed, 12 failed]
+    FAIL --status with every probe working has no such line (got '1', want '0')
+    FAIL warn mode slowed the job or the machine has no room for this test (5.8 CPU s in 6 s)
+    FAIL the overrun is reported, with numbers (got '1', want '0')
+    FAIL the overrun is reported once (got '0', want '1')
+    FAIL throttling is announced (got '1', want '0')
+    FAIL a throttled job says so when it ends (got '1', want '0')
+    FAIL throttling did not bring the CPU down (free 5.8 CPU s, throttled 6.0 CPU s)
+    FAIL status measure line: load 6.42 12.72 10.80 on 4 cores (heavy waits above 1000.0)
+clean_main.r3 test_heavy.sh rc=1 sec=247 ok=222 FAIL=11 last=[222 passed, 11 failed]
+    FAIL --status with every probe working has no such line (got '1', want '0')
+    FAIL warn mode slowed the job or the machine has no room for this test (5.9 CPU s in 6 s)
+    FAIL the overrun is reported, with numbers (got '1', want '0')
+    FAIL the overrun is reported once (got '0', want '1')
+    FAIL throttling is announced (got '1', want '0')
+    FAIL a throttled job says so when it ends (got '1', want '0')
+    FAIL throttling did not bring the CPU down (free 5.9 CPU s, throttled 5.9 CPU s)
+    FAIL status measure line: load 6.42 12.72 10.80 on 4 cores (heavy waits above 1000.0)

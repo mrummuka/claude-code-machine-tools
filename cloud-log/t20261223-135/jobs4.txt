@@ -1,0 +1,12 @@
+head test_heavy.sh clean_head.r1
+head test_heavy.sh clean_head.r2
+head test_heavy.sh clean_head.r3
+head test_heavy.sh clean_head.r4
+head test_heavy.sh clean_head.r5
+head test_heavy.sh clean_head.r6
+head test_heavy.sh clean_head.r7
+head test_heavy.sh clean_head.r8
+main test_heavy.sh clean_main.r1
+main test_heavy.sh clean_main.r2
+main test_heavy.sh clean_main.r3
+main test_heavy.sh clean_main.r4

@@ -1,0 +1,10 @@
+mut/wide4 test_heavy.sh wide4.r1
+mut/defless test_heavy.sh defless.r1
+mut/wide4 test_heavy.sh wide4.r2
+mut/defless test_heavy.sh defless.r2
+mut/wide4 test_heavy.sh wide4.r3
+mut/defless test_heavy.sh defless.r3
+mut/wide4_slow test_heavy.sh wide4_slow.r1
+mut/defless_slow test_heavy.sh defless_slow.r1
+mut/wide4_slow test_heavy.sh wide4_slow.r2
+mut/defless_slow test_heavy.sh defless_slow.r2

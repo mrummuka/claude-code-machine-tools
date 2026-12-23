@@ -1,0 +1,8 @@
+fixg test_heavy.sh fixed.r1
+fixg test_heavy.sh fixed.r2
+fixg test_heavy.sh fixed.r3
+fixg test_heavy.sh fixed.r4
+fixg test_heavy.sh fixed.r5
+fixg test_heavy.sh fixed.r6
+fixg test_heavy.sh fixed.r7
+fixg test_heavy.sh fixed.r8

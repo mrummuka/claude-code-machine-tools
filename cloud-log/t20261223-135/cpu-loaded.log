@@ -1,0 +1,29 @@
+== head, 16 busy loops on 4 cpus
+parens=0.01 dollars=0.00 quotes=0.02 backticks=0.03 heredocs=0.01 semicolons=0.00 words=0.16 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.15 ${ with quotes=0.00 
+parens=0.01 dollars=0.00 quotes=0.01 backticks=0.03 heredocs=0.00 semicolons=0.00 words=0.15 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.15 ${ with quotes=0.00 
+parens=0.00 dollars=0.00 quotes=0.01 backticks=0.02 heredocs=0.00 semicolons=0.00 words=0.16 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.11 ${ with quotes=0.00 
+ 15:07:17 up 54 min,  0 user,  load average: 2.14, 0.93, 1.99
+== head, 16 busy loops, nice -n 19
+parens=0.00 dollars=0.00 quotes=0.00 backticks=0.02 heredocs=0.00 semicolons=0.00 words=0.09 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.10 ${ with quotes=0.00 
+parens=0.01 dollars=0.00 quotes=0.01 backticks=0.02 heredocs=0.01 semicolons=0.00 words=0.10 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.10 ${ with quotes=0.00 
+parens=0.01 dollars=0.00 quotes=0.01 backticks=0.01 heredocs=0.00 semicolons=0.00 words=0.09 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.12 ${ with quotes=0.00 
+ 15:07:19 up 54 min,  0 user,  load average: 2.14, 0.93, 1.99
+== head, under 16 busy loops (second pass)
+parens=0.01 dollars=0.00 quotes=0.01 backticks=0.02 heredocs=0.01 semicolons=0.00 words=0.11 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.12 ${ with quotes=0.00 
+parens=0.01 dollars=0.00 quotes=0.01 backticks=0.02 heredocs=0.00 semicolons=0.00 words=0.11 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.16 ${ with quotes=0.00 
+parens=0.01 dollars=0.00 quotes=0.02 backticks=0.03 heredocs=0.01 semicolons=0.00 words=0.10 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.11 ${ with quotes=0.00 
+parens=0.01 dollars=0.00 quotes=0.01 backticks=0.02 heredocs=0.00 semicolons=0.00 words=0.10 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.10 ${ with quotes=0.00 
+parens=0.01 dollars=0.00 quotes=0.01 backticks=0.03 heredocs=0.01 semicolons=0.00 words=0.16 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.10 ${ with quotes=0.00 
+parens=0.01 dollars=0.00 quotes=0.02 backticks=0.04 heredocs=0.01 semicolons=0.00 words=0.17 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.18 ${ with quotes=0.00 
+parens=0.01 dollars=0.00 quotes=0.02 backticks=0.03 heredocs=0.01 semicolons=0.00 words=0.17 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.19 ${ with quotes=0.00 
+parens=0.01 dollars=0.00 quotes=0.02 backticks=0.02 heredocs=0.00 semicolons=0.00 words=0.10 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.10 ${ with quotes=0.00 
+parens=0.00 dollars=0.00 quotes=0.01 backticks=0.02 heredocs=0.01 semicolons=0.00 words=0.17 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.14 ${ with quotes=0.00 
+ 15:07:31 up 54 min,  0 user,  load average: 5.36, 1.70, 2.23
+== same, nice -n 19
+parens=0.00 dollars=0.00 quotes=0.01 backticks=0.03 heredocs=0.00 semicolons=0.00 words=0.15 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.17 ${ with quotes=0.00 
+parens=0.01 dollars=0.00 quotes=0.01 backticks=0.03 heredocs=0.00 semicolons=0.00 words=0.18 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.17 ${ with quotes=0.00 
+parens=0.00 dollars=0.00 quotes=0.01 backticks=0.04 heredocs=0.01 semicolons=0.00 words=0.17 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.18 ${ with quotes=0.00 
+parens=0.01 dollars=0.00 quotes=0.01 backticks=0.03 heredocs=0.00 semicolons=0.00 words=0.17 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.17 ${ with quotes=0.00 
+parens=0.01 dollars=0.00 quotes=0.02 backticks=0.04 heredocs=0.01 semicolons=0.00 words=0.17 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.17 ${ with quotes=0.00 
+parens=0.01 dollars=0.00 quotes=0.02 backticks=0.02 heredocs=0.00 semicolons=0.00 words=0.15 braces=0.00 mixed=0.00 heredoc with substitutions=0.00 nested ${=0.00 heredocs with bodies=0.11 ${ with quotes=0.00 
+ 15:07:38 up 55 min,  0 user,  load average: 6.30, 1.95, 2.31

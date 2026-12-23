@@ -1,0 +1,48 @@
+wide4.r2 test_heavy.sh rc=1 sec=112 ok=235 FAIL=2 last=[235 passed, 2 failed]
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+    FAIL a nested call whose parents are gone, still in the job's process group, is accepted (got '', want '0')
+defless.r2 test_heavy.sh rc=1 sec=113 ok=234 FAIL=3 last=[234 passed, 3 failed]
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+    FAIL a nested call whose parents are gone, still in the job's process group, is accepted (got '', want '0')
+defless.r1 test_heavy.sh rc=1 sec=114 ok=235 FAIL=2 last=[235 passed, 2 failed]
+wide4.r1 test_heavy.sh rc=1 sec=114 ok=235 FAIL=2 last=[235 passed, 2 failed]
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+    FAIL the sweep stopped a daemon below a process it swept
+wide4.r3 test_heavy.sh rc=1 sec=83 ok=235 FAIL=2 last=[235 passed, 2 failed]
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+    FAIL a nested call whose parents are gone, still in the job's process group, is accepted (got '', want '0')
+defless.r3 test_heavy.sh rc=1 sec=82 ok=235 FAIL=2 last=[235 passed, 2 failed]
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+defless_slow.r1 test_heavy.sh rc=1 sec=187 ok=229 FAIL=8 last=[229 passed, 8 failed]
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+    FAIL a passed job outwaits the job that passed it (got '0', want '1')
+    FAIL ... and then runs (got '75', want '0')
+    FAIL the longer wait ends too (got '75 after 1 s', want '75 after 3 s or more')
+    FAIL its kept outside workers are not counted against its width: no report (got 'heavy: this job uses 2.0 cores, over its width of 1 (for 1.2 s); throttling it to fit (about 49% of the time). -w is how many cores the job keeps busy: declare
+    FAIL a waiting nested job looks again after 0.1 s: the sleeps of the three that waited (got '3 waiters at most 1.5', want '3 waiters at most 0.1')
+    FAIL a nested call whose parents are gone, still in the job's process group, is accepted (got '', want '0')
+wide4_slow.r1 test_heavy.sh rc=1 sec=189 ok=232 FAIL=5 last=[232 passed, 5 failed]
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+    FAIL a passed job outwaits the job that passed it (got '0', want '1')
+    FAIL ... and then runs (got '75', want '0')
+    FAIL the longer wait ends too (got '75 after 1 s', want '75 after 3 s or more')
+    FAIL a waiting nested job looks again after 0.1 s: the sleeps of the three that waited (got '3 waiters at most 1.5', want '3 waiters at most 0.1')
+defless_slow.r2 test_heavy.sh rc=1 sec=180 ok=231 FAIL=6 last=[231 passed, 6 failed]
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+    FAIL a passed job outwaits the job that passed it (got '0', want '1')
+    FAIL ... and then runs (got '75', want '0')
+    FAIL the longer wait ends too (got '75 after 1 s', want '75 after 3 s or more')
+    FAIL a waiting nested job looks again after 0.1 s: the sleeps of the three that waited (got '3 waiters at most 1.5', want '3 waiters at most 0.1')
+wide4_slow.r2 test_heavy.sh rc=1 sec=180 ok=231 FAIL=6 last=[231 passed, 6 failed]
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+    FAIL no pass when a job ahead fits as well (got 'order=A,C,B', want 'order=A,B,C')
+    FAIL a passed job outwaits the job that passed it (got '0', want '1')
+    FAIL ... and then runs (got '75', want '0')
+    FAIL the longer wait ends too (got '75 after 1 s', want '75 after 3 s or more')
+    FAIL a waiting nested job looks again after 0.1 s: the sleeps of the three that waited (got '3 waiters at most 1.5', want '3 waiters at most 0.1')

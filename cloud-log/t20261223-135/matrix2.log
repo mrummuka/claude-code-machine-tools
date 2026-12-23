@@ -1,0 +1,121 @@
+v_beat_extra.fine test_job.sh rc=0 sec=46 ok=156 FAIL=0 last=[156 passed, 0 failed]
+v_sw_cap30.fine test_job.sh rc=0 sec=49 ok=156 FAIL=0 last=[156 passed, 0 failed]
+v_quad_copy test_classifier.sh rc=0 sec=7 ok=54 FAIL=0 last=[54 passed, 0 failed]
+v_cls_child2 test_classifier.sh rc=0 sec=55 ok=54 FAIL=0 last=[54 passed, 0 failed]
+main_v_dm_busy test_heavy.sh rc=1 sec=218 ok=224 FAIL=9 last=[224 passed, 9 failed]
+    FAIL --status with every probe working has no such line (got '1', want '0')
+    FAIL warn mode slowed the job or the machine has no room for this test (7.9 CPU s in 6 s)
+    FAIL throttling is announced (got '1', want '0')
+    FAIL a throttled job says so when it ends (got '1', want '0')
+    FAIL throttling did not bring the CPU down (free 7.9 CPU s, throttled 8.1 CPU s)
+    FAIL workers outside the group were not throttled (free 7.9 CPU s, throttled 7.2 CPU s)
+    FAIL the missing helper is reported (got '1', want '0')
+    FAIL the overrun is still reported (got '1', want '0')
+main_v_np_loop test_heavy.sh rc=1 sec=232 ok=224 FAIL=9 last=[224 passed, 9 failed]
+    FAIL --status with every probe working has no such line (got '1', want '0')
+    FAIL throttling is announced (got '1', want '0')
+    FAIL a throttled job says so when it ends (got '1', want '0')
+    FAIL status measure line: load 3.91 8.46 5.78 on 4 cores (heavy waits above 1000.0)
+    FAIL kept workers were slowed down or the machine has no room (9.7 CPU s in 6 s)
+    FAIL the missing helper is reported (got '1', want '0')
+    FAIL the overrun is still reported (got '1', want '0')
+    FAIL it was slowed down or the machine has no room (2.7 CPU s in 6 s)
+v_al_late8 test_repo_sync.sh rc=0 sec=282 ok=225 FAIL=0 last=[all tests passed]
+main_v_np_extra test_heavy.sh rc=1 sec=233 ok=222 FAIL=11 last=[222 passed, 11 failed]
+    FAIL --status with every probe working has no such line (got '1', want '0')
+    FAIL warn mode slowed the job or the machine has no room for this test (9.2 CPU s in 6 s)
+    FAIL throttling is announced (got '1', want '0')
+    FAIL a throttled job says so when it ends (got '1', want '0')
+    FAIL throttling did not bring the CPU down (free 9.2 CPU s, throttled 8.0 CPU s)
+    FAIL status measure line: load 4.32 8.47 5.80 on 4 cores (heavy waits above 1000.0)
+    FAIL workers outside the group were not throttled (free 9.2 CPU s, throttled 7.6 CPU s)
+    FAIL the missing helper is reported (got '1', want '0')
+main_v_sw_cap30 test_job.sh rc=0 sec=96 ok=156 FAIL=0 last=[156 passed, 0 failed]
+main_v_sw_25 test_job.sh rc=1 sec=196 ok=155 FAIL=1 last=[155 passed, 1 failed]
+    FAIL ... and heavy continued it so that the trap ran: it did not wait out the grace (5 s) to kill it (got 'slow 26.5099999904633', want 'fast')
+main_v_dm_iosel test_heavy.sh rc=1 sec=219 ok=230 FAIL=3 last=[230 passed, 3 failed]
+    FAIL --status with every probe working has no such line (got '1', want '0')
+    FAIL it was slowed down or the machine has no room (5.7 CPU s in 6 s)
+    FAIL after heavy dies with -9, none of its throttled tree stays stopped (got '3', want '0')
+main_v_beat_extra test_job.sh rc=1 sec=116 ok=149 FAIL=7 last=[149 passed, 7 failed]
+    FAIL warn only: one job.overrun, action warn, no throttle (got '0 - 0', want '1 warn 0')
+    FAIL an overrun, a throttle that starts and one that ends, in order (got 'job.queued job.start job.end', want 'job.queued job.start job.overrun job.throttle job.throttle job.end')
+    FAIL job.overrun: throttle (got '-', want 'throttle')
+    FAIL job.throttle: the common fields, the state, the duty, the cores (got '-', want 'cores cwd duty ev job pid sess state t v')
+    FAIL job.throttle: first on, then off (got '', want 'on off')
+    FAIL job.throttle on: the duty is a fraction of the time (got '', want 'yes')
+    FAIL job.end: the seconds it was throttled, and the measured cores, p90 included (got 'no true p90', want 'yes true p90')
+main_v_dm_helper test_heavy.sh rc=1 sec=218 ok=226 FAIL=7 last=[226 passed, 7 failed]
+    FAIL --status with every probe working has no such line (got '1', want '0')
+    FAIL warn mode slowed the job or the machine has no room for this test (8.4 CPU s in 6 s)
+    FAIL throttling did not bring the CPU down (free 8.4 CPU s, throttled 6.9 CPU s)
+    FAIL workers outside the group were not throttled (free 8.4 CPU s, throttled 7.4 CPU s)
+    FAIL it was slowed down or the machine has no room (10.0 CPU s in 6 s)
+    FAIL after heavy dies with -9, none of its throttled tree stays stopped (got '3', want '0')
+    FAIL after heavy and its group are killed together, none of the tree stays stopped (got '3', want '0')
+main_v_cls_iosel test_classifier.sh rc=1 sec=136 ok=51 FAIL=606 last=[51 passed, 3 failed]
+    FAIL adversarial input 'words' parses in under 50 ms (115.0)
+    FAIL adversarial input 'heredocs with bodies' parses in under 100 ms (117.8)
+    FAIL unit_shell.pl: 138 passed, 2 failed (got '1', want '0')
+    FAIL two scripts that call each other six times each: a cycle is cut at once (62.035083770752 ms)
+    FAIL xargs ten thousand times: returns in under 150 ms (327.243804931641)
+    FAIL find -exec four thousand times: returns in under 150 ms (194.899082183838)
+    FAIL 5000 wildcard untrusted rules over a 2000-command line: returns in under 150 ms (228.748083114624)
+    FAIL unit_limits.pl: 64 passed, 4 failed (got '1', want '0')
+main_v_cls_selmy test_classifier.sh rc=1 sec=135 ok=51 FAIL=605 last=[51 passed, 3 failed]
+    FAIL adversarial input 'words' parses in under 50 ms (84.4)
+    FAIL unit_shell.pl: 139 passed, 1 failed (got '1', want '0')
+    FAIL two scripts that call each other six times each: a cycle is cut at once (61.7661476135254 ms)
+    FAIL xargs ten thousand times: returns in under 150 ms (303.228139877319)
+    FAIL find -exec four thousand times: returns in under 150 ms (190.845012664795)
+    FAIL 5000 wildcard untrusted rules over a 2000-command line: returns in under 150 ms (226.274013519287)
+    FAIL unit_limits.pl: 64 passed, 4 failed (got '1', want '0')
+    FAIL row 9 took 61 ms (limit 50): mvn test
+main_v_cls_quad test_classifier.sh rc=1 sec=9 ok=51 FAIL=11 last=[51 passed, 3 failed]
+    FAIL adversarial input 'words' parses in under 50 ms (150.4)
+    FAIL adversarial input 'heredocs with bodies' parses in under 100 ms (143.9)
+    FAIL unit_shell.pl: 138 passed, 2 failed (got '1', want '0')
+    FAIL xargs ten thousand times: returns in under 150 ms (300.301074981689)
+    FAIL find -exec four thousand times: returns in under 150 ms (208.387851715088)
+    FAIL 5000 wildcard untrusted rules over a 2000-command line: returns in under 150 ms (168.570995330811)
+    FAIL 600 cds into different directories, each followed by npm test: returns in under 150 ms (289.999008178711)
+    FAIL unit_limits.pl: 64 passed, 4 failed (got '1', want '0')
+main_v_quad_copy test_classifier.sh rc=1 sec=8 ok=51 FAIL=10 last=[51 passed, 3 failed]
+    FAIL adversarial input 'words' parses in under 50 ms (123.3)
+    FAIL adversarial input 'heredocs with bodies' parses in under 100 ms (119.1)
+    FAIL unit_shell.pl: 138 passed, 2 failed (got '1', want '0')
+    FAIL xargs ten thousand times: returns in under 150 ms (264.569997787476)
+    FAIL find -exec four thousand times: returns in under 150 ms (230.180978775024)
+    FAIL 5000 wildcard untrusted rules over a 2000-command line: returns in under 150 ms (187.470197677612)
+    FAIL unit_limits.pl: 65 passed, 3 failed (got '1', want '0')
+    FAIL row 877 took 180 ms (limit 50): a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a ...
+main_v_cls_child2 test_classifier.sh rc=1 sec=55 ok=51 FAIL=10 last=[51 passed, 3 failed]
+    FAIL adversarial input 'words' parses in under 50 ms (89.1)
+    FAIL unit_shell.pl: 139 passed, 1 failed (got '1', want '0')
+    FAIL xargs ten thousand times: returns in under 150 ms (302.272081375122)
+    FAIL find -exec four thousand times: returns in under 150 ms (159.405946731567)
+    FAIL 5000 wildcard untrusted rules over a 2000-command line: returns in under 150 ms (190.858125686646)
+    FAIL unit_limits.pl: 65 passed, 3 failed (got '1', want '0')
+    FAIL row 877 took 159 ms (limit 50): a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a ...
+    FAIL no single row takes more than 50 ms
+main_clean_job test_job.sh rc=0 sec=96 ok=156 FAIL=0 last=[156 passed, 0 failed]
+main_v_al_core test_repo_sync.sh rc=1 sec=327 ok=222 FAIL=2 last=[SOME TESTS FAILED]
+    FAIL hang: ended about the fetch limit after the helper started, not at the sleep
+    FAIL overall limit: cut at the limit, exit 0, says so
+main_clean_classifier test_classifier.sh rc=1 sec=8 ok=51 FAIL=9 last=[51 passed, 3 failed]
+    FAIL adversarial input 'words' parses in under 50 ms (100.5)
+    FAIL adversarial input 'heredocs with bodies' parses in under 100 ms (103.3)
+    FAIL unit_shell.pl: 138 passed, 2 failed (got '1', want '0')
+    FAIL xargs ten thousand times: returns in under 150 ms (257.369041442871)
+    FAIL 5000 wildcard untrusted rules over a 2000-command line: returns in under 150 ms (315.18292427063)
+    FAIL unit_limits.pl: 66 passed, 2 failed (got '1', want '0')
+    FAIL row 877 took 192 ms (limit 50): a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a ...
+    FAIL no single row takes more than 50 ms
+main_clean_heavy test_heavy.sh rc=1 sec=216 ok=232 FAIL=1 last=[232 passed, 1 failed]
+    FAIL --status with every probe working has no such line (got '1', want '0')
+main_v_al_late8 test_repo_sync.sh rc=1 sec=458 ok=220 FAIL=4 last=[SOME TESTS FAILED]
+    FAIL hang: ended about the fetch limit after the helper started, not at the sleep
+    FAIL overall limit: cut at the limit, exit 0, says so
+    FAIL #47 ... and each run ended at about REPO_SYNC_HOOK_LIMIT, not at the fetch limit
+    FAIL #56 a signal to repo-sync's process group during a fetch: no process of the fixture remains (5 runs: INT TERM HUP INT TERM)
+main_clean_repo_sync test_repo_sync.sh rc=0 sec=193 ok=224 FAIL=0 last=[all tests passed]

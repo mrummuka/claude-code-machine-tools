@@ -1,0 +1,58 @@
+npoll3 test_heavy.sh rc=1 sec=83 ok=236 FAIL=1 last=[236 passed, 1 failed]
+    FAIL a waiting nested job looks again after 0.1 s: the sleeps of the three that waited (got '3 waiters at most 3', want '3 waiters at most 0.1')
+deadman6 test_heavy.sh rc=1 sec=85 ok=234 FAIL=3 last=[234 passed, 3 failed]
+    FAIL ... and the helper continued it at once: it slept nowhere (got 'continued, slept: 6', want 'continued, slept:')
+    FAIL the helper's code waits for nothing but the pipe (no sleep, no select) (got 'sleep', want 'none')
+    FAIL ... and the helper continued it at once then too (got 'continued, slept: 6', want 'continued, slept:')
+npoll3sel test_heavy.sh rc=1 sec=88 ok=236 FAIL=1 last=[236 passed, 1 failed]
+    FAIL a waiting nested job looks again after 0.1 s: the sleeps of the three that waited (got '0 waiters at most 0', want '3 waiters at most 0.1')
+wide4 test_heavy.sh rc=1 sec=73 ok=236 FAIL=1 last=[236 passed, 1 failed]
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+deadman6hr test_heavy.sh rc=1 sec=83 ok=234 FAIL=3 last=[234 passed, 3 failed]
+    FAIL ... and the helper continued it at once: it slept nowhere (got 'continued, slept: 6', want 'continued, slept:')
+    FAIL the helper's code waits for nothing but the pipe (no sleep, no select) (got 'sleep', want 'none')
+    FAIL ... and the helper continued it at once then too (got 'continued, slept: 6', want 'continued, slept:')
+deadman6sel test_heavy.sh rc=1 sec=84 ok=236 FAIL=1 last=[236 passed, 1 failed]
+    FAIL the helper's code waits for nothing but the pipe (no sleep, no select) (got 'select', want 'none')
+defless test_heavy.sh rc=1 sec=77 ok=235 FAIL=2 last=[235 passed, 2 failed]
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+v_np_loop test_heavy.sh rc=0 sec=87 ok=237 FAIL=0 last=[237 passed, 0 failed]
+v_np_extra test_heavy.sh rc=0 sec=85 ok=237 FAIL=0 last=[237 passed, 0 failed]
+v_dm_busy test_heavy.sh rc=0 sec=84 ok=237 FAIL=0 last=[237 passed, 0 failed]
+v_dm_iosel test_heavy.sh rc=0 sec=84 ok=237 FAIL=0 last=[237 passed, 0 failed]
+v_dm_helper test_heavy.sh rc=0 sec=88 ok=237 FAIL=0 last=[237 passed, 0 failed]
+beat3 test_job.sh rc=1 sec=29 ok=154 FAIL=2 last=[154 passed, 2 failed]
+    FAIL a waiter that has waited on one reason logs again every note interval (here 1 s; 60 s by default) (got '1 3', want '1')
+    FAIL with a note interval of 2 s the records are 2 s apart (got '2 6', want '2')
+sweepgrace test_job.sh rc=1 sec=80 ok=154 FAIL=2 last=[154 passed, 2 failed]
+    FAIL job.end: wall, cpu and cores_avg agree with what the job says of itself (got 'wall cpu cores p90?0 of 0.32', want 'wall cpu cores p90')
+    FAIL heavy returned by itself: a sweep that waits out the grace (90 s) runs into the limit of this call (60 s) (got '142', want '0')
+v_sw_cap30 test_job.sh rc=1 sec=49 ok=155 FAIL=1 last=[155 passed, 1 failed]
+    FAIL job.end: wall, cpu and cores_avg agree with what the job says of itself (got 'wall cpu cores p90?0 of 0.38', want 'wall cpu cores p90')
+v_sw_25 test_job.sh rc=0 sec=74 ok=156 FAIL=0 last=[156 passed, 0 failed]
+v_beat_extra test_job.sh rc=1 sec=46 ok=155 FAIL=1 last=[155 passed, 1 failed]
+    FAIL job.end: wall, cpu and cores_avg agree with what the job says of itself (got 'wall cpu cores p90?0 of 0.52', want 'wall cpu cores p90')
+limit3x test_repo_sync.sh rc=1 sec=89 ok=222 FAIL=3 last=[SOME TESTS FAILED]
+    FAIL the limits fire at the values asked for: 30 s overall and 6 s a fetch
+    FAIL ... 8 s overall and 30 s the fetch
+    FAIL ... 8 s overall and the default 30 s a fetch
+v_al_core test_repo_sync.sh rc=0 sec=89 ok=225 FAIL=0 last=[all tests passed]
+clswait test_classifier.sh rc=1 sec=127 ok=53 FAIL=2 last=[53 passed, 1 failed]
+    FAIL the classifier has no sleep and no four-argument select in its 8 modules (Heavy/Classify.pm line 74)
+    FAIL the corpus: 13 passed, 1 failed (got '1', want '0')
+quadratic test_classifier.sh rc=1 sec=228 ok=53 FAIL=3 last=[53 passed, 1 failed]
+    FAIL adversarial input 'words' parses in under 0.5 s of CPU time (43.18)
+    FAIL adversarial input 'heredocs with bodies' parses in under 0.5 s of CPU time (11.45)
+    FAIL unit_shell.pl: 151 passed, 2 failed (got '1', want '0')
+clswaithr test_classifier.sh rc=1 sec=126 ok=53 FAIL=3 last=[53 passed, 1 failed]
+    FAIL classify never sleeps (1877 sleeps over the corpus)
+    FAIL the classifier has no sleep and no four-argument select in its 8 modules (Heavy/Classify.pm line 74)
+    FAIL the corpus: 12 passed, 2 failed (got '1', want '0')
+v_cls_iosel test_classifier.sh rc=0 sec=126 ok=54 FAIL=0 last=[54 passed, 0 failed]
+v_cls_selmy test_classifier.sh rc=0 sec=127 ok=54 FAIL=0 last=[54 passed, 0 failed]
+v_cls_quad test_classifier.sh rc=0 sec=5 ok=54 FAIL=0 last=[54 passed, 0 failed]
+v_al_late test_repo_sync.sh rc=1 sec=445 ok=224 FAIL=1 last=[SOME TESTS FAILED]
+    FAIL hang: the next repo is still synced
+v_cls_child test_classifier.sh rc=1 sec=132 ok=53 FAIL=1 last=[53 passed, 1 failed]
+    FAIL the corpus:  (got '142', want '0')

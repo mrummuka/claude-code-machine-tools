@@ -1,0 +1,35 @@
+== fixed copy, 8 runs, 4 at a time
+fixed.r2 test_heavy.sh rc=0 sec=87 ok=237 FAIL=0 last=[237 passed, 0 failed]
+fixed.r1 test_heavy.sh rc=0 sec=88 ok=237 FAIL=0 last=[237 passed, 0 failed]
+fixed.r3 test_heavy.sh rc=0 sec=88 ok=237 FAIL=0 last=[237 passed, 0 failed]
+fixed.r4 test_heavy.sh rc=0 sec=89 ok=237 FAIL=0 last=[237 passed, 0 failed]
+fixed.r6 test_heavy.sh rc=0 sec=87 ok=237 FAIL=0 last=[237 passed, 0 failed]
+fixed.r5 test_heavy.sh rc=0 sec=88 ok=237 FAIL=0 last=[237 passed, 0 failed]
+fixed.r7 test_heavy.sh rc=0 sec=87 ok=237 FAIL=0 last=[237 passed, 0 failed]
+fixed.r8 test_heavy.sh rc=0 sec=87 ok=237 FAIL=0 last=[237 passed, 0 failed]
+== ed99326 test_heavy alone beside 8 busy loops, 3 runs
+busy8.r1 test_heavy.sh rc=0 sec=97 ok=237 FAIL=0 last=[237 passed, 0 failed]
+ 15:27:04 up  1:14,  0 user,  load average: 13.80, 15.46, 12.68
+busy8.r2 test_heavy.sh rc=0 sec=95 ok=237 FAIL=0 last=[237 passed, 0 failed]
+ 15:28:40 up  1:16,  0 user,  load average: 12.74, 14.56, 12.62
+busy8.r3 test_heavy.sh rc=0 sec=95 ok=237 FAIL=0 last=[237 passed, 0 failed]
+ 15:30:15 up  1:17,  0 user,  load average: 13.73, 14.18, 12.66
+== all 16 files at once, ed99326, 2 rounds
+test_guard rc=1 sec=85.5 ok=474 FAIL=1 SKIP=0
+test_log rc=1 sec=75.9 ok=156 FAIL=2 SKIP=0
+test_worktree_new rc=1 sec=36.7 ok=125 FAIL=1 SKIP=0
+/mnt/t135/out/head-par1/test_guard.log:FAIL a command too long for the classifier: logged as a pass of class unknown (got '-', want 'unknown')
+/mnt/t135/out/head-par1/test_log.log:FAIL 20 writers x 200 records: 4000 lines, every one parses, each record once, none over 4 KiB (got 'lines=4023 bad=23 distinct=4000 dups=0 long=0', want 'lines=4000 bad=0 distinct=4000 dups=0 long=0')
+/mnt/t135/out/head-par1/test_log.log:FAIL rotation under 12 concurrent writers x 100 records (about 230 KB through a 90 KB maximum): none lost, duplicated or torn (got 'bad=4 distinct=1200 dups=0', want 'bad=0 distinct=1200 dups=0')
+/mnt/t135/out/head-par1/test_worktree_new.log:FAIL new: an explicit ref (a tag) is the base
+total ok=2301 FAIL=4 SKIP=0 files=16 nonzero=3
+wall=105 s
+test_guard rc=1 sec=82.6 ok=474 FAIL=1 SKIP=0
+test_log rc=1 sec=71.4 ok=156 FAIL=2 SKIP=0
+test_worktree_new rc=1 sec=36.4 ok=125 FAIL=1 SKIP=0
+/mnt/t135/out/head-par2/test_guard.log:FAIL a command too long for the classifier: logged as a pass of class unknown (got '-', want 'unknown')
+/mnt/t135/out/head-par2/test_log.log:FAIL 20 writers x 200 records: 4000 lines, every one parses, each record once, none over 4 KiB (got 'lines=4017 bad=17 distinct=4000 dups=0 long=0', want 'lines=4000 bad=0 distinct=4000 dups=0 long=0')
+/mnt/t135/out/head-par2/test_log.log:FAIL rotation under 12 concurrent writers x 100 records (about 230 KB through a 90 KB maximum): none lost, duplicated or torn (got 'bad=3 distinct=1200 dups=0', want 'bad=0 distinct=1200 dups=0')
+/mnt/t135/out/head-par2/test_worktree_new.log:FAIL new: an explicit ref (a tag) is the base
+total ok=2301 FAIL=4 SKIP=0 files=16 nonzero=3
+wall=103 s

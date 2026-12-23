@@ -43,9 +43,13 @@ ended() { ! kill -0 "$1" 2>/dev/null; }
 # waits for all of them, then prints and counts their lines. One that did not reach its end is a failure.
 side() {
   local c
-  for c in "$@"; do ( "c_$c"; : >"$T/side.$c.end" ) >"$T/side.$c" 2>&1 & done
+  for c in "$@"; do
+    declare -F "c_$c" >/dev/null || { bad "there is no case $c"; continue; }
+    ( "c_$c"; : >"$T/side.$c.end" ) >"$T/side.$c" 2>&1 &
+  done
   wait
   for c in "$@"; do
+    declare -F "c_$c" >/dev/null || continue
     cat "$T/side.$c"
     pass=$((pass + $(grep -c '^ok ' "$T/side.$c"))) fail=$((fail + $(grep -c '^FAIL' "$T/side.$c")))
     [ -e "$T/side.$c.end" ] || bad "the case $c did not reach its end"
@@ -206,24 +210,40 @@ check "job.start of a job that waited says for how long" "$([ "$(jf "$D" waited 
 check "every record is intact" "$(bad_lines "$D")" 0
 }
 
-# a note every minute while it waits: the clock is shortened for the test. The beat moves on after each record: the records come at least the
-# interval apart by their own `waited` (more when a note takes long: it is printed inside the poll loop), not one at every poll.
-beats() { perl -MJSON::PP -e 'my (@w, $min); open my $h, "<", $ARGV[0]; while (<$h>) { my $r = decode_json($_); push @w, $r->{waited} if $r->{ev} eq "job.wait" } for (1 .. $#w) { my $d = $w[$_] - $w[$_ - 1]; $min = $d if !defined $min || $d < $min } print $min >= $ARGV[1] ? "apart" : "records at @w", "\n"' "$D" "$1"; }
+# a note every minute while it waits: the clock is shortened for the test. The waiter's clock goes by its own sleeps alone (Ticks.pm),
+# so the records are exactly the interval apart by their `waited`: not one at every poll, and not one in a few intervals, however
+# long a note takes or how busy the machine is.
+mkdir -p "$T/ticks"
+cat >"$T/ticks/Ticks.pm" <<'PM'
+package Ticks;
+use Time::HiRes ();
+if ($0 =~ m{heavy\z}) {
+  my ($now, $sleep) = (Time::HiRes::time(), \&Time::HiRes::sleep);
+  no warnings qw(redefine prototype);
+  *Time::HiRes::time = sub () { return $now };
+  *Time::HiRes::sleep = sub (;@) { $now += $_[0] if @_; $sleep->(@_) };
+}
+1;
+PM
+# beats: the differences there are between the `waited` of one job.wait record and the next
+beats() { perl -MJSON::PP -e 'my (@w, %d); open my $h, "<", $ARGV[0]; while (<$h>) { my $r = decode_json($_); push @w, $r->{waited} if $r->{ev} eq "job.wait" } $d{ $w[$_] - $w[$_ - 1] } = 1 for 1 .. $#w; print join(" ", sort { $a <=> $b } keys %d), "\n"' "$D"; }
+# ticking NOTE_EVERY: a waiter on that clock, with no probe of its own (HEAVY_PROBE_FILE) and a poll of a quarter of a second
+ticking() { HEAVY_TEST_NOTE_EVERY=$1 HEAVY_POLL=0.25 HEAVY_PROBE_FILE=$SNAP PERL5OPT="-I$T/ticks -MTicks" lim "$BIN" -w 1 30 true >/dev/null 2>&1 & }
 c_waitbeat() {
 fresh waitbeat
 export HEAVY_UNITS=1
 hold go
-HEAVY_TEST_NOTE_EVERY=1 lim "$BIN" -w 1 30 true >/dev/null 2>&1 &
+ticking 1
 until_ logged job.wait 4; go go; wait
-check "a waiter that has waited on one reason logs again every note interval (here 1 s; 60 s by default)" "$(beats 1)" apart
+check "a waiter that has waited on one reason logs again every note interval (here 1 s; 60 s by default)" "$(beats)" 1
 }
 c_beatadv() {
 fresh beatadv
 export HEAVY_UNITS=1
 hold go
-HEAVY_TEST_NOTE_EVERY=2 lim "$BIN" -w 1 30 true >/dev/null 2>&1 &
+ticking 2
 until_ logged job.wait 3; go go; wait
-check "with a note interval of 2 s the records are at least 2 s apart" "$(beats 2)" apart
+check "with a note interval of 2 s the records are 2 s apart" "$(beats)" 2
 }
 
 # the seconds between the notes (and job.wait beats) of a waiter: 60, or HEAVY_TEST_NOTE_EVERY, never below a second, so that a stray
@@ -589,14 +609,15 @@ check "a leftover that ignores TERM does not outlive the job (KILL after the gra
 reap_m "$M"
 }
 # a leftover that left the group, stopped itself and traps TERM: the trap runs only once it is continued, so the sweep continues it
-# (without that heavy would wait out the grace, 5 s, and kill it). The marker is found in the environment of a process that is not
+# (without that heavy would wait out the grace, 90 s here, and kill it). The marker is found in the environment of a process that is not
 # a system binary, hence a re-signed copy of perl.
 cp /usr/bin/perl "$T/mperl" && codesign -s - -f "$T/mperl" 2>/dev/null
 c_sweepcont() {
   fresh sweepcont
   M=8$RANDOM.46; reg "$M"
-  HEAVY_GRACE=5 HEAVY_SAMPLE=30 lim "$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec @ARGV" "$2" -e "\$SIG{TERM} = sub { open F, q(>), \$ENV{HEAVY_DIR} . q(.term); exit 0 }; kill q(STOP), \$\$; select(undef, undef, undef, 40)" "$1" & p=$!
+  HEAVY_GRACE=90 HEAVY_SAMPLE=30 lim "$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec @ARGV" "$2" -e "\$SIG{TERM} = sub { open F, q(>), \$ENV{HEAVY_DIR} . q(.term); exit 0 }; kill q(STOP), \$\$; select(undef, undef, undef, 40)" "$1" & p=$!
     for i in $(seq 400); do case $(ps -o stat= -p $p) in T*) break ;; esac; sleep 0.05; done' sh "$M" "$T/mperl" >/dev/null 2>&1
+  check "heavy returned by itself: a sweep that waits out the grace (90 s) runs into the limit of this call (60 s)" $? 0
   check "a stopped leftover that traps TERM is gone when heavy returns" "$(ps -Ao command= | grep -c "^$T/mperl -e .* $M\$")" 0
   check "... and heavy continued it so that the trap ran: it was not killed after the grace" "$([ -e "$HEAVY_DIR.term" ] && echo ran)" ran
   for p in $(ps -Ao pid=,command= | grep "^ *[0-9]* $T/mperl -e" | awk '{print $1}'); do kill -CONT $p 2>/dev/null; kill -KILL $p 2>/dev/null; done

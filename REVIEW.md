@@ -34,8 +34,9 @@ Issues: #51 #56 #57 #60 #66 (repo-sync), #41 (heavy sweep), #39 #40 (environment
 - Trigger: a new or changed test, a `sleep`, a fixed time limit, `head -1` or `awk` picking a process, a check that
   passes when the thing under test never started, a test that reads the live machine or `$TMPDIR` layout.
 - Check: mutate the product code and see the test fail for the right reason; a helper that never started is a failure,
-  not a pass (`tests/test_repo_sync.sh:191-194`: `wait_ready` polls for the pid file, then fails); pick targets by parent chain, not by name; no assertion on elapsed
-  time beyond a hang guard; no dependence on `/private` paths, the locale or the host's real probes.
+  not a pass (`tests/test_repo_sync.sh`: `until_file` waits for the pid file, and `real_done` fails a run whose helper never
+  started); pick targets by parent chain, not by name; no assertion on elapsed time beyond a hang guard; no dependence on
+  `/private` paths, the locale or the host's real probes.
 
 ## 5. A gate fails open or closed on input it did not expect
 Issues: #1 (decimal-comma locale), #2 (width above units), #5 (jq missing, every push passes), #10 (failed probe turns a

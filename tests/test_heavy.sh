@@ -24,9 +24,13 @@ fresh() { export HEAVY_DIR="$T/dir.$1"; LOG="$T/log.$1"; : >"$LOG"; }
 # HEAVY_DIR and LOG), waits for all of them, then prints and counts their lines. One that did not reach its end is a failure.
 side() {
   local c
-  for c in "$@"; do ( "c_$c"; : >"$T/side.$c.end" ) >"$T/side.$c" 2>&1 & done
+  for c in "$@"; do
+    declare -F "c_$c" >/dev/null || { bad "there is no case $c"; continue; }
+    ( "c_$c"; : >"$T/side.$c.end" ) >"$T/side.$c" 2>&1 &
+  done
   wait
   for c in "$@"; do
+    declare -F "c_$c" >/dev/null || continue
     cat "$T/side.$c"
     pass=$((pass + $(grep -c '^ok ' "$T/side.$c"))) fail=$((fail + $(grep -c '^FAIL' "$T/side.$c")))
     [ -e "$T/side.$c.end" ] || bad "the case $c did not reach its end"
@@ -41,6 +45,34 @@ run_now() { [ "$(grep -c ' start ' "$LOG")" -ge "$1" ]; }
 until_line() { until_ line_is "$1"; }          # N jobs wait in line
 until_started() { until_ has_started "$1"; }   # the job NAME runs
 leased() { ls "$HEAVY_DIR/lease" 2>/dev/null | grep -qE '^[0-9]+\.[0-9]+$'; }   # a job holds its units
+
+# A job of this case has tried to take units and found too few (heavy logs job.wait then, in the case's own log: own_log).
+# Jobs that show who may run together are released only after that: a waiter in line may not have looked at the units yet.
+own_log() { export HEAVY_STATE_DIR="$LOG.state"; }
+turned_away() { grep -qs '"why":"this job needs [0-9]* units* and [0-9]* of [0-9]* are free"' "$HEAVY_STATE_DIR/decisions.jsonl"; }
+tried() { turned_away || run_now "$1"; }   # ... or it was not turned away and runs, as the Nth job (which the check then sees)
+
+# Naps.pm notes what a heavy run with it does that could make it late, and does it: "PID sleep SECONDS" for each sleep and
+# "PID cont" for each CONT it sends, in $NAPS. A wait that is too long is then seen in what was asked for, not by timing it.
+mkdir -p "$T/naps"
+cat >"$T/naps/Naps.pm" <<'PM'
+package Naps;
+use Time::HiRes ();
+sub note { return unless $0 =~ m{heavy\z}; local $!; if (open my $h, '>>', $ENV{NAPS}) { syswrite $h, "$$ @_\n"; close $h } }
+BEGIN {
+  *CORE::GLOBAL::sleep = sub (;$) { note("sleep @_"); @_ ? CORE::sleep($_[0]) : CORE::sleep() };
+  *CORE::GLOBAL::kill = sub { note('cont') if $_[0] eq 'CONT'; CORE::kill(@_) };
+  my %unit = (sleep => 1, usleep => 1e6, nanosleep => 1e9);
+  for my $f (keys %unit) {
+    no strict 'refs';
+    no warnings qw(redefine prototype);
+    my $real = \&{"Time::HiRes::$f"};
+    *{"Time::HiRes::$f"} = sub (;@) { note('sleep', map { $_ / $unit{$f} } @_); $real->(@_) };
+  }
+}
+1;
+PM
+naps_on() { echo "-I$T/naps -MNaps"; }   # for PERL5OPT
 
 # job BIN NAME SECONDS [heavy options...]: a sleep under heavy that logs its start and end (SECONDS a path: until that file exists)
 job() {
@@ -80,9 +112,13 @@ shared_cases() {
   check "$tag: the job runs at nice 10" "$("$bin" 5 sh -c 'ps -o nice= -p $$' | tr -d ' ')" 10
 
   fresh "two.$tag"
-  job "$bin" A "$LOG.go" & job "$bin" B "$LOG.go" & job "$bin" C "$LOG.go" &
-  until_ run_now 2; until_line 1; touch "$LOG.go"; wait
+  local state=$HEAVY_STATE_DIR
+  own_log
+  job "$bin" A "$LOG.go" & job "$bin" B "$LOG.go" &
+  until_ run_now 2; job "$bin" C "$LOG.go" &
+  until_ tried 3; touch "$LOG.go"; wait
   check "$tag: jobs without -w run two at a time" "$(overlap | cut -d' ' -f1)" max=2
+  export HEAVY_STATE_DIR=$state
 }
 
 shared_cases "$BIN" basic
@@ -204,14 +240,18 @@ check "4 + 2 units run together" "$(overlap | cut -d' ' -f1)" max=2
 }
 c_nofit() {
 fresh nofit
-job "$BIN" W "$LOG.go" -w 4 & job "$BIN" M "$LOG.go" -w 3 &
-until_ run_now 1; until_line 1; touch "$LOG.go"; wait
+own_log
+job "$BIN" W "$LOG.go" -w 4 & until_started W
+job "$BIN" M "$LOG.go" -w 3 &
+until_ tried 2; touch "$LOG.go"; wait
 check "4 + 3 units never overlap" "$(overlap | cut -d' ' -f1)" max=1
 }
 c_default3() {
 fresh default3
-job "$BIN" D "$LOG.go" & job "$BIN" M "$LOG.go" -w 3 & job "$BIN" N "$LOG.go" -w 1 &
-until_ run_now 2; until_line 1; touch "$LOG.go"; wait
+own_log
+job "$BIN" D "$LOG.go" & job "$BIN" M "$LOG.go" -w 3 &
+until_ run_now 2; job "$BIN" N "$LOG.go" -w 1 &
+until_ tried 3; touch "$LOG.go"; wait
 check "a job without -w takes 3 units" "$(overlap | cut -d' ' -f1)" max=2
 }
 # --- the queue ---------------------------------------------------------------------------------
@@ -673,26 +713,31 @@ check "the test hook is not passed on to the job" "$(HEAVY_TEST_NO_HELPER=1 "$BI
 # heavy killed with -9 while it holds the tree stopped: nothing stays stopped. The workers are outside the job's group,
 # so the kernel's own "orphaned group" continue does not reach them: only the helper can.
 # held PIDFILE: one of the processes is stopped right now; let_go PIDFILE: none is (or they are gone)
+# helper_did NAPS PID: what the helper of the heavy PID noted (every line of Naps.pm that is not heavy's own)
+helper_did() { awk -v h="$2" '$1 != h && $2 == "cont" { c = "continued" } $1 != h && $2 == "sleep" { s = s " " $3 } END { print (c ? c : "no CONT seen") ", slept:" s }' "$1"; }
 held() { local p; for p in $(cat "$1"); do case $(ps -o stat= -p "$p" 2>/dev/null) in T*) return 0 ;; esac; done; return 1; }
 let_go() { ! held "$1"; }
 fresh deadman
 : >"$T/dm.pids"; burning "$T/dm"   # stopped for 1.3 s of every 2 s: long enough to be seen stopped and killed in that state
-BURN_SETSID=1 HEAVY_THROTTLE_PERIOD=2 "$BIN" -w 1 30 sh "$T/burn.sh" 3 "$T/dm" "$T/dm.pids" 2>/dev/null &
+BURN_SETSID=1 HEAVY_THROTTLE_PERIOD=2 NAPS="$T/dm.naps" PERL5OPT=$(naps_on) "$BIN" -w 1 30 sh "$T/burn.sh" 3 "$T/dm" "$T/dm.pids" 2>/dev/null &
 hp=$!
 until_ held "$T/dm.pids"
 kill -KILL "$hp"; wait "$hp" 2>/dev/null
 until_ let_go "$T/dm.pids"; check "after heavy dies with -9, none of its throttled tree stays stopped" $? 0
+check "... and the helper continued it at once: it slept nowhere" "$(helper_did "$T/dm.naps" "$hp")" "continued, slept:"
+check "the helper's code waits for nothing but the pipe (no sleep, no select)" "$(perl -0777 -ne 'my ($s) = /^(sub start_deadman \{.*?^\})/ms or do { print "no start_deadman"; exit }; my @w = $s =~ /\b(sleep|usleep|nanosleep|select|alarm)\b/g; print @w ? "@w" : "none"' "$(dirname "$BIN")/../lib/Heavy/Job.pm")" none
 for p in $(cat "$T/dm.pids"); do kill "$p" 2>/dev/null; done
 # ... also when heavy and its whole process group are killed together
 fresh deadman2
 : >"$T/dm2.pids"; burning "$T/dm"
 set -m
-BURN_SETSID=1 HEAVY_THROTTLE_PERIOD=2 "$BIN" -w 1 30 sh "$T/burn.sh" 3 "$T/dm" "$T/dm2.pids" 2>/dev/null &
+BURN_SETSID=1 HEAVY_THROTTLE_PERIOD=2 NAPS="$T/dm2.naps" PERL5OPT=$(naps_on) "$BIN" -w 1 30 sh "$T/burn.sh" 3 "$T/dm" "$T/dm2.pids" 2>/dev/null &
 hp=$!
 set +m
 until_ held "$T/dm2.pids"
 kill -KILL -- "-$hp" 2>/dev/null; wait "$hp" 2>/dev/null
 until_ let_go "$T/dm2.pids"; check "after heavy and its group are killed together, none of the tree stays stopped" $? 0
+check "... and the helper continued it at once then too" "$(helper_did "$T/dm2.naps" "$hp")" "continued, slept:"
 for p in $(cat "$T/dm2.pids"); do kill "$p" 2>/dev/null; done
 
 # --- nested jobs are charged against the job they run in ----------------------------------------------
@@ -719,11 +764,17 @@ fresh nestpool2
 HEAVY_UNITS=4 "$BIN" -w 2 30 bash -c 'job "$BIN" A "$LOG.go" -w 1 & job "$BIN" B "$LOG.go" -w 1 & job "$BIN" C "$LOG.go" -w 1 & noted 1 "waiting for 1 of the 2"; touch "$LOG.go"; wait'
 check "three nested -w 1 jobs inside a -w 2 job run two at a time" "$(overlap | cut -d' ' -f1)" max=2
 }
-# Nested waiters look often: four jobs one at a time do not wait for polls of HEAVY_POLL.
+# Nested waiters look often, whatever HEAVY_POLL is. Four nested jobs under a width of 1: the one that gets the unit keeps it
+# until each of the other three has slept while it waited (10 s at most), and Naps.pm says for how long.
 c_nestfast() {
 fresh nestfast
-HEAVY_POLL=600 HEAVY_UNITS=4 "$BIN" -w 1 25 bash -c 'for i in 1 2 3 4; do "$BIN" -w 1 20 sleep 0.2 & done; wait' 2>/dev/null
-check "four nested jobs under a width of 1 run back to back, not at the poll interval (which is longer than the outer job's limit)" $? 0
+export NAPS="$T/nestfast.naps" GO="$T/nestfast.go"
+: >"$NAPS"
+HEAVY_POLL=600 HEAVY_UNITS=4 PERL5OPT=$(naps_on) "$BIN" -w 1 25 bash -c 'for i in 1 2 3 4; do "$BIN" -w 1 20 sh -c "until [ -e \"\$GO\" ]; do sleep 0.05; done" & done
+  for i in $(seq 200); do [ "$(awk "\$2 == \"sleep\" && \$3 >= 0.1 { print \$1 }" "$NAPS" | sort -u | wc -l)" -ge 3 ] && break; sleep 0.05; done
+  touch "$GO"; wait' 2>/dev/null
+check "four nested jobs under a width of 1 all end (the poll interval is longer than the outer job's limit)" $? 0
+check "a waiting nested job looks again after 0.1 s: the sleeps of the three that waited" "$(awk '$2 == "sleep" && $3 >= 0.1 { w[$1] = 1; if ($3 > max) max = $3 } END { for (p in w) n++; print (n >= 3 ? "3 waiters" : n + 0 " waiters"), "at most", max + 0 }' "$NAPS")" "3 waiters at most 0.1"
 }
 # A wide nested job waiting is not starved by a later narrow one.
 c_nestfair() {

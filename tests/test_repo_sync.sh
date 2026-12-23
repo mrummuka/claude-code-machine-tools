@@ -197,15 +197,26 @@ out=$(REPO_SYNC_ROOT=$A sync --all); check "--all: all current: summary only cou
 # the limit "fire" by sending its process the ALRM that alarm() would send, once the helper is known to run. Which limit ended a run is told
 # by what it reports: the other limit is set so that it would come next and report something else.
 mkdir -p "$T/bin" "$T/tmp" "$T/tmp1"
+# Alarms.pm notes every alarm a perl sets in $ALARMS, with the command that perl goes on to limit: a limit that fires at another
+# value than the one asked for is seen in what was set, without timing it.
+mkdir -p "$T/alarms"
+cat >"$T/alarms/Alarms.pm" <<'PM'
+package Alarms;
+BEGIN { *CORE::GLOBAL::alarm = sub { if (open my $h, '>>', $ENV{ALARMS}) { my $c = "@ARGV"; $c =~ s/\s+/ /g; print $h "$_[0] $c\n"; close $h } CORE::alarm($_[0]) } }
+1;
+PM
+# alarms FILE: the values of repo-sync's own limits in FILE, the overall ones (around "bash repo-sync") and the fetches'
+alarms() { awk '$2 == "bash" { o[$1] = 1; next } / fetch --quiet origin$/ { f[$1] = 1 } END { s = "overall"; for (v in o) s = s " " v; s = s ", fetch"; for (v in f) s = s " " v; print s }' "$1"; }
 printf '#!/bin/sh\necho $$ >> "${HANGPID:-%s/hang.pid}"\nexec sleep 600\n' "$T" > "$T/bin/git-remote-hang"; chmod +x "$T/bin/git-remote-hang"
 # the stubborn one ignores the signals. Its URL (hang2://NAME) is in its command line, so the leftovers of one run can be told from another's.
 printf '#!/bin/sh\ntrap "" TERM INT HUP\necho $$ >> "${HANGPID:-%s/hang.pid}"\nwhile :; do sleep 1; done\n' "$T" > "$T/bin/git-remote-hang2"; chmod +x "$T/bin/git-remote-hang2"
 mkrepo hang1; mkrepo hang2; advance hang2 b.txt x; mkrepo hang3; mkrepo hang4
 git -C "$T/gits/hang1" remote set-url origin hang://hang1; git -C "$T/gits/hang3" remote set-url origin hang2://hang3; git -C "$T/gits/hang4" remote set-url origin hang2://hang4
 HA=$T/hangroot; mkdir -p "$HA"; mv "$T/gits/hang1" "$HA/a-hang1"; mv "$T/gits/hang2" "$HA/b-ok"
-( PATH="$T/bin:$PATH" HANGPID=$T/real1.pid REPO_SYNC_FETCH_TIMEOUT=6 REPO_SYNC_TIMEOUT=30 REPO_SYNC_ROOT=$HA sync --all > "$T/real1.out" 2>&1; echo $? > "$T/real1.rc" ) & real1=$!
-( PATH="$T/bin:$PATH" HANGPID=$T/real2.pid REPO_SYNC_FETCH_TIMEOUT=30 REPO_SYNC_TIMEOUT=8 sync --repo "$T/gits/hang3" > "$T/real2.out" 2>&1; echo $? > "$T/real2.rc" ) & real2=$!
+( export ALARMS="$T/real1.alarms" PERL5OPT="-I$T/alarms -MAlarms"; PATH="$T/bin:$PATH" HANGPID=$T/real1.pid REPO_SYNC_FETCH_TIMEOUT=6 REPO_SYNC_TIMEOUT=30 REPO_SYNC_ROOT=$HA sync --all > "$T/real1.out" 2>&1; echo $? > "$T/real1.rc" ) & real1=$!
+( export ALARMS="$T/real2.alarms" PERL5OPT="-I$T/alarms -MAlarms"; PATH="$T/bin:$PATH" HANGPID=$T/real2.pid REPO_SYNC_FETCH_TIMEOUT=30 REPO_SYNC_TIMEOUT=8 sync --repo "$T/gits/hang3" > "$T/real2.out" 2>&1; echo $? > "$T/real2.rc" ) & real2=$!
 ( # TERM to repo-sync's own process only (not its group): it defers to the limit, which tears everything down at its alarm
+  export ALARMS="$T/real3.alarms" PERL5OPT="-I$T/alarms -MAlarms"
   perl -e 'setpgrp(0, 0); $SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV' env HANGPID="$T/real3.pid" TMPDIR="$T/tmp1" PATH="$T/bin:$PATH" REPO_SYNC_TIMEOUT=8 "$BIN" --repo "$T/gits/hang4" >/dev/null 2>&1 & p=$!
   if until_file "$T/real3.pid"; then kill -TERM "$p"; wait $p 2>/dev/null; else kill -KILL -- "-$p" 2>/dev/null; fi ) & real3=$!
 real_done() {
@@ -220,6 +231,9 @@ real_done() {
   check "overall limit: the blocked helper, which ignores TERM, is gone" '[ -s $T/real2.pid ] && gone hang2://hang3'
   check "#55 a TERM to repo-sync's own process only: it waits for the limit's teardown, nothing of the fixture remains" '[ -s $T/real3.pid ] && gone hang2://hang4 && gone $T/gits/hang4'
   check "#55 ... and the registry file is removed" '[ -z "$(ls $T/tmp1)" ]'
+  check "the limits fire at the values asked for: 30 s overall and 6 s a fetch" '[ "$(alarms $T/real1.alarms)" = "overall 30, fetch 6" ]'
+  check "... 8 s overall and 30 s the fetch" '[ "$(alarms $T/real2.alarms)" = "overall 8, fetch 30" ]'
+  check "... 8 s overall and the default 30 s a fetch" '[ "$(alarms $T/real3.alarms)" = "overall 8, fetch 30" ]'
 }
 
 # --- the SessionStart hook (the REAL hook script, with the tool under test)

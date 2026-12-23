@@ -95,7 +95,7 @@ my $calls = 0;
 my ($work) = steps(sub { $calls += Heavy::Doctor::transcript("$tmp/s$_.jsonl", $T0 - 8000)->{calls} for 1 .. 4 });
 printf "     %.0f MB, %d calls in %d statements\n", $mb, $calls, $work;
 ok($calls == $n, 'every call counted');
-ok($work < 10 * 3 * $n, sprintf('the scan takes at most 10 statements a line (took %.1f)', $work / (3 * $n)));
+ok(within($work, 10 * 3 * $n) && $work > $n, sprintf('the scan takes at most 10 statements a line (took %.1f)', $work / (3 * $n)));
 
 print "$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

@@ -144,7 +144,15 @@ for my $evil (['parens', '(' x 20000], ['dollars', '$(' x 20000], ['quotes', "'"
               ['mixed', '"$(`' x 10000]) {
     my ($n, $res) = steps(sub { scalar eval { Heavy::Shell::parse($evil->[1]) } });
     ok(defined $res && !$@, "adversarial input '$evil->[0]' does not die");
-    ok($n < 40 * length $evil->[1], sprintf("adversarial input '%s' (%d bytes) parses in at most 40 statements a byte (%d)", $evil->[0], length $evil->[1], $n));
+    ok(within($n, 40 * length $evil->[1]), sprintf("adversarial input '%s' (%d bytes) parses in at most 40 statements a byte (%d)", $evil->[0], length $evil->[1], $n));
+    cheap(@$evil);
+}
+# What one statement costs is not counted (a copy of the rest of a long line at every word): the CPU time of an uncounted parse
+# shows it. The limit is several times what the worst of these inputs takes.
+sub cheap {
+    my ($name, $text) = @_;
+    my $s = cpu_seconds(sub { eval { Heavy::Shell::parse($text) } });
+    ok($s < 0.5, sprintf("adversarial input '%s' parses in under 0.5 s of CPU time (%.2f)", $name, $s));
 }
 sub isnt_err { ok($_[0] !~ /^ERR/, $_[1]) }
 # --- zsh forms: a brace group closed on the same line, time before a compound command, here-strings ---------------------------
@@ -180,7 +188,8 @@ for my $evil (['heredoc with substitutions', "cat <<A\n" . ('$(' x 3000) . "\nA\
     my @w; local $SIG{__WARN__} = sub { push @w, @_ };
     my ($n, $res) = steps(sub { scalar eval { Heavy::Shell::parse($evil->[1]) } });
     ok(defined $res && !$@ && !@w, "adversarial input '$evil->[0]' does not die or warn");
-    ok($n < 40 * length $evil->[1], sprintf("adversarial input '%s' (%d bytes) parses in at most 40 statements a byte (%d)", $evil->[0], length $evil->[1], $n));
+    ok(within($n, 40 * length $evil->[1]), sprintf("adversarial input '%s' (%d bytes) parses in at most 40 statements a byte (%d)", $evil->[0], length $evil->[1], $n));
+    cheap(@$evil);
 }
 
 

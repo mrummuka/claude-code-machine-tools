@@ -30,14 +30,14 @@ sub repo { my ($name) = @_; my $d = "$T/$name"; mkdir $d; mkdir "$d/.git"; mkdir
     my $d = repo('fifo');
     POSIX::mkfifo("$d/.heavy/rules", 0600) or die;
     my ($n, $r) = work('mvn test', cwd => $d);
-    ok($n < 60_000, "a FIFO as .heavy/rules does not block ($n statements)");
+    ok(within($n, 60_000), "a FIFO as .heavy/rules does not block ($n statements)");
     is($r->{verdict}, 'heavy', '... and the command is classified without it');
 }
 {
     my $d = repo('zero');
     symlink '/dev/zero', "$d/.heavy/rules" or die;
     my ($n, $r) = work('mvn test', cwd => $d);
-    ok($n < 60_000, "a symlink to /dev/zero as .heavy/rules is not read ($n statements)");
+    ok(within($n, 60_000), "a symlink to /dev/zero as .heavy/rules is not read ($n statements)");
     is($r->{verdict}, 'heavy', '... and the command is classified without it');
     my $L = Heavy::Rules::layers($d, "$T/cfg");
     like(join("\n", @{$L->{errors}}), qr/not a regular file/, '... and layers() reports it');
@@ -47,13 +47,13 @@ sub repo { my ($name) = @_; my $d = "$T/$name"; mkdir $d; mkdir "$d/.git"; mkdir
     POSIX::mkfifo("$d/.git/config", 0600) or die;
     put("$d/.git/hooks/pre-push", "#!/bin/sh\nmvn test\n"); chmod 0755, "$d/.git/hooks/pre-push";
     my ($n, $r) = work('git push', cwd => $d);
-    ok($n < 60_000, "a FIFO as .git/config does not block ($n statements)");
+    ok(within($n, 60_000), "a FIFO as .git/config does not block ($n statements)");
 }
 {
     mkdir "$T/cfg2" or die;
     POSIX::mkfifo("$T/cfg2/rules", 0600) or die;
     my ($n, $r) = work('mvn test', config_dir => "$T/cfg2");
-    ok($n < 60_000, "a FIFO as the user's rules file does not block ($n statements)");
+    ok(within($n, 60_000), "a FIFO as the user's rules file does not block ($n statements)");
 }
 {
     my $d = repo('bigrules');
@@ -84,7 +84,7 @@ sub unknown_fast {
     my $most = delete $o{most} // 800_000;    # about twice what the costliest case without a limit of its own needs
     @warn = ();
     my ($n, $r) = work($cmd, %o);
-    ok($n < $most, "$name: at most $most statements ($n)");
+    ok(within($n, $most), "$name: at most $most statements ($n)");
     is($r->{verdict}, 'unknown', "$name: unknown");
     like(join(' ', map { $_->{note} // '', $_->{reason} } @{$r->{findings}}), qr/too long|too deep|too many/, "$name: says why");
     is(scalar @warn, 0, "$name: no warnings") or print "  $_" for @warn;
@@ -101,7 +101,7 @@ sub unknown_fast {
     put("$d/package.json", JSON::PP::encode_json({ scripts => \%s }));
     @warn = ();
     my ($n, $r) = work('npm run s1', cwd => $d);
-    ok($n < 250_000, "scripts calling the next 40 times: at most 250000 statements ($n)");
+    ok(within($n, 250_000), "scripts calling the next 40 times: at most 250000 statements ($n)");
     is($r->{verdict}, 'light', '... and, since each script is read once, the answer is right');
     is(scalar @warn, 0, '... without warnings');
 }
@@ -109,7 +109,7 @@ sub unknown_fast {
     my $d = repo('cyc');
     put("$d/package.json", JSON::PP::encode_json({ scripts => { a => join(' ; ', ('npm run b') x 6), b => join(' ; ', ('npm run a') x 6) } }));
     my ($n, $r) = work('npm run a', cwd => $d);
-    ok($n < 15_000, "two scripts that call each other six times each: a cycle is cut at once ($n statements)");
+    ok(within($n, 15_000), "two scripts that call each other six times each: a cycle is cut at once ($n statements)");
     is($r->{verdict}, 'unknown', '... and is unknown');
 }
 unknown_fast('xargs ten thousand times', ('xargs ' x 10000) . 'ls');
@@ -136,7 +136,7 @@ unknown_fast('find -exec four thousand times', 'find . ' . ('-exec ls {} \\; ' x
     my @d = map { my $d = repo("many$_"); put("$d/package.json", '{"scripts": {"test": "true"}}'); $d } 1 .. 20;
     @warn = ();
     my ($n, $r) = work(join('; ', map { "cd $_ && npm test" } @d));
-    ok($n < 60_000, "20 directories, each with its own npm test, are followed ($n statements)");
+    ok(within($n, 60_000), "20 directories, each with its own npm test, are followed ($n statements)");
     is($r->{verdict}, 'light', '... and the answer is right');
 }
 {
@@ -157,7 +157,7 @@ unknown_fast('find -exec four thousand times', 'find . ' . ('-exec ls {} \\; ' x
 }
 {
     my ($n, $r) = work('sh -c ' . ("'" x 1) . join('; ', ('ls') x 100) . "'");
-    ok($n < 60_000, "an ordinary 100-command script is not cut short ($n statements)");
+    ok(within($n, 60_000), "an ordinary 100-command script is not cut short ($n statements)");
     is($r->{verdict}, 'light', '... and is light');
 }
 

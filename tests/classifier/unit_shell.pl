@@ -147,8 +147,8 @@ for my $evil (['parens', '(' x 20000], ['dollars', '$(' x 20000], ['quotes', "'"
     ok(within($n, 40 * length $evil->[1]), sprintf("adversarial input '%s' (%d bytes) parses in at most 40 statements a byte (%d)", $evil->[0], length $evil->[1], $n));
     cheap(@$evil);
 }
-# What one statement costs is not counted (a copy of the rest of a long line at every word): the CPU time of an uncounted parse
-# shows it. The limit is several times what the worst of these inputs takes.
+# What one statement costs is not counted (a split of the rest of a long line at every word): the CPU time of an uncounted parse
+# shows it. The limit is several times what the worst of these inputs takes, so only a parse that became many times slower fails.
 sub cheap {
     my ($name, $text) = @_;
     my $s = cpu_seconds(sub { eval { Heavy::Shell::parse($text) } });

@@ -308,9 +308,16 @@ pay 'mvn test'; rm -f "$D"; HEAVY_GUARD_FAULT=classify run
 check "HEAVY_GUARD_FAULT does nothing without HEAVY_TEST: the call is guarded" "$(dec permissionDecision)" deny
 # a hang ends at the alarm
 export HEAVY_TEST=1
-start=$(date +%s); HEAVY_GUARD_FAULT=hang run; end=$(date +%s)
+# Alarms.pm notes every alarm the guard sets: one of 3 s and no `alarm 0` after it is a guard that was cut there
+mkdir -p "$T/alarms"
+cat >"$T/alarms/Alarms.pm" <<'PM'
+package Alarms;
+BEGIN { *CORE::GLOBAL::alarm = sub { if ($0 =~ /heavy-guard/) { open my $h, ">>", $ENV{ALARMS}; print $h "$_[0]\n"; close $h } CORE::alarm($_[0]) } }
+1;
+PM
+ALARMS=$T/alarms/log PERL5OPT="-I$T/alarms -MAlarms" HEAVY_GUARD_FAULT=hang run
 silent "a hang"
-check "a hang: ends within 5 s" "$([ $((end - start)) -le 5 ] && echo yes)" yes
+check "a hang: ends at the guard's alarm of 3 s" "$(tr '\n' ' ' <"$T/alarms/log")" "3 "
 unset HEAVY_TEST
 # the log cannot be written
 fresh nolog

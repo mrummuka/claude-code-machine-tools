@@ -20,7 +20,9 @@ ok() { pass=$((pass + 1)); echo "ok   $1"; }
 bad() { fail=$((fail + 1)); echo "FAIL $1"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
 now() { perl -MTime::HiRes=time -e 'printf "%.3f\n", time'; }
-lt() { perl -e 'exit($ARGV[0] < $ARGV[1] ? 0 : 1)' "$1" "$2"; }
+# hold UNITS: a job of one unit until the file $HEAVY_DIR.go exists ($hold: its pid); it has the unit when hold returns
+hold() { HEAVY_UNITS=$1 "$BIN" -w 1 50 sh -c 'until [ -e "$0" ]; do sleep 0.05; done' "$HEAVY_DIR.go" 2>/dev/null & hold=$!
+  local i; for i in $(seq 200); do ls "$HEAVY_DIR"/lease/[0-9]* >/dev/null 2>&1 && return; sleep 0.1; done; bad "the holder never got its unit"; }
 fresh() { export HEAVY_DIR="$T/dir.$1" HEAVY_STATE_DIR="$T/state.$1"; S=$HEAVY_STATE_DIR; D=$S/decisions.jsonl; }
 # jf FILE FIELD [EVENT]: the FIELD of the last record (of EVENT) in FILE, "-" when it has none
 jf() {
@@ -96,7 +98,7 @@ check "rotation with a tiny maximum: no torn line in any generation" "$(cat "$T/
 
 # --- heavy --quick ----------------------------------------------------------------------------------------------------------
 fresh q1
-CLAUDE_CODE_SESSION_ID=sess-q1 "$BIN" --quick 10 true; check "quick: a job that succeeds exits 0" $? 0
+t0=$(now); CLAUDE_CODE_SESSION_ID=sess-q1 "$BIN" --quick 10 true; check "quick: a job that succeeds exits 0" $? 0; t1=$(now)
 check "quick: one job.quick record" "$(nrec "$D" job.quick)" 1
 check "quick: the record names the session" "$(jf "$D" sess job.quick)" "claude:sess-q1"
 case "$(jf "$D" job job.quick)" in [0-9]*.[0-9]*) ok "quick: the record carries the job id (wrapper pid and epoch)" ;; *) bad "quick: job id '$(jf "$D" job job.quick)'" ;; esac
@@ -105,7 +107,7 @@ check "quick: ... the exit status" "$(jf "$D" rc job.quick)" 0
 check "quick: ... the command's program" "$(jf "$D" prog job.quick)" true
 check "quick: ... its class" "$(jf "$D" class job.quick)" light
 case "$(jf "$D" h job.quick)" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ok "quick: ... the keyed hash" ;; *) bad "quick: h '$(jf "$D" h job.quick)'" ;; esac
-perl -e 'exit($ARGV[0] >= 0 && $ARGV[0] < 5 ? 0 : 1)' "$(jf "$D" wall job.quick)"; check "quick: ... the wall time" $? 0
+perl -e 'exit($ARGV[0] =~ /^\d/ && $ARGV[0] <= $ARGV[2] - $ARGV[1] + 0.01 ? 0 : 1)' "$(jf "$D" wall job.quick)" "$t0" "$t1"; check "quick: ... the wall time, no more than the call took" $? 0
 check "quick: no misuse record for a run of nothing" "$(nrec "$D" quick.misuse)" 0
 check "quick: it says nothing" "$("$BIN" --quick 10 true 2>&1)" ""
 "$BIN" --quick 5 sh -c 'exit 7'; check "quick: the exit status passes through" $? 7
@@ -126,17 +128,15 @@ HEAVY_QUICK_MAX=x "$BIN" --quick 5 true >/dev/null 2>&1; check "quick: a non-num
 
 # no units, no waiting
 fresh q2
-HEAVY_UNITS=1 "$BIN" -w 1 30 sleep 6 2>/dev/null & hold=$!
-sleep 1
-t0=$(now)
+hold 1
 HEAVY_MAX_WAIT=2 "$BIN" --quick 5 true 2>"$T/q2.err"; rc=$?
-t1=$(now)
+kill -0 "$hold" 2>/dev/null; held=$?
 check "quick: with every unit held it runs at once and exits 0" "$rc" 0
-if lt "$(perl -e 'print $ARGV[1] - $ARGV[0]' "$t0" "$t1")" 2; then ok "quick: ... without waiting for a unit"; else bad "quick: it waited ($t0 .. $t1)"; fi
+check "quick: ... without waiting for a unit (the holder still runs)" "$held" 0
 check "quick: ... and says nothing" "$(cat "$T/q2.err")" ""
 st=$(HEAVY_UNITS=1 "$BIN" --status | sed -n 's/^heavy units: \([0-9]* of [0-9]*\) in use.*/\1/p')
 check "quick: the holder is still the only one in the units" "$st" "1 of 1"
-wait $hold
+touch "$HEAVY_DIR.go"; wait $hold
 fresh q2b
 HEAVY_MAX_LOAD=0 HEAVY_MAX_WAIT=1 "$BIN" 5 true 2>/dev/null; check "quick: (control) a queued job does wait on a busy machine and gives up with 75" $? 75
 fresh q2c
@@ -147,10 +147,7 @@ check "quick: no ticket is left in the line" "$(ls "$HEAVY_DIR/line" | wc -l | t
 
 # the cap
 fresh q3
-t0=$(now)
-HEAVY_QUICK_MAX=2 "$BIN" --quick 600 sleep 30 2>"$T/q3.err"; check "quick: a limit above HEAVY_QUICK_MAX is capped, and the cap fires as 142" $? 142
-t1=$(now)
-if lt "$(perl -e 'print $ARGV[1] - $ARGV[0]' "$t0" "$t1")" 10; then ok "quick: ... after the cap, not after the asked limit"; else bad "quick: not capped ($t0 .. $t1)"; fi
+HEAVY_QUICK_MAX=2 "$BIN" --quick 600 sleep 30 2>"$T/q3.err"; check "quick: a limit above HEAVY_QUICK_MAX is capped, and the cap fires as 142 (at the asked limit the command would have ended)" $? 142
 grep -q 'capped at HEAVY_QUICK_MAX' "$T/q3.err"; check "quick: the cap is announced on stderr" $? 0
 check "quick: the record holds the limit that applied" "$(jf "$D" limit job.quick)" 2
 "$BIN" --quick 600 true 2>"$T/q3.err"; grep -q 'capped at HEAVY_QUICK_MAX (120)' "$T/q3.err"; check "quick: the default cap is 120 seconds" $? 0
@@ -166,15 +163,15 @@ check "quick: ... and the job.quick record is there too" "$(nrec "$D" job.quick)
 check "quick: the message does not quote the command" "$(grep -c 'sleep' "$T/q4.err")" 0
 HEAVY_TEST_QUICK_WALL=1 "$BIN" --quick 10 sleep 0.3 2>"$T/q4.err"; check "quick: a run under the wall limit is not misuse (no message)" "$(cat "$T/q4.err")" ""
 check "quick: ... and no record" "$(nrec "$D" quick.misuse)" 1
-# cores: three busy loops for 1.4 s with a threshold of 0.05 cores (the real threshold, 1.5, is tested in the unit tests)
-HEAVY_TEST_QUICK_CORES=0.05 "$BIN" --quick 10 sh -c 'perl -MTime::HiRes=time -e "my \$e = time + 1.4; 1 while time < \$e"' 2>"$T/q4.err"
+# cores: a busy loop for 1.4 s or more (until it has used 0.6 s of CPU) with a threshold of 0.01 cores (the real threshold, 1.5, is tested in the unit tests)
+HEAVY_TEST_QUICK_WALL=100 HEAVY_TEST_QUICK_CORES=0.01 "$BIN" --quick 60 sh -c 'perl -MTime::HiRes=time -e "my \$e = time + 1.4; 1 while time < \$e || (times)[0] < 0.6"' 2>"$T/q4.err"
 grep -q 'this was not quick: next time use heavy -w [1-9] ' "$T/q4.err"; check "quick: a run over the cores limit is misuse too (a run that ended before the first sample, measured by times)" $? 0
 check "quick: ... the reason is cores" "$(jf "$D" why quick.misuse)" cores
-perl -e 'exit($ARGV[0] > 0.5 ? 0 : 1)' "$(jf "$D" cores_avg quick.misuse)"; check "quick: ... with the cores it used" $? 0
+perl -e 'exit($ARGV[0] > 0.01 && abs($ARGV[0] - $ARGV[1] / $ARGV[2]) < 0.02 ? 0 : 1)' "$(jf "$D" cores_avg quick.misuse)" "$(jf "$D" cpu quick.misuse)" "$(jf "$D" wall quick.misuse)"; check "quick: ... with the cores it used" $? 0
 perl -e 'exit($ARGV[0] > 0.5 ? 0 : 1)' "$(jf "$D" cpu quick.misuse)"; check "quick: ... and the CPU seconds" $? 0
-HEAVY_SAMPLE=0.3 HEAVY_TEST_QUICK_CORES=0.05 "$BIN" --quick 10 sh -c 'perl -MTime::HiRes=time -e "my \$e = time + 1.6; 1 while time < \$e"' 2>"$T/q4.err"
+HEAVY_SAMPLE=0.3 HEAVY_TEST_QUICK_WALL=100 HEAVY_TEST_QUICK_CORES=0.01 "$BIN" --quick 60 sh -c 'perl -MTime::HiRes=time -e "my \$e = time + 1.6; 1 while time < \$e || (times)[0] < 0.6"' 2>"$T/q4.err"
 grep -q 'this was not quick' "$T/q4.err"; check "quick: ... also when the sampler measured it" $? 0
-HEAVY_ENFORCE=off HEAVY_TEST_QUICK_CORES=0.05 "$BIN" --quick 10 sh -c 'perl -MTime::HiRes=time -e "my \$e = time + 1.4; 1 while time < \$e"' 2>"$T/q4.err"
+HEAVY_ENFORCE=off HEAVY_TEST_QUICK_WALL=100 HEAVY_TEST_QUICK_CORES=0.01 "$BIN" --quick 60 sh -c 'perl -MTime::HiRes=time -e "my \$e = time + 1.4; 1 while time < \$e || (times)[0] < 0.6"' 2>"$T/q4.err"
 grep -q 'this was not quick' "$T/q4.err"; check "quick: ... and with HEAVY_ENFORCE=off, which measures nothing" $? 0
 HEAVY_TEST_QUICK_CORES=0.05 "$BIN" --quick 10 sleep 1.2 2>"$T/q4.err"
 check "quick: a run that only waits is not over the cores limit" "$(cat "$T/q4.err")" ""
@@ -183,17 +180,18 @@ check "quick: a burst under a second is not misuse, however many cores it used" 
 
 # the width is held to one core: HEAVY_ENFORCE applies to a quick run
 cat > "$T/burn.sh" <<'BURN'
-n=$1 secs=$2
-for i in $(seq "$n"); do perl -MTime::HiRes=time -e 'my $end = time + $ARGV[0]; 1 while time < $end' "$secs" & done
+for i in $(seq "$1"); do perl -e 'my $end = time + 30; until (time > $end || -e $ARGV[0]) { 1 for 1 .. 20000 }' "$HEAVY_DIR.burn.go" & done
 wait
 BURN
 fresh q5
-HEAVY_SAMPLE=0.4 HEAVY_OVERRUN_WINDOW=1.2 HEAVY_ENFORCE=kill "$BIN" --quick 60 sh "$T/burn.sh" 3 30 2>"$T/q5.err"; check "quick: HEAVY_ENFORCE=kill ends a run that keeps three cores busy with 76 (it is a width-1 job)" $? 76
+export HEAVY_PS="$(cd "$(dirname "$0")" && pwd)/burn_ps.pl"   # the sampler sees the loops use the CPU they would on an idle machine
+HEAVY_SAMPLE=0.4 HEAVY_OVERRUN_WINDOW=1.2 HEAVY_ENFORCE=kill HEAVY_TEST_QUICK_CORES=0.05 "$BIN" --quick 60 sh "$T/burn.sh" 3 2>"$T/q5.err"; check "quick: HEAVY_ENFORCE=kill ends a run that keeps three cores busy with 76 (it is a width-1 job)" $? 76
 grep -q 'over its width of 1' "$T/q5.err"; check "quick: ... the overrun names a width of 1" $? 0
 check "quick: ... the record has the exit status" "$(jf "$D" rc job.quick)" 76
 check "quick: ... and it is misuse" "$(nrec "$D" quick.misuse)" 1
-HEAVY_SAMPLE=0.4 HEAVY_OVERRUN_WINDOW=1.2 HEAVY_THROTTLE_PERIOD=0.2 "$BIN" --quick 60 sh "$T/burn.sh" 3 5 2>"$T/q5.err"; check "quick: a throttled run keeps its exit status" $? 0
+HEAVY_SAMPLE=0.4 HEAVY_OVERRUN_WINDOW=1.2 HEAVY_THROTTLE_PERIOD=0.2 "$BIN" --quick 60 sh -c 'sh "$0" 3 & for i in $(seq 200); do grep -q throttl "$1" && break; sleep 0.1; done; touch "$HEAVY_DIR.burn.go"; wait' "$T/burn.sh" "$T/q5.err" 2>"$T/q5.err"; check "quick: a throttled run keeps its exit status" $? 0
 grep -q 'throttl' "$T/q5.err"; check "quick: ... and is throttled like any job" $? 0
+unset HEAVY_PS
 
 # the end sweep, HEAVY_KEEP
 fresh q6
@@ -216,14 +214,13 @@ fresh q7
 "$BIN" -w 2 30 "$BIN" --quick 5 true 2>"$T/q7.err"; check "quick: inside a genuine job it runs" $? 0
 check "quick: ... without a word" "$(cat "$T/q7.err")" ""
 check "quick: ... and is logged" "$(nrec "$D" job.quick)" 1
-t0=$(now)
-"$BIN" -w 1 30 sh -c "\"$BIN\" --quick 10 sleep 1 & \"$BIN\" --quick 10 sleep 1 & wait" 2>/dev/null
-t1=$(now)
-if lt 1.9 "$(perl -e 'print $ARGV[1] - $ARGV[0]' "$t0" "$t1")"; then ok "quick: two quick runs inside a -w 1 job take turns (the lease charges them one unit each)"; else bad "quick: not charged ($t0 .. $t1)"; fi
-t0=$(now)
-"$BIN" -w 2 30 sh -c "\"$BIN\" --quick 10 sleep 1 & \"$BIN\" --quick 10 sleep 1 & wait" 2>/dev/null
-t1=$(now)
-if lt "$(perl -e 'print $ARGV[1] - $ARGV[0]' "$t0" "$t1")" 1.9; then ok "quick: ... and run side by side inside a -w 2 job"; else bad "quick: serialised in a -w 2 job ($t0 .. $t1)"; fi
+printf 'echo start >>"$1"; sleep 1; echo end >>"$1"\n' >"$T/turn.sh"
+"$BIN" -w 1 30 sh -c '"$0" --quick 10 sh "$1" "$2" & "$0" --quick 10 sh "$1" "$2" & wait' "$BIN" "$T/turn.sh" "$T/turns" 2>/dev/null
+check "quick: two quick runs inside a -w 1 job take turns (the lease charges them one unit each)" "$(tr '\n' ' ' <"$T/turns")" "start end start end "
+# each ends well only when it has seen the other run
+printf 'touch "$1.$2"; for i in $(seq 100); do [ -e "$1.$3" ] && exit 0; sleep 0.1; done; exit 1\n' >"$T/meet.sh"
+"$BIN" -w 2 50 sh -c '"$0" --quick 20 sh "$1" "$2" a b & "$0" --quick 20 sh "$1" "$2" b a; r=$?; wait $! && exit $r' "$BIN" "$T/meet.sh" "$T/meet" 2>/dev/null
+check "quick: ... and run side by side inside a -w 2 job" $? 0
 "$BIN" -w 1 30 "$BIN" --quick 1 sleep 5 2>/dev/null; check "quick: a nested quick run keeps its limit (142)" $? 142
 HEAVY_QUICK_MAX=1 "$BIN" -w 1 30 "$BIN" --quick 50 sleep 5 2>/dev/null; check "quick: ... and the cap" $? 142
 # a forged mark does not borrow anything, and does not queue either: it runs as the plain quick run it is
@@ -232,15 +229,13 @@ HEAVY_HELD=1 "$BIN" --quick 5 true 2>"$T/q8.err"; check "quick: a forged HEAVY_H
 grep -q 'HEAVY_HELD is set, but' "$T/q8.err"; check "quick: ... it says the mark is not believed" $? 0
 grep -q 'queueing' "$T/q8.err"; check "quick: ... without claiming to queue" $? 1
 check "quick: ... and it is logged as an ordinary quick run" "$(nrec "$D" job.quick)" 1
-HEAVY_UNITS=1 "$BIN" -w 1 20 sleep 4 2>/dev/null & hold=$!
-sleep 0.5
+hold 1
 lease=$(ls "$HEAVY_DIR/lease" | grep -E '^[0-9]+\.[0-9]+$' | head -1)
-t0=$(now)
 HEAVY_HELD=$$ HEAVY_LEASE=$lease "$BIN" --quick 5 true 2>"$T/q8.err"; check "quick: a copied lease of a running job does not stop it" $? 0
-t1=$(now)
+kill -0 "$hold" 2>/dev/null; held=$?
 grep -q 'not in the job its lease names' "$T/q8.err"; check "quick: ... it says it is not in that job" $? 0
-if lt "$(perl -e 'print $ARGV[1] - $ARGV[0]' "$t0" "$t1")" 2; then ok "quick: ... and it did not wait on that job's units"; else bad "quick: waited"; fi
-wait $hold
+check "quick: ... and it did not wait on that job's units (which still runs)" "$held" 0
+touch "$HEAVY_DIR.go"; wait $hold
 
 # what is in the record, and what is not
 fresh q9
@@ -305,10 +300,7 @@ mkdir -p "$S"; : >"$S/x"; export HEAVY_STATE_DIR="$S/x"
 check "quick: ... one line says so" "$(grep -c '^heavy: log: ' "$T/q11.err")" 1
 fresh q12
 mkdir -p "$S"; mkfifo "$D"
-t0=$(now)
 perl -e 'alarm shift; exec @ARGV' 20 "$BIN" --quick 5 true 2>"$T/q12.err"; check "quick: a FIFO where the log should be does not block it" $? 0
-t1=$(now)
-if lt "$(perl -e 'print $ARGV[1] - $ARGV[0]' "$t0" "$t1")" 5; then ok "quick: ... (it took $(perl -e 'printf "%.1f", $ARGV[1] - $ARGV[0]' "$t0" "$t1") s)"; else bad "quick: FIFO delayed it"; fi
 rm -f "$D"
 fresh q13
 mkdir -p "$S"; : >"$T/target"; ln -s "$T/target" "$D"

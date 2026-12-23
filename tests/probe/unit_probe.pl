@@ -14,6 +14,11 @@ alarm 240;
 my $FX = "$FindBin::Bin/fixtures";
 my $T = tempdir(CLEANUP => 1);
 delete @ENV{grep { /^HEAVY_/ } keys %ENV};
+# The test's clock: Heavy::Probe reads it for its time limits. A stub that hangs says so (USR1), and an hour passes at once: its limit is up,
+# however long the machine took to start it, and no other command is near its own.
+my $ahead = 0;
+{ require Time::HiRes; my $time = \&Time::HiRes::time; no warnings 'redefine'; *Time::HiRes::time = sub () { $time->() + $ahead } }
+$SIG{USR1} = sub { $ahead += 3600 };
 require Heavy::Probe;
 
 sub slurp { my $f = shift; open my $h, '<', $f or return ''; local $/; my $t = <$h>; close $h; return $t }
@@ -28,14 +33,14 @@ sub stub {
     open my $h, '>', $f or die; print $h "#!/bin/sh\necho \"$name \$*\" >>\"\$STUB_LOG\"\n$body\n"; close $h; chmod 0755, $f;
     return $f;
 }
-my $serve = '[ -n "$STUB_HANG" ] && [ "$STUB_HANG" = "$0" ] && exec sleep 30
+my $serve = '[ -n "$STUB_HANG" ] && [ "$STUB_HANG" = "$0" ] && { kill -USR1 $PPID; sleep 30; echo x >"$STUB_LOG.end"; }
 [ -n "$STUB_RC_%s" ] && { cat "$STUB_%s" 2>/dev/null; exit "$STUB_RC_%s"; }
 cat "$STUB_%s"';
 my %S = (
     sysctl     => stub('sysctl',     sprintf($serve, ('SYSCTL') x 4)),
     vm_stat    => stub('vm_stat',    sprintf($serve, ('VM_STAT') x 4)),
     notifyutil => stub('notifyutil', sprintf($serve, ('NOTIFYUTIL') x 4)),
-    pmset      => stub('pmset', '[ -n "$STUB_HANG" ] && [ "$STUB_HANG" = "$0" ] && exec sleep 30
+    pmset      => stub('pmset', '[ -n "$STUB_HANG" ] && [ "$STUB_HANG" = "$0" ] && { kill -USR1 $PPID; sleep 30; echo x >"$STUB_LOG.end"; }
 case "$2" in
   batt) [ -n "$STUB_RC_PMSET_BATT" ] && { cat "$STUB_PMSET_BATT"; exit "$STUB_RC_PMSET_BATT"; }; cat "$STUB_PMSET_BATT" ;;
   "")   [ -n "$STUB_RC_PMSET_G" ] && { cat "$STUB_PMSET_G"; exit "$STUB_RC_PMSET_G"; }; cat "$STUB_PMSET_G" ;;
@@ -54,7 +59,7 @@ sub serve {    # which fixture each stub prints
     for my $k (keys %env) { $ENV{"STUB_$k"} = $env{$k} =~ m{^/} ? $env{$k} : "$FX/$env{$k}" }
     delete $ENV{$_} for grep { /^STUB_RC_|^STUB_HANG\z/ } keys %ENV;
 }
-sub configure { Heavy::Probe::configure(%S, timeout => 3, @_) }    # a hanging stub is cut off at 1 s below; the rest is given time for a loaded machine
+sub configure { Heavy::Probe::configure(%S, timeout => 60, @_) }
 
 # --- parsing the real output of this machine ----------------------------------------------------------------------------------
 {
@@ -355,18 +360,17 @@ sub sysctl_with { my ($counter, $load) = @_; my $t = fx('real_sysctl_batch.txt')
             elsif ($mode eq 'rc') { $ENV{"STUB_RC_$src"} = 1 }
             elsif ($mode eq 'hang') { $ENV{STUB_HANG} = $S{$stub} }
             elsif ($mode eq 'missing') { %bin = ($stub => "/nonexistent/$stub") }
-            configure(ttl => 0, %bin, ($mode eq 'hang' ? (timeout => 1) : ()));
+            configure(ttl => 0, %bin);
             my ($g, $e) = ($gone, $errs);
             if ($stub eq 'pmset' && ($mode eq 'hang' || $mode eq 'missing')) { $g = 'power battery_pct low_power'; $e = 'power lowpower' }    # both calls are the one command
             ($g, $e) = ('', '') if $mode eq 'rc' && $src eq 'SYSCTL';    # sysctl exits 1 when a key is unknown and still prints the others
-            my $t0 = time;
             my $s = Heavy::Probe::snapshot(dir => undef, now => [1000, 500]);
             my $label = "$src $mode";
             is(join(' ', @{ $s->{errors} }), $e, "$label: the probes named as failed");
             my %gone = map { $_ => 1 } split ' ', $g;
             is(join(',', grep { !$gone{$_} && !defined $s->{$_} } @fig), '', "$label: every other figure is still read");
             is(join(',', grep { $gone{$_} && defined $s->{$_} } @fig), '', "$label: and the figures of the failed probe are unknown, not zero");
-            ok(time - $t0 < 6, "$label: and it did not take long");
+            ok(!-e "$ENV{STUB_LOG}.end", "$label: and no hung command was waited for");
         }
     }
     serve();
@@ -392,9 +396,9 @@ sub sysctl_with { my ($counter, $load) = @_; my $t = fx('real_sysctl_batch.txt')
 
 # --- TTL: with a stub in use a snapshot is never reused unless the test says so ---------------------------------------------------------------
 {
-    Heavy::Probe::configure(%S, timeout => 3);
+    Heavy::Probe::configure(%S, timeout => 60);
     is(Heavy::Probe::ttl(), 0, 'with stubbed commands the cache is not reused (a stub changes between runs)');
-    Heavy::Probe::configure(%S, timeout => 3, ttl => 5);
+    Heavy::Probe::configure(%S, timeout => 60, ttl => 5);
     is(Heavy::Probe::ttl(), 5, '... unless a ttl is given');
     Heavy::Probe::configure();
     is(Heavy::Probe::ttl(), 5, 'with the real commands the cache lives 5 s');
@@ -431,22 +435,18 @@ sub sysctl_with { my ($counter, $load) = @_; my $t = fx('real_sysctl_batch.txt')
 {
     sub script { my ($name, $body) = @_; my $f = "$T/stub/$name"; mkdir "$T/stub"; open my $h, '>', $f or die; print $h "#!/bin/sh\n$body\n"; close $h; chmod 0755, $f; return $f }
     Heavy::Probe::configure(timeout => 1);
-    my $closer = script('closer', 'echo done; exec >&-; exec sleep 8');
-    my $t0 = Time::HiRes::time();
+    my $closer = script('closer', "echo done; exec >&-; sleep 8; echo x >'$T/closer.end'");    # the real clock, a real second
     my ($o, $why) = Heavy::Probe::capture($closer);
-    my $took = Time::HiRes::time() - $t0;
-    ok($took < 3, "a command that closes its output and runs on is cut off at the time limit (took ${\ sprintf '%.1f', $took} s, not 8)");
+    ok(!-e "$T/closer.end", 'a command that closes its output and runs on is cut off at the time limit');
     is($why, 'timed out', '... and said to have timed out, with no output taken for a figure');
     is($o, undef, '... (undef output)');
 
     my $pidfile = "$T/grandchild.pid";
     unlink $pidfile;
-    my $leaver = script('leaver', "sleep 30 &\necho \$! >'$pidfile'\nexit 0");    # the stub ends at once; its child keeps the pipe open
-    $t0 = Time::HiRes::time();
+    my $leaver = script('leaver', "sleep 30 &\necho \$! >'$pidfile'\nkill -USR1 \$PPID\nexit 0");    # the stub ends at once; its child keeps the pipe open
+    Heavy::Probe::configure(timeout => 60);
     ($o, $why) = Heavy::Probe::capture($leaver);
-    $took = Time::HiRes::time() - $t0;
-    ok($took < 3, "a child that keeps the pipe open after the command ended does not hold it either (took ${\ sprintf '%.1f', $took} s)");
-    is($why, 'timed out', '... timed out');
+    is($why, 'timed out', 'a child that keeps the pipe open after the command ended does not hold it either: timed out');
     my ($gpid) = slurp($pidfile) =~ /(\d+)/;
     ok($gpid, '... the stub left a child');
     my $alive = 1;

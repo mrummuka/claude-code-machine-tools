@@ -3,8 +3,8 @@ use strict;
 use warnings;
 use FindBin;
 use lib "$FindBin::Bin/../../lib", $FindBin::Bin;
-use Time::HiRes qw(time);
 use T;
+use Steps;
 use Heavy::Shell;
 
 # d(): a parse as one line. Words of a simple command are joined by spaces ('$' in front of a dynamic word, `NAME=` for an
@@ -142,11 +142,17 @@ is(p('| a'), 'a', 'a leading pipe');
 for my $evil (['parens', '(' x 20000], ['dollars', '$(' x 20000], ['quotes', "'" x 20001], ['backticks', '`' x 9999],
               ['heredocs', "cat <<A\n" x 5000], ['semicolons', ';' x 60000], ['words', 'a ' x 30000], ['braces', '{ ' x 20000],
               ['mixed', '"$(`' x 10000]) {
-    my $t0 = time;
-    my $res = eval { Heavy::Shell::parse($evil->[1]) };
-    my $ms = (time - $t0) * 1000;
+    my ($n, $res) = steps(sub { scalar eval { Heavy::Shell::parse($evil->[1]) } });
     ok(defined $res && !$@, "adversarial input '$evil->[0]' does not die");
-    ok($ms < 50, sprintf("adversarial input '%s' parses in under 50 ms (%.1f)", $evil->[0], $ms));
+    ok(within($n, 40 * length $evil->[1]), sprintf("adversarial input '%s' (%d bytes) parses in at most 40 statements a byte (%d)", $evil->[0], length $evil->[1], $n));
+    cheap(@$evil);
+}
+# What one statement costs is not counted (a split of the rest of a long line at every word): the CPU time of an uncounted parse
+# shows it. The limit is several times what the worst of these inputs takes, so only a parse that became many times slower fails.
+sub cheap {
+    my ($name, $text) = @_;
+    my $s = cpu_seconds(sub { eval { Heavy::Shell::parse($text) } });
+    ok($s < 0.5, sprintf("adversarial input '%s' parses in under 0.5 s of CPU time (%.2f)", $name, $s));
 }
 sub isnt_err { ok($_[0] !~ /^ERR/, $_[1]) }
 # --- zsh forms: a brace group closed on the same line, time before a compound command, here-strings ---------------------------
@@ -180,11 +186,10 @@ is(subs_of('echo ${x:-{a,b}}'), '', 'a plain brace in ${...} stays text');
 is(p('echo ${x:-$(a)} b'), 'echo $${x:-$(a)} b', '... the word is still one dynamic word');
 for my $evil (['heredoc with substitutions', "cat <<A\n" . ('$(' x 3000) . "\nA\n"], ['nested ${', '${' x 20000], ['heredocs with bodies', "cat <<A\n\$(ls)\nA\n" x 3000], ['${ with quotes', '${x:-' . ('"$(' x 5000)]) {
     my @w; local $SIG{__WARN__} = sub { push @w, @_ };
-    my $t0 = time;
-    my $res = eval { Heavy::Shell::parse($evil->[1]) };
-    my $ms = (time - $t0) * 1000;
+    my ($n, $res) = steps(sub { scalar eval { Heavy::Shell::parse($evil->[1]) } });
     ok(defined $res && !$@ && !@w, "adversarial input '$evil->[0]' does not die or warn");
-    ok($ms < 100, sprintf("adversarial input '%s' parses in under 100 ms (%.1f)", $evil->[0], $ms));
+    ok(within($n, 40 * length $evil->[1]), sprintf("adversarial input '%s' (%d bytes) parses in at most 40 statements a byte (%d)", $evil->[0], length $evil->[1], $n));
+    cheap(@$evil);
 }
 
 

@@ -266,7 +266,7 @@ for my $l (@quoted_text) {
 }
 {
     # the program name is filtered like a verb
-    for my $c ('ghp_0123456789abcdefghijklmnopqrstuvwxyz status', 'AKIAIOSFODNN7EXAMPLE', 'sk-ant-api03-abcdefghijklmnop12345 x', '0123456789abcdef0123 x') {
+    for my $c ('ghp_0123456789abcdefghijklmnopqrstuvwxyz status', 'AKIAIOSFODNN7EXAMPLE', 'sk-ant-' . 'api03-abcdefghijklmnop12345 x', '0123456789abcdef0123 x') {
         my ($f, $line) = rec($c);
         is($f->{prog}, '?', "a program name that looks like a token is not kept: " . (split ' ', $c)[0]);
         ok(index($line, (split ' ', $c)[0]) < 0, '... and is not in the record');

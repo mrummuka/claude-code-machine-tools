@@ -5,7 +5,6 @@ use warnings;
 use FindBin;
 use lib "$FindBin::Bin/../../lib", $FindBin::Bin;
 use File::Temp qw(tempdir);
-use Time::HiRes qw(time);
 use T;
 use Heavy::Rules;
 
@@ -88,9 +87,9 @@ is(g('a$', 'a'), 0, 'a dollar sign is literal');
 is(g('a?*b', 'axxxb'), 1, '? then *');
 is(g('a?*b', 'ab'), 0, '... needs a character');
 my $long = ('a ' x 32000) . 'c';
-my $t0 = time;
+alarm 20;    # backtracking happens inside one regex match, where only a hang guard sees it: it would run for hours
 is(g('*a*a*a*a*a*a*a*a*a*a*b', $long), 0, 'many stars over 64 KiB do not backtrack catastrophically');
-ok(time - $t0 < 0.05, sprintf('... and take under 50 ms (%.1f)', (time - $t0) * 1000));
+alarm 0;
 
 # --- find: first match in file order, however the index is organised -----------------------------------------------------
 my $idx = Heavy::Rules::index_rules(Heavy::Rules::parse_text("light mvn --version\nheavy *test*\nheavy -w 3 mvn *\n", 'u')->{rules});

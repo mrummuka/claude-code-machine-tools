@@ -78,9 +78,17 @@ check "the shim holds no logic of the guard: it is short (under 30 lines)" "$([ 
 check "the shim writes nowhere (no redirection to a file, no mkdir, no touch)" "$(grep -cE '>[^&/ ]|>> |mkdir|touch|tee |mktemp' "$SHIM")" 0
 # a guard that hangs is ended by the guard's own 3 s alarm, not by the shim (a hook timeout bounds the shim too): the real guard, told to hang
 export HEAVY_TEST=1 HEAVY_GUARD_FAULT=hang HEAVY_STATE_DIR=$T/hangstate HEAVY_CONFIG_DIR=$T/hangconf
-start=$(date +%s); PAYLOAD='{"tool_name":"Bash","tool_input":{"command":"ls"},"session_id":"s"}' run "$ROOT/bin/heavy-guard" claude; end=$(date +%s)
-unset HEAVY_TEST HEAVY_GUARD_FAULT HEAVY_STATE_DIR HEAVY_CONFIG_DIR
-check "a real guard that hangs: ended by its own alarm within 5 s, the shim exits 0 and says nothing" "$RC/$OUT/$([ $((end - start)) -le 5 ] && echo yes)" "0//yes"
+# (Alarms.pm notes every alarm the guard sets: one of 3 s and no `alarm 0` after it is a guard that was cut there)
+mkdir -p "$T/alarms"
+cat >"$T/alarms/Alarms.pm" <<'PM'
+package Alarms;
+BEGIN { *CORE::GLOBAL::alarm = sub { if ($0 =~ /heavy-guard/) { open my $h, ">>", $ENV{ALARMS}; print $h "$_[0]\n"; close $h } CORE::alarm($_[0]) } }
+1;
+PM
+export ALARMS=$T/alarms/log PERL5OPT="-I$T/alarms -MAlarms"
+PAYLOAD='{"tool_name":"Bash","tool_input":{"command":"ls"},"session_id":"s"}' run "$ROOT/bin/heavy-guard" claude
+unset ALARMS PERL5OPT HEAVY_TEST HEAVY_GUARD_FAULT HEAVY_STATE_DIR HEAVY_CONFIG_DIR
+check "a real guard that hangs: ended by its own alarm of 3 s, the shim exits 0 and says nothing" "$RC/$OUT/$(tr '\n' ' ' <"$T/alarms/log")" "0//3 "
 # stdin reaches the real guard intact, in every shell the shim may run under (a 1 MB payload: the command is far over what the guard keeps)
 big=$(perl -e 'print q~{"tool_name":"Bash","session_id":"s","tool_input":{"command":"echo ~, "x" x 1000000, q~"}}~')
 mk cksum 'cksum >"$0.sum"; exit 0'

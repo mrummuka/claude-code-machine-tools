@@ -4,10 +4,10 @@
 use strict;
 use warnings;
 use FindBin;
-use lib "$FindBin::Bin/../../lib";
+use lib "$FindBin::Bin/../../lib", "$FindBin::Bin/../classifier";
 use File::Temp qw(tempdir);
+use Steps;    # before JSON::PP, whose work counts too
 use JSON::PP;
-use Time::HiRes qw(time);
 use Heavy::Doctor;
 
 my $tmp = tempdir(CLEANUP => 1);
@@ -75,14 +75,14 @@ close $o;
 my $g = Heavy::Doctor::transcript($big, $T0 - 8000);
 ok($g->{calls} == 1 && $g->{cwd} eq '/late', 'a transcript over the 8 MiB tail: only the tail is read');
 
-# speed: about 24 MB of a realistic mix of lines; a full decode of every Bash line took about 1.2 s here, a scan needs a tenth
+# work: about 4 MB of a realistic mix of lines; a full decode of every Bash line executes hundreds of statements a line, a scan about ten
 my ($mb, $n) = (0, 0);
 for my $i (1 .. 4) {
     my $p = "$tmp/s$i.jsonl";
     open $o, '>', $p or die;
     print $o line({ type => 'user', message => { content => 'hello' }, timestamp => iso($T0 - 7200), cwd => '/w' });
     my $size = 0;
-    while ($size < 6_000_000) {
+    while ($size < 1_000_000) {
         my $l = asst($T0 - 3000 + $n % 1000, '/w', { type => 'text', text => 'p' x 300 }, bash('SECRET ' . ('z' x 500)));
         $l .= line({ type => 'user', message => { content => [{ type => 'tool_result', tool_use_id => 'toolu_1', content => 'OUT ' x 200 }] }, timestamp => iso($T0 - 3000), cwd => '/w' });
         $l .= asst($T0 - 3000, '/w', other());
@@ -91,13 +91,11 @@ for my $i (1 .. 4) {
     close $o;
     $mb += $size / 1e6;
 }
-my $t = time;
 my $calls = 0;
-$calls += Heavy::Doctor::transcript("$tmp/s$_.jsonl", $T0 - 8000)->{calls} for 1 .. 4;
-my $dt = time - $t;
-printf "     %.0f MB, %d calls in %.2f s\n", $mb, $calls, $dt;
+my ($work) = steps(sub { $calls += Heavy::Doctor::transcript("$tmp/s$_.jsonl", $T0 - 8000)->{calls} for 1 .. 4 });
+printf "     %.0f MB, %d calls in %d statements\n", $mb, $calls, $work;
 ok($calls == $n, 'every call counted');
-ok($dt < 0.6, sprintf('the scan takes under 0.6 s for %.0f MB (took %.2f s)', $mb, $dt));
+ok($work < 10 * 3 * $n, sprintf('the scan takes at most 10 statements a line (took %.1f)', $work / (3 * $n)));
 
 print "$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

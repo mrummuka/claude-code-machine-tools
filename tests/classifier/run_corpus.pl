@@ -1,7 +1,7 @@
 # run_corpus.pl CORPUS.TSV: classify every row of the corpus in this one process and compare (verdict, width) with the
 # row. The fixtures are copied to a temporary directory first (a `_git` there becomes `.git`, `_trust` becomes an entry in
 # the fixture's trusted file), so the repository's own .git never reaches them. Prints one FAIL line per wrong row, then
-# "ok" / "FAIL" lines about the totals and the time. Run by tests/test_classifier.sh.
+# "ok" / "FAIL" lines about the totals and the work done (executed statements, Steps.pm). Run by tests/test_classifier.sh.
 use strict;
 use warnings;
 use FindBin;
@@ -9,8 +9,8 @@ use lib "$FindBin::Bin/../../lib", $FindBin::Bin;
 use Cwd ();
 use File::Temp qw(tempdir);
 use Digest::SHA qw(sha256_hex);
-use Time::HiRes qw(time);
 use T;
+use Steps;
 use Heavy::Classify;
 use Heavy::Shape;
 
@@ -45,21 +45,13 @@ while (my $line = <$in>) {
     push @rows, { n => $., verdict => $verdict, width => $width, fixture => $fixture, cmd => $cmd };
 }
 
-Heavy::Classify::classify('true', cwd => "$tmp/empty", config_dir => "$tmp/empty", units => 4);    # load the built-in rules before timing
-my ($bad, $slow, $nowords, %seen) = (0, 0, 0);
-my $t0 = time;
+Heavy::Classify::classify('true', cwd => "$tmp/empty", config_dir => "$tmp/empty", units => 4);    # load the built-in rules before counting
+my ($bad, $slow, $nowords, $total, %seen) = (0, 0, 0, 0);
 for my $r (@rows) {
     my $dir = $r->{fixture} eq '-' ? "$tmp/empty" : "$tmp/fx/$r->{fixture}";
     my $cfg = $r->{fixture} eq '-' ? "$tmp/empty" : "$dir/_config";
-    my $t = time;
-    my $res = Heavy::Classify::classify($r->{cmd}, cwd => $dir, config_dir => $cfg, units => 4);
-    my $ms = (time - $t) * 1000;
-    if ($ms > 50) {    # a busy machine: the better of two runs
-        $t = time;
-        Heavy::Classify::classify($r->{cmd}, cwd => $dir, config_dir => $cfg, units => 4);
-        my $again = (time - $t) * 1000;
-        $ms = $again if $again < $ms;
-    }
+    my ($n, $res) = steps(sub { scalar Heavy::Classify::classify($r->{cmd}, cwd => $dir, config_dir => $cfg, units => 4) });
+    $total += $n;
     my $show = length $r->{cmd} > 100 ? substr($r->{cmd}, 0, 100) . '...' : $r->{cmd};
     $show =~ s/\n/\\n/g;
     $seen{$r->{verdict}}++;
@@ -73,13 +65,13 @@ for my $r (@rows) {
     my $nw = $Heavy::Shape::NO_WORDS;
     Heavy::Shape::fields($r->{cmd}, cwd => $dir, config_dir => $cfg, units => 4);
     if ($Heavy::Shape::NO_WORDS != $nw) { $nowords++; print "FAIL row $r->{n} [$r->{fixture}] $show: the finding has no words (Heavy::Shape fails closed)\n" }
-    if ($ms > 50) { $slow++; print "FAIL row $r->{n} took " . sprintf('%.0f', $ms) . " ms (limit 50): $show\n" }
+    my $most = 20_000 + 40 * length $r->{cmd};
+    if ($n > $most) { $slow++; print "FAIL row $r->{n} took $n statements (limit $most): $show\n" }
 }
-my $secs = time - $t0;
 ok($bad == 0, sprintf('the corpus: %d rows, %d wrong', scalar @rows, $bad));
 ok(@rows >= 300, 'the corpus has hundreds of rows (' . scalar(@rows) . ')');
 ok($seen{$_}, "the corpus has $_ rows") for qw(light quick heavy install service unknown wrapped);
 ok($nowords == 0, 'every row has words on the finding that decides it (the log needs them)');
-ok($slow == 0, 'no single row takes more than 50 ms');
-ok($secs < 2, sprintf('the whole corpus classifies in under 2 s (%.2f s, %.2f ms a row)', $secs, $secs * 1000 / @rows));
+ok($slow == 0, 'no single row takes more than 20000 statements and 40 a byte');
+ok($total / @rows < 4500, sprintf('a row takes %d statements on average', $total / @rows));
 done();

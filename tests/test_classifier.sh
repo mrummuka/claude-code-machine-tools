@@ -5,7 +5,7 @@
 #   test_classifier.sh                test $HEAVY_BIN (default: bin/heavy of this repo)
 #
 # The Perl unit tests and the corpus (tests/classifier/corpus.tsv: every row is a command and the verdict it must get,
-# all classified in one process, which must take under 2 s) run first; the rest drives the subcommands as a user would.
+# all classified in one process) run first; the rest drives the subcommands as a user would.
 # Nothing here touches the real rules, the real trust list or the real queue.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,7 +19,6 @@ pass=0 fail=0
 ok() { pass=$((pass + 1)); echo "ok   $1"; }
 bad() { fail=$((fail + 1)); echo "FAIL $1"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
-now() { perl -MTime::HiRes=time -e 'printf "%.0f\n", time * 1000'; }
 
 # The Perl test files print "ok   name" / "FAIL name" lines and "N passed, M failed" last.
 for t in unit_shell unit_rules unit_classify unit_limits; do
@@ -48,8 +47,8 @@ case "$("$BIN" classify -- "$T/other/heavy 600 mvn test" | head -1)" in "unknown
 "$BIN" classify >/dev/null 2>&1; check "classify: no command is a usage error" $? 2
 "$BIN" classify --bogus -- x >/dev/null 2>&1; check "classify: an unknown option is a usage error" $? 2
 [ -e "$HEAVY_DIR" ]; check "classify leaves the queue's state directory alone" $? 1
-t0=$(now); "$BIN" classify -- 'cd sub && npm test | tee out; mvn verify' >/dev/null; t1=$(now)
-if [ $((t1 - t0)) -lt 200 ]; then ok "classify: one command in $((t1 - t0)) ms (under 200)"; else bad "classify: one command took $((t1 - t0)) ms"; fi
+PERL5OPT="-I$ROOT/tests/classifier -MSteps=$T/steps" "$BIN" classify -- 'cd sub && npm test | tee out; mvn verify' >/dev/null; n=$(cat "$T/steps")
+if [ "${n:-0}" -gt 0 ] && [ "$n" -lt 56000 ]; then ok "classify: one command, start included, in $n statements (under 56000)"; else bad "classify: one command took '$n' statements"; fi
 
 # --cwd and the repository's rules file: untrusted until `heavy trust`, untrusted again after an edit
 R="$T/repo"; mkdir -p "$R/.git" "$R/.heavy" "$R/sub"
@@ -85,7 +84,7 @@ grep -q "bad.rules: line 2:" "$T/cr.out" && grep -q "bad.rules: line 3:" "$T/cr.
 perl -e 'print "heavy mvn *\n", "# padding\n" x 8000' >"$T/big.rules"
 "$BIN" check-rules "$T/big.rules" >"$T/cr.out"; check "check-rules: a rules file over 64 KiB fails" $? 1
 grep -q 'too large' "$T/cr.out"; check "check-rules: ... and says it is too large" $? 0
-mkfifo "$T/fifo.rules"; t0=$(now)
+mkfifo "$T/fifo.rules"
 perl -e 'alarm shift; exec @ARGV' 10 "$BIN" check-rules "$T/fifo.rules" >"$T/cr.out"; check "check-rules: a FIFO fails without blocking" $? 1
 grep -q 'not a regular file' "$T/cr.out"; check "check-rules: ... and says what it is" $? 0
 mkdir -p "$HEAVY_CONFIG_DIR"; printf 'nonsense\n' >"$HEAVY_CONFIG_DIR/rules"

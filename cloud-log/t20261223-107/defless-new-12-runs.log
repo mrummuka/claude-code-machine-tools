@@ -1,0 +1,12 @@
+1: FAIL never came: line_is 1;FAIL TWO (got 'max=3';FAIL never came: line_is 1;FAIL DEF3 (got 'max=3';
+2: FAIL never came: line_is 1;FAIL TWO (got 'max=3';ok   DEF3;
+3: FAIL never came: line_is 1;FAIL TWO (got 'max=3';FAIL never came: line_is 1;FAIL DEF3 (got 'max=3';
+4: FAIL never came: line_is 1;FAIL TWO (got 'max=3';FAIL never came: line_is 1;FAIL DEF3 (got 'max=3';
+5: FAIL never came: line_is 1;FAIL TWO (got 'max=3';ok   DEF3;
+6: FAIL never came: line_is 1;FAIL TWO (got 'max=3';FAIL never came: line_is 1;FAIL DEF3 (got 'max=3';
+7: FAIL never came: line_is 1;FAIL TWO (got 'max=3';FAIL never came: line_is 1;FAIL DEF3 (got 'max=3';
+8: FAIL never came: line_is 1;FAIL TWO (got 'max=3';ok   DEF3;
+9: ok   TWO;FAIL never came: line_is 1;FAIL DEF3 (got 'max=3';
+10: FAIL never came: line_is 1;FAIL TWO (got 'max=3';FAIL never came: line_is 1;FAIL DEF3 (got 'max=3';
+11: FAIL never came: line_is 1;FAIL TWO (got 'max=3';ok   DEF3;
+12: FAIL never came: line_is 1;FAIL TWO (got 'max=3';ok   DEF3;

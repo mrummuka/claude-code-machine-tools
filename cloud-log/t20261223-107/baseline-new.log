@@ -1,0 +1,39 @@
+== test_awake rc=0 sec=2.7 ok=14 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[all tests passed]
+== test_classifier rc=1 sec=3.5 ok=50 FAIL=4 SKIP=0 left=0 tmpleft=0 last=[50 passed, 4 failed]
+FAIL classify: mvn test (got 'Name "Config::Config" used only once: possible typo at /mnt/repo/bin/heavy line 1036.')
+FAIL classify: ls (got 'Name "Config::Config" used only once: possible typo at /mnt/repo/bin/heavy line 1036.')
+FAIL classify: wrapped
+FAIL classify: words without --
+== test_doctor rc=1 sec=12.8 ok=102 FAIL=29 SKIP=0 left=0 tmpleft=0 last=[102 passed, 29 failed]
+FAIL healthy: exit 0 (got '1/Name "Config::Config" used only once: possible typo at /mnt/repo/bin/heavy line 1036.', want '0/')
+FAIL healthy: nothing needs attention (no 'nothing needs attention' in: heavy doctor: the guard is ON (observe mode)
+FAIL healthy: the probes line reads the snapshot (no '[ok]    probes     load, memory pressure, memory, swap, thermal, power and low power mode all read; no gate is holding new jobs' in: heavy doctor: the guard is ON (observe mode)
+FAIL golden healthy differs
+FAIL healthy --json: valid, ok true, guard_on true, 6 checks (got 'bad,on,6,install', want 'ok,on,6,install')
+FAIL healthy --json: exit 0 (got '1', want '0')
+FAIL golden guard_missing differs
+FAIL plugin not installed: exit 0 (it is opt-in), the guard is OFF (got '1/1', want '0/1')
+FAIL golden plugin_missing differs
+FAIL golden plugin_disabled differs
+FAIL unreadable plugins file: unknown, with the reason, and no attention (got '1', want '0')
+FAIL golden mode_off differs
+FAIL golden env_override differs
+FAIL golden log_unwritable differs
+FAIL a guard error older than 3 days: not counted (got '1', want '0')
+FAIL no state directory and no sessions: exit 0 (got '1', want '0')
+FAIL golden heartbeat_gap differs
+FAIL a session that began before the plugin was installed: not a gap (got '1', want '0')
+FAIL a session with only a call.start record is heard (got '1', want '0')
+FAIL calls from before the plugin was installed are not counted, even when the transcript has no start time (got '1', want '0')
+FAIL shell calls older than the window: not a gap (got '1', want '0')
+FAIL a session with only a guard.pass record is heard (got '1', want '0')
+FAIL a transcript that is not JSON: skipped without failing (got '1', want '0')
+FAIL --since 30m: older calls are outside the window (got '1', want '0')
+FAIL a session the guard has heard from in an older generation is heard (got '1', want '0')
+FAIL a pre-install session that ran heavy jobs after the install is not a gap (got '1', want '0')
+FAIL --json: a state_dir under HOME is shown as ~/... (got '', want '~/.local/state/heavy ~/.local/state/heavy')
+FAIL installed_plugins.json a FIFO: doctor ends, exit 0 (unknown is not attention) (got '1', want '0')
+FAIL ... without a stack trace (' line ' is in:   [ok]    install    all 7 links point into this checkoutName "Config::Config" used only once: possible typo at /mnt/repo/bin/heavy line 1036.
+== test_gate_pass rc=0 sec=4.1 ok=157 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[157 passed, 0 failed]
+== test_guard rc=1 sec=30.2 ok=474 FAIL=1 SKIP=0 left=0 tmpleft=0 last=[474 passed, 1 failed]
+FAIL a command too long for the classifier: logged as a pass of class unknown (got '-', want 'unknown')

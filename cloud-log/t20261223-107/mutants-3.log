@@ -1,0 +1,12 @@
+## wide4.new
+== test_heavy rc=1 sec=106.7 ok=232 FAIL=2 SKIP=0 left=0 tmpleft=0 last=[232 passed, 2 failed]
+FAIL never came: line_is 1
+FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+## wide4b.new
+== test_heavy rc=1 sec=106.7 ok=232 FAIL=2 SKIP=0 left=0 tmpleft=0 last=[232 passed, 2 failed]
+FAIL never came: line_is 1
+FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+## defless.new
+== test_heavy rc=1 sec=113.8 ok=232 FAIL=2 SKIP=0 left=0 tmpleft=0 last=[232 passed, 2 failed]
+FAIL never came: line_is 1
+FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')

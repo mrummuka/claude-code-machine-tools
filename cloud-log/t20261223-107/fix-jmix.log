@@ -1,0 +1,5 @@
+rc=0
+ok   an exit status is passed on
+ok   job.giveup: the common fields, how long, how often passed and why
+ok   the test knob is not passed on to the job
+155 passed, 0 failed

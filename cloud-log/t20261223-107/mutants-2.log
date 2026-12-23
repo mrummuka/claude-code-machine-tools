@@ -1,0 +1,16 @@
+## hmix.old
+== test_heavy rc=1 sec=259.2 ok=227 FAIL=6 SKIP=0 left=0 tmpleft=0 last=[227 passed, 6 failed]
+FAIL --status with every probe working has no such line (got '1', want '0')
+FAIL no status line starts inside a command (got '2', want '0')
+FAIL status measure line: load 3.41 1.64 1.22 on 4 cores (heavy waits above 1000.0)
+FAIL after heavy dies with -9, none of its throttled tree stays stopped (got '3', want '0')
+FAIL after heavy and its group are killed together, none of the tree stays stopped (got '3', want '0')
+FAIL nested jobs waited for the poll interval (1798028274.100 -> 1798028284.215)
+## limit3x.old
+== test_repo_sync rc=1 sec=313.4 ok=222 FAIL=2 SKIP=0 left=0 tmpleft=0 last=[SOME TESTS FAILED]
+FAIL hang: ended about the fetch limit after the helper started, not at the sleep
+FAIL overall limit: cut at the limit, exit 0, says so
+## jmix.old
+== test_job rc=1 sec=106.7 ok=154 FAIL=2 SKIP=0 left=0 tmpleft=0 last=[154 passed, 2 failed]
+FAIL a note interval of 2 s over a wait of about 6 s: a few job.wait records (got '2', want 'yes')
+FAIL ... and heavy continued it so that the trap ran: it did not wait out the grace (5 s) to kill it (got 'slow 6.35199999809265', want 'fast')

@@ -1,0 +1,22 @@
+== test_awake rc=0 sec=3 ok=14 FAIL=0 [all tests passed]
+== test_junk_identity_guard rc=0 sec=4 ok=0 FAIL=0 [PASS without jq the hook exits 1 and says the push was not checked]
+== test_install rc=0 sec=5 ok=41 FAIL=0 [all tests passed]
+== test_plugin rc=0 sec=8 ok=49 FAIL=0 [49 passed, 0 failed]
+== test_classifier rc=0 sec=10 ok=54 FAIL=0 [54 passed, 0 failed]
+== test_mine rc=0 sec=10 ok=12 FAIL=0 [all tests passed]
+== test_gate_pass rc=0 sec=11 ok=157 FAIL=0 [157 passed, 0 failed]
+== test_worktree_new rc=1 sec=24 ok=125 FAIL=1 [SOME TESTS FAILED]
+FAIL new: an explicit ref (a tag) is the base
+== test_doctor rc=0 sec=32 ok=131 FAIL=0 [131 passed, 0 failed]
+== test_job rc=0 sec=32 ok=155 FAIL=0 [155 passed, 0 failed]
+== test_probe rc=0 sec=37 ok=182 FAIL=0 [182 passed, 0 failed]
+== test_merge_gate_guard rc=0 sec=39 ok=288 FAIL=0 [288 passed, 0 failed]
+== test_guard rc=1 sec=51 ok=474 FAIL=1 [474 passed, 1 failed]
+FAIL a command too long for the classifier: logged as a pass of class unknown (got '-', want 'unknown')
+== test_log rc=1 sec=53 ok=156 FAIL=2 [156 passed, 2 failed]
+FAIL 20 writers x 200 records: 4000 lines, every one parses, each record once, none over 4 KiB (got 'lines=4011 bad=11 distinct=4000 dups=0 long=0', want 'lines=4000 bad=0 distinct=4000 dups=0 long=0')
+FAIL rotation under 12 concurrent writers x 100 records (about 230 KB through a 90 KB maximum): none lost, duplicated or torn (got 'bad=1 distinct=1200 dups=0', want 'bad=0 distinct=1200 dups=0')
+== test_repo_sync rc=0 sec=75 ok=222 FAIL=0 [all tests passed]
+== test_heavy rc=0 sec=102 ok=233 FAIL=0 [233 passed, 0 failed]
+left:   55884 head -5
+tmp: claude-1000 hsperfdata_ubuntu 

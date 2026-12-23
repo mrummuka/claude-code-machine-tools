@@ -1,0 +1,22 @@
+== test_heavy rc=1 sec=94.4 ok=232 FAIL=1 SKIP=0 left=0 tmpleft=0 last=[232 passed, 1 failed]
+FAIL a kept process's child was swept
+== test_repo_sync rc=0 sec=64.2 ok=222 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[all tests passed]
+== test_log rc=1 sec=42.5 ok=156 FAIL=2 SKIP=0 left=0 tmpleft=1 last=[156 passed, 2 failed]
+FAIL 20 writers x 200 records: 4000 lines, every one parses, each record once, none over 4 KiB (got 'lines=4021 bad=21 distinct=4000 dups=0 long=0', want 'lines=4000 bad=0 distinct=4000 dups=0 long=0')
+FAIL rotation under 12 concurrent writers x 100 records (about 230 KB through a 90 KB maximum): none lost, duplicated or torn (got 'bad=4 distinct=1200 dups=0', want 'bad=0 distinct=1200 dups=0')
+== test_guard rc=1 sec=32.9 ok=474 FAIL=1 SKIP=0 left=0 tmpleft=0 last=[474 passed, 1 failed]
+FAIL a command too long for the classifier: logged as a pass of class unknown (got '-', want 'unknown')
+== test_probe rc=0 sec=29.8 ok=182 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[182 passed, 0 failed]
+== test_job rc=0 sec=24.0 ok=155 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[155 passed, 0 failed]
+== test_merge_gate_guard rc=1 sec=22.3 ok=256 FAIL=1 SKIP=0 left=0 tmpleft=0 last=[256 passed, 1 failed]
+FAIL lines zsh really merged in r (got '0', want '31')
+== test_worktree_new rc=1 sec=15.1 ok=125 FAIL=1 SKIP=0 left=0 tmpleft=0 last=[SOME TESTS FAILED]
+FAIL new: an explicit ref (a tag) is the base
+== test_doctor rc=0 sec=19.2 ok=131 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[131 passed, 0 failed]
+== test_mine rc=0 sec=10.5 ok=12 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[all tests passed]
+== test_gate_pass rc=0 sec=4.3 ok=157 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[157 passed, 0 failed]
+== test_plugin rc=0 sec=4.7 ok=47 FAIL=0 SKIP=2 left=0 tmpleft=1 last=[47 passed, 0 failed]
+== test_classifier rc=0 sec=3.5 ok=54 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[54 passed, 0 failed]
+== test_awake rc=0 sec=2.7 ok=14 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[all tests passed]
+== test_install rc=0 sec=1.3 ok=41 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[all tests passed]
+== test_junk_identity_guard rc=0 sec=1.0 ok=0 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[PASS without jq the hook exits 1 and says the push was not checked]

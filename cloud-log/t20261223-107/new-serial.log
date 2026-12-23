@@ -1,0 +1,20 @@
+== test_awake rc=0 sec=2.7 ok=14 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[all tests passed]
+== test_classifier rc=0 sec=3.7 ok=54 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[54 passed, 0 failed]
+== test_doctor rc=0 sec=17.8 ok=131 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[131 passed, 0 failed]
+== test_gate_pass rc=0 sec=7.9 ok=157 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[157 passed, 0 failed]
+== test_guard rc=1 sec=30.3 ok=474 FAIL=1 SKIP=0 left=0 tmpleft=0 last=[474 passed, 1 failed]
+FAIL a command too long for the classifier: logged as a pass of class unknown (got '-', want 'unknown')
+== test_heavy rc=0 sec=92.2 ok=233 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[233 passed, 0 failed]
+== test_install rc=0 sec=1.4 ok=41 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[all tests passed]
+== test_job rc=0 sec=22.5 ok=155 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[155 passed, 0 failed]
+== test_log rc=1 sec=40.0 ok=156 FAIL=2 SKIP=0 left=0 tmpleft=1 last=[156 passed, 2 failed]
+FAIL 20 writers x 200 records: 4000 lines, every one parses, each record once, none over 4 KiB (got 'lines=4040 bad=40 distinct=4000 dups=0 long=0', want 'lines=4000 bad=0 distinct=4000 dups=0 long=0')
+FAIL rotation under 12 concurrent writers x 100 records (about 230 KB through a 90 KB maximum): none lost, duplicated or torn (got 'bad=6 distinct=1200 dups=0', want 'bad=0 distinct=1200 dups=0')
+== test_merge_gate_guard rc=0 sec=18.2 ok=288 FAIL=0 SKIP=0 left=0 tmpleft=1 last=[288 passed, 0 failed]
+== test_mine rc=0 sec=10.1 ok=12 FAIL=0 SKIP=0 left=0 tmpleft=1 last=[all tests passed]
+== test_plugin rc=0 sec=4.6 ok=49 FAIL=0 SKIP=1 left=0 tmpleft=2 last=[49 passed, 0 failed]
+== test_probe rc=0 sec=27.4 ok=182 FAIL=0 SKIP=0 left=0 tmpleft=2 last=[182 passed, 0 failed]
+== test_repo_sync rc=0 sec=53.2 ok=222 FAIL=0 SKIP=0 left=0 tmpleft=2 last=[all tests passed]
+== test_worktree_new rc=1 sec=10.1 ok=125 FAIL=1 SKIP=0 left=0 tmpleft=2 last=[SOME TESTS FAILED]
+FAIL new: an explicit ref (a tag) is the base
+== test_junk_identity_guard rc=0 sec=0.9 ok=0 FAIL=0 SKIP=0 left=0 tmpleft=2 last=[PASS without jq the hook exits 1 and says the push was not checked]

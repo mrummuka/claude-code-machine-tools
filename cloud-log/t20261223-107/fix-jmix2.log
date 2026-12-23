@@ -1,0 +1,8 @@
+fix.jclean rc=0
+ok   probe.error: source sampler, once for the job however many samples failed
+ok   sweep: heavy returned by itself, before the guard
+156 passed, 0 failed
+fix.jmix rc=1
+ok   probe.error: source sampler, once for the job however many samples failed
+FAIL sweep: heavy returned by itself, before the guard (got '142', want '0')
+155 passed, 1 failed

@@ -1,0 +1,23 @@
+== test_heavy rc=1 sec=247.5 ok=230 FAIL=3 SKIP=0 left=0 tmpleft=0 last=[230 passed, 3 failed]
+FAIL --status with every probe working has no such line (got '1', want '0')
+FAIL no status line starts inside a command (got '2', want '0')
+FAIL a kept process's child was swept
+== test_repo_sync rc=0 sec=239.5 ok=224 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[all tests passed]
+== test_probe rc=0 sec=102.5 ok=182 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[182 passed, 0 failed]
+== test_job rc=0 sec=97.0 ok=156 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[156 passed, 0 failed]
+== test_log rc=1 sec=53.1 ok=159 FAIL=1 SKIP=0 left=0 tmpleft=1 last=[159 passed, 1 failed]
+FAIL 20 writers x 200 records: 4000 lines, every one parses, each record once, none over 4 KiB (got 'lines=4038 bad=38 distinct=4000 dups=0 long=0', want 'lines=4000 bad=0 distinct=4000 dups=0 long=0')
+== test_guard rc=1 sec=33.6 ok=474 FAIL=1 SKIP=0 left=0 tmpleft=0 last=[474 passed, 1 failed]
+FAIL a command too long for the classifier: logged as a pass of class unknown (got '-', want 'unknown')
+== test_worktree_new rc=1 sec=11.5 ok=125 FAIL=1 SKIP=0 left=0 tmpleft=0 last=[SOME TESTS FAILED]
+FAIL new: an explicit ref (a tag) is the base
+== test_doctor rc=0 sec=16.7 ok=131 FAIL=0 SKIP=0 left=0 tmpleft=0 last=[131 passed, 0 failed]
+== test_plugin rc=0 sec=5.4 ok=49 FAIL=0 SKIP=1 left=0 tmpleft=1 last=[49 passed, 0 failed]
+== test_classifier rc=1 sec=4.8 ok=51 FAIL=7 SKIP=0 left=0 tmpleft=0 last=[51 passed, 3 failed]
+FAIL adversarial input 'words' parses in under 50 ms (66.7)
+FAIL unit_shell.pl: 139 passed, 1 failed (got '1', want '0')
+FAIL xargs ten thousand times: returns in under 150 ms (190.195798873901)
+FAIL unit_limits.pl: 67 passed, 1 failed (got '1', want '0')
+FAIL row 877 took 90 ms (limit 50): a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a ...
+FAIL no single row takes more than 50 ms
+FAIL the corpus: 11 passed, 1 failed (got '1', want '0')

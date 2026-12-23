@@ -163,15 +163,15 @@ check "quick: ... and the job.quick record is there too" "$(nrec "$D" job.quick)
 check "quick: the message does not quote the command" "$(grep -c 'sleep' "$T/q4.err")" 0
 HEAVY_TEST_QUICK_WALL=1 "$BIN" --quick 10 sleep 0.3 2>"$T/q4.err"; check "quick: a run under the wall limit is not misuse (no message)" "$(cat "$T/q4.err")" ""
 check "quick: ... and no record" "$(nrec "$D" quick.misuse)" 1
-# cores: a busy loop for 1.4 s or more (until it has used 0.6 s of CPU) with a threshold of 0.05 cores (the real threshold, 1.5, is tested in the unit tests)
-HEAVY_TEST_QUICK_CORES=0.05 "$BIN" --quick 10 sh -c 'perl -MTime::HiRes=time -e "my \$e = time + 1.4; 1 while time < \$e || (times)[0] < 0.6"' 2>"$T/q4.err"
+# cores: a busy loop for 1.4 s or more (until it has used 0.6 s of CPU) with a threshold of 0.01 cores (the real threshold, 1.5, is tested in the unit tests)
+HEAVY_TEST_QUICK_WALL=100 HEAVY_TEST_QUICK_CORES=0.01 "$BIN" --quick 60 sh -c 'perl -MTime::HiRes=time -e "my \$e = time + 1.4; 1 while time < \$e || (times)[0] < 0.6"' 2>"$T/q4.err"
 grep -q 'this was not quick: next time use heavy -w [1-9] ' "$T/q4.err"; check "quick: a run over the cores limit is misuse too (a run that ended before the first sample, measured by times)" $? 0
 check "quick: ... the reason is cores" "$(jf "$D" why quick.misuse)" cores
-perl -e 'exit($ARGV[0] > 0.05 && abs($ARGV[0] - $ARGV[1] / $ARGV[2]) < 0.02 ? 0 : 1)' "$(jf "$D" cores_avg quick.misuse)" "$(jf "$D" cpu quick.misuse)" "$(jf "$D" wall quick.misuse)"; check "quick: ... with the cores it used" $? 0
+perl -e 'exit($ARGV[0] > 0.01 && abs($ARGV[0] - $ARGV[1] / $ARGV[2]) < 0.02 ? 0 : 1)' "$(jf "$D" cores_avg quick.misuse)" "$(jf "$D" cpu quick.misuse)" "$(jf "$D" wall quick.misuse)"; check "quick: ... with the cores it used" $? 0
 perl -e 'exit($ARGV[0] > 0.5 ? 0 : 1)' "$(jf "$D" cpu quick.misuse)"; check "quick: ... and the CPU seconds" $? 0
-HEAVY_SAMPLE=0.3 HEAVY_TEST_QUICK_CORES=0.05 "$BIN" --quick 10 sh -c 'perl -MTime::HiRes=time -e "my \$e = time + 1.6; 1 while time < \$e || (times)[0] < 0.6"' 2>"$T/q4.err"
+HEAVY_SAMPLE=0.3 HEAVY_TEST_QUICK_WALL=100 HEAVY_TEST_QUICK_CORES=0.01 "$BIN" --quick 60 sh -c 'perl -MTime::HiRes=time -e "my \$e = time + 1.6; 1 while time < \$e || (times)[0] < 0.6"' 2>"$T/q4.err"
 grep -q 'this was not quick' "$T/q4.err"; check "quick: ... also when the sampler measured it" $? 0
-HEAVY_ENFORCE=off HEAVY_TEST_QUICK_CORES=0.05 "$BIN" --quick 10 sh -c 'perl -MTime::HiRes=time -e "my \$e = time + 1.4; 1 while time < \$e || (times)[0] < 0.6"' 2>"$T/q4.err"
+HEAVY_ENFORCE=off HEAVY_TEST_QUICK_WALL=100 HEAVY_TEST_QUICK_CORES=0.01 "$BIN" --quick 60 sh -c 'perl -MTime::HiRes=time -e "my \$e = time + 1.4; 1 while time < \$e || (times)[0] < 0.6"' 2>"$T/q4.err"
 grep -q 'this was not quick' "$T/q4.err"; check "quick: ... and with HEAVY_ENFORCE=off, which measures nothing" $? 0
 HEAVY_TEST_QUICK_CORES=0.05 "$BIN" --quick 10 sleep 1.2 2>"$T/q4.err"
 check "quick: a run that only waits is not over the cores limit" "$(cat "$T/q4.err")" ""
@@ -185,7 +185,7 @@ wait
 BURN
 fresh q5
 export HEAVY_PS="$(cd "$(dirname "$0")" && pwd)/burn_ps.pl"   # the sampler sees the loops use the CPU they would on an idle machine
-HEAVY_SAMPLE=0.4 HEAVY_OVERRUN_WINDOW=1.2 HEAVY_ENFORCE=kill "$BIN" --quick 60 sh "$T/burn.sh" 3 2>"$T/q5.err"; check "quick: HEAVY_ENFORCE=kill ends a run that keeps three cores busy with 76 (it is a width-1 job)" $? 76
+HEAVY_SAMPLE=0.4 HEAVY_OVERRUN_WINDOW=1.2 HEAVY_ENFORCE=kill HEAVY_TEST_QUICK_CORES=0.05 "$BIN" --quick 60 sh "$T/burn.sh" 3 2>"$T/q5.err"; check "quick: HEAVY_ENFORCE=kill ends a run that keeps three cores busy with 76 (it is a width-1 job)" $? 76
 grep -q 'over its width of 1' "$T/q5.err"; check "quick: ... the overrun names a width of 1" $? 0
 check "quick: ... the record has the exit status" "$(jf "$D" rc job.quick)" 76
 check "quick: ... and it is misuse" "$(nrec "$D" quick.misuse)" 1

@@ -20,7 +20,7 @@ bad() { fail=$((fail + 1)); echo "FAIL $1"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
 fresh() { export HEAVY_DIR="$T/dir.$1"; LOG="$T/log.$1"; : >"$LOG"; }
 
-# Cases that only wait run side by side, a few at a time: `side NAME...` starts the functions c_NAME, each in a subshell (so with its own
+# Cases that only wait run side by side: `side NAME...` starts the functions c_NAME, each in a subshell (so with its own
 # HEAVY_DIR and LOG), waits for all of them, then prints and counts their lines. One that did not reach its end is a failure.
 side() {
   local c
@@ -37,6 +37,7 @@ until_() { local i; for i in $(seq 200); do "$@" && return 0; sleep 0.1; done; b
 in_line() { ls "$HEAVY_DIR/line" 2>/dev/null | grep -c '^[01]-'; }
 line_is() { [ "$(in_line)" = "$1" ]; }
 has_started() { [ -n "$(started "$1")" ]; }
+run_now() { [ "$(grep -c ' start ' "$LOG")" -ge "$1" ]; }
 until_line() { until_ line_is "$1"; }          # N jobs wait in line
 until_started() { until_ has_started "$1"; }   # the job NAME runs
 leased() { ls "$HEAVY_DIR/lease" 2>/dev/null | grep -qE '^[0-9]+\.[0-9]+$'; }   # a job holds its units
@@ -79,8 +80,8 @@ shared_cases() {
   check "$tag: the job runs at nice 10" "$("$bin" 5 sh -c 'ps -o nice= -p $$' | tr -d ' ')" 10
 
   fresh "two.$tag"
-  job "$bin" A 1 & job "$bin" B 1 & job "$bin" C 1 &
-  wait
+  job "$bin" A "$LOG.go" & job "$bin" B "$LOG.go" & job "$bin" C "$LOG.go" &
+  until_ run_now 2; until_line 1; touch "$LOG.go"; wait
   check "$tag: jobs without -w run two at a time" "$(overlap | cut -d' ' -f1)" max=2
 }
 
@@ -190,28 +191,27 @@ check "--status with every probe working has no such line" "$("$BIN" --status 2>
 c_seven() {
 fresh seven                                                # seven jobs that run until seven.go exists
 for n in 1 2 3 4 5 6 7; do job "$BIN" "N$n" "$T/seven.go" -w 1 & done
-all_six() { [ "$(grep -c ' start ' "$LOG")" -ge 6 ]; }
-until_ all_six; check "six 1-unit jobs run at once" "$(overlap | cut -d' ' -f1)" max=6
+until_ run_now 6; check "six 1-unit jobs run at once" "$(overlap | cut -d' ' -f1)" max=6
 until_line 1; sleep 0.5                                    # the seventh is in line, and stays there for some polls
 touch "$T/seven.go"; wait
 check "a seventh 1-unit job waits" "$(overlap | cut -d' ' -f1) $(grep -c ' end ' "$LOG")" "max=6 7"
 }
 c_fit() {
 fresh fit
-job "$BIN" W 2 -w 4 & job "$BIN" N 2 -w 2 &
-wait
+job "$BIN" W "$LOG.go" -w 4 & job "$BIN" N "$LOG.go" -w 2 &
+until_ run_now 2; touch "$LOG.go"; wait
 check "4 + 2 units run together" "$(overlap | cut -d' ' -f1)" max=2
 }
 c_nofit() {
 fresh nofit
-job "$BIN" W 1 -w 4 & job "$BIN" M 1 -w 3 &
-wait
+job "$BIN" W "$LOG.go" -w 4 & job "$BIN" M "$LOG.go" -w 3 &
+until_ run_now 1; until_line 1; touch "$LOG.go"; wait
 check "4 + 3 units never overlap" "$(overlap | cut -d' ' -f1)" max=1
 }
 c_default3() {
 fresh default3
-job "$BIN" D 1 & job "$BIN" M 1 -w 3 & job "$BIN" N 1 -w 1 &
-wait
+job "$BIN" D "$LOG.go" & job "$BIN" M "$LOG.go" -w 3 & job "$BIN" N "$LOG.go" -w 1 &
+until_ run_now 2; until_line 1; touch "$LOG.go"; wait
 check "a job without -w takes 3 units" "$(overlap | cut -d' ' -f1)" max=2
 }
 # --- the queue ---------------------------------------------------------------------------------
@@ -281,6 +281,7 @@ touch "$T/hoporder.go"; wait
 }
 c_hopfits() {
 fresh hopfits                                              # B fits now but polls slowly: C, which would fit too, leaves it its turn
+export HEAVY_UNITS=4                                       # B takes them all, so C cannot start beside it either
 hold "$T/hopfits.go" & a=$!; until_started A
 HEAVY_POLL=3 job "$BIN" B 0.1 -w 4 & until_line 1
 touch "$T/hopfits.go"; wait "$a"
@@ -336,8 +337,7 @@ if later_or_same "$(started C)" "$(ended A)" && [ -n "$(started C)" ]; then
   ok "a waiter killed with -9 does not block the line"
 else bad "a dead waiter blocked the line: A ended $(ended A), C started $(started C)"; fi
 }
-side seven fit nofit default3 queue fifo
-side hop hopno hoporder hopfits hopwait hopend hopmany deadticket
+side seven fit nofit default3 queue fifo hop hopno hoporder hopfits hopwait hopend hopmany deadticket
 
 # --- urgent: a session flagged urgent goes ahead of normal ones in the line ---------
 fresh urgentcli
@@ -696,7 +696,9 @@ until_ let_go "$T/dm2.pids"; check "after heavy and its group are killed togethe
 for p in $(cat "$T/dm2.pids"); do kill "$p" 2>/dev/null; done
 
 # --- nested jobs are charged against the job they run in ----------------------------------------------
-export -f job; export LOG BIN
+# noted N TEXT: wait until N waiting nested jobs have said TEXT (after a second of it), 20 s at most
+noted() { local i; for i in $(seq 200); do [ "$(grep -c "$2" "$LOG.err" 2>/dev/null)" -ge "$1" ] && break; sleep 0.1; done; }
+export -f job noted; export LOG BIN
 c_idle() {
 fresh idle
 "$BIN" -w 1 30 sleep 3 2>"$T/idle.err"; check "an idle job: exit status" $? 0
@@ -709,12 +711,12 @@ grep -q "taking 1" "$T/nc.err"; check "the nested cap is announced" $? 0
 }
 c_nestpool() {
 fresh nestpool
-HEAVY_UNITS=4 "$BIN" -w 1 30 bash -c 'job "$BIN" A 1 -w 1 & job "$BIN" B 1 -w 1 & wait'
+HEAVY_UNITS=4 "$BIN" -w 1 30 bash -c 'job "$BIN" A "$LOG.go" -w 1 & job "$BIN" B "$LOG.go" -w 1 & noted 1 "waiting for 1 of the 1"; touch "$LOG.go"; wait'
 check "two nested -w 1 jobs inside a -w 1 job run one at a time" "$(overlap | cut -d' ' -f1)" max=1
 }
 c_nestpool2() {
 fresh nestpool2
-HEAVY_UNITS=4 "$BIN" -w 2 30 bash -c 'job "$BIN" A 1.5 -w 1 & job "$BIN" B 1.5 -w 1 & job "$BIN" C 1.5 -w 1 & wait'
+HEAVY_UNITS=4 "$BIN" -w 2 30 bash -c 'job "$BIN" A "$LOG.go" -w 1 & job "$BIN" B "$LOG.go" -w 1 & job "$BIN" C "$LOG.go" -w 1 & noted 1 "waiting for 1 of the 2"; touch "$LOG.go"; wait'
 check "three nested -w 1 jobs inside a -w 2 job run two at a time" "$(overlap | cut -d' ' -f1)" max=2
 }
 # Nested waiters look often: four jobs one at a time do not wait for polls of HEAVY_POLL.
@@ -726,7 +728,8 @@ check "four nested jobs under a width of 1 run back to back, not at the poll int
 # A wide nested job waiting is not starved by a later narrow one.
 c_nestfair() {
 fresh nestfair
-HEAVY_UNITS=4 "$BIN" -w 2 30 bash -c 'job "$BIN" A 2 -w 1 & sleep 0.6; job "$BIN" B 0.3 -w 2 & sleep 0.6; job "$BIN" C 0.3 -w 1 & wait'
+HEAVY_UNITS=4 "$BIN" -w 2 30 bash -c 'job "$BIN" A "$LOG.go" -w 1 & for i in $(seq 200); do grep -q "A start" "$LOG" && break; sleep 0.1; done
+  job "$BIN" B 0.3 -w 2 & noted 1 "waiting for 2 of the 2"; job "$BIN" C 0.3 -w 1 & noted 1 "waiting for 1 of the 2"; touch "$LOG.go"; wait'
 check "a waiting wide nested job is served before a later narrow one" "$(overlap | cut -d' ' -f2)" order=A,B,C
 }
 # A nested job's own children draw on what the nested job holds, not on the outer pool again.
@@ -779,8 +782,7 @@ HEAVY_UNITS=1 HEAVY_MAX_WAIT=1 "$BIN" -w 1 20 sh -c 'env -u HEAVY_LEASE "$1" -w 
 check "a nested call under an outer heavy with no lease (an older heavy) runs" $? 0
 grep -q "older heavy" "$T/legacy.err"; check "and says it took the legacy path" $? 0
 }
-side nestcap nestpool nestpool2 nestfast nestfair nestlease
-side forged forgedlegacy genuine idle
+side nestcap nestpool nestpool2 nestfast nestfair nestlease forged forgedlegacy genuine idle
 
 # --- leftovers: what leaves the job's process group is stopped when the job ends ------------------------
 export HEAVY_GRACE=1
@@ -810,11 +812,11 @@ cp /bin/sleep "$T/msleep" && codesign -s - -f "$T/msleep" 2>/dev/null
 c_marker() {
 fresh sweepmark
 if [ -x "$T/msleep" ]; then
-  HEAVY_SAMPLE=30 "$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec \$ARGV[0], q(30)" "$1" & echo $! >"$2"; sleep 0.2' sh "$T/msleep" "$T/sw5.pid" 2>"$T/sw5.err"
+  HEAVY_SAMPLE=30 "$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec \$ARGV[0], q(30)" "$1" & echo $! >"$2"; until ps -o command= -p $! | grep -q "msleep 30\$"; do sleep 0.05; done' sh "$T/msleep" "$T/sw5.pid" 2>"$T/sw5.err"
   sleep 0.3
   if kill -0 "$(cat "$T/sw5.pid")" 2>/dev/null; then bad "a detached child showing its environment outlived the job"; kill -KILL "$(cat "$T/sw5.pid")"; else ok "the HEAVY_JOB marker finds a detached child before any sample saw it"; fi
   # An app the job opened carries the marker too (open and osascript pass the environment on): the keep list protects it.
-  HEAVY_KEEP="msleep" HEAVY_SAMPLE=30 "$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec \$ARGV[0], q(30)" "$1" & echo $! >"$2"; sleep 0.2' sh "$T/msleep" "$T/sw6.pid" 2>"$T/sw6.err"
+  HEAVY_KEEP="msleep" HEAVY_SAMPLE=30 "$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec \$ARGV[0], q(30)" "$1" & echo $! >"$2"; until ps -o command= -p $! | grep -q "msleep 30\$"; do sleep 0.05; done' sh "$T/msleep" "$T/sw6.pid" 2>"$T/sw6.err"
   sleep 0.3
   if kill -0 "$(cat "$T/sw6.pid")" 2>/dev/null; then ok "a process matching HEAVY_KEEP is left alone when only the marker ties it to the job"; kill -KILL "$(cat "$T/sw6.pid")"; else bad "HEAVY_KEEP did not protect the process"; fi
   check "nothing is reported for a process that was kept" "$(cat "$T/sw6.err")" ""
@@ -845,7 +847,7 @@ fresh sweepenv
 if [ -x "$T/msleep" ]; then
   for sample in 30 0.4; do   # found by the marker alone, then as a process the sampler remembered
     rm -f "$T/sw11.pid"
-    HEAVY_KEEP="gradlething" HEAVY_SAMPLE=$sample "$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec \$ARGV[0], q(30)" "$1" & echo $! >"$2"; sleep 1.2' sh "$T/msleep" "$T/sw11.pid" 2>/dev/null
+    HEAVY_KEEP="gradlething" HEAVY_SAMPLE=$sample "$BIN" 30 sh -c 'perl -e "use POSIX; POSIX::setsid(); exec \$ARGV[0], q(30)" "$1" & echo $! >"$2"; until ps -o command= -p $! | grep -q "msleep 30\$"; do sleep 0.05; done; [ "$3" = 30 ] || sh "$SAMPLED"' sh "$T/msleep" "$T/sw11.pid" $sample 2>/dev/null
     sleep 0.3
     if running "$(cat "$T/sw11.pid")"; then bad "an unanchored HEAVY_KEEP kept a process that its command line does not match (sample $sample)"; kill -KILL "$(cat "$T/sw11.pid")"; else ok "an unanchored HEAVY_KEEP does not match the job's environment (sample $sample)"; fi
   done
@@ -907,8 +909,7 @@ HEAVY_SWEEP=off "$BIN" 30 sh -c 'sleep 3 & echo $! >"$1"' sh "$T/sw4.pid" 2>"$T/
 if kill -0 "$(cat "$T/sw4.pid")" 2>/dev/null; then ok "HEAVY_SWEEP=off leaves the job's leftovers alone"; kill "$(cat "$T/sw4.pid")"; else bad "HEAVY_SWEEP=off still swept"; fi
 check "a job with no leftovers says nothing" "$("$BIN" 5 true 2>&1)" ""
 }
-side swept swepttimeout marker keep system
-side keepenv keptkid latekid daemons background
+side swept swepttimeout marker keep system keepenv keptkid latekid daemons background
 unset HEAVY_GRACE
 
 # --- status: who is over their width while the machine is loaded ---------------------------------------

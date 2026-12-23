@@ -1,0 +1,1414 @@
+wide4 main run1 test_heavy rc=1 sec=247.8 ok=224 FAIL=9 SKIP=0
+    FAIL --status with every probe working has no such line (got '1', want '0')
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+    FAIL throttling is announced (got '1', want '0')
+    FAIL a throttled job says so when it ends (got '1', want '0')
+    FAIL workers outside the group were not throttled (free 11.8 CPU s, throttled 8.4 CPU s)
+    FAIL kept workers were slowed down or the machine has no room (9.0 CPU s in 6 s)
+    FAIL the missing helper is reported (got '1', want '0')
+    FAIL the overrun is still reported (got '1', want '0')
+    FAIL it was slowed down or the machine has no room (3.0 CPU s in 6 s)
+deadman6 main run1 test_heavy rc=1 sec=254.9 ok=223 FAIL=10 SKIP=0
+    FAIL --status with every probe working has no such line (got '1', want '0')
+    FAIL warn mode slowed the job or the machine has no room for this test (7.6 CPU s in 6 s)
+    FAIL the overrun is reported, with numbers (got '1', want '0')
+    FAIL the overrun is reported once (got '0', want '1')
+    FAIL throttling is announced (got '1', want '0')
+    FAIL a throttled job says so when it ends (got '1', want '0')
+    FAIL throttling did not bring the CPU down (free 7.6 CPU s, throttled 7.8 CPU s)
+    FAIL workers outside the group were not throttled (free 7.6 CPU s, throttled 6.8 CPU s)
+    FAIL it was slowed down or the machine has no room (5.8 CPU s in 6 s)
+    FAIL after heavy and its group are killed together, none of the tree stays stopped (got '3', want '0')
+npoll3 branch run1 slice_nest rc=1 sec=6.1 ok=1 FAIL=1 SKIP=0
+    FAIL a waiting nested job looks again after 0.1 s: the sleeps of the three that waited (got '3 waiters at most 3', want '3 waiters at most 0.1')
+npoll3 main run1 test_heavy rc=1 sec=267.9 ok=223 FAIL=10 SKIP=0
+    FAIL --status with every probe working has no such line (got '1', want '0')
+    FAIL warn mode slowed the job or the machine has no room for this test (8.1 CPU s in 6 s)
+    FAIL throttling is announced (got '1', want '0')
+    FAIL a throttled job says so when it ends (got '1', want '0')
+    FAIL throttling did not bring the CPU down (free 8.1 CPU s, throttled 7.9 CPU s)
+    FAIL workers outside the group were not throttled (free 8.1 CPU s, throttled 7.2 CPU s)
+    FAIL the missing helper is reported (got '1', want '0')
+    FAIL the overrun is still reported (got '1', want '0')
+    FAIL it was slowed down or the machine has no room (4.7 CPU s in 6 s)
+    FAIL nested jobs waited for the poll interval (1798031222.237 -> 1798031232.340)
+npoll3 new run1 slice_nest rc=1 sec=9.1 ok=1 FAIL=1 SKIP=0
+    FAIL a waiting nested job looks again after 0.1 s: the sleeps of the three that waited (got '3 waiters at most 3', want '3 waiters at most 0.1')
+npoll3sel branch run1 slice_nest rc=1 sec=12.2 ok=1 FAIL=1 SKIP=0
+    FAIL a waiting nested job looks again after 0.1 s: the sleeps of the three that waited (got '0 waiters at most 0', want '3 waiters at most 0.1')
+npoll3sel new run1 slice_nest rc=1 sec=15.2 ok=1 FAIL=1 SKIP=0
+    FAIL a waiting nested job looks again after 0.1 s: the sleeps of the three that waited (got '0 waiters at most 0', want '3 waiters at most 0.1')
+deadman6 branch run1 slice_dead rc=1 sec=16.8 ok=2 FAIL=3 SKIP=0
+    FAIL ... and the helper continued it at once: it slept nowhere (got 'continued, slept: 6', want 'continued, slept:')
+    FAIL the helper's code waits for nothing but the pipe (no sleep, no select) (got 'sleep', want 'none')
+    FAIL ... and the helper continued it at once then too (got 'continued, slept: 6', want 'continued, slept:')
+deadman6 new run1 slice_dead rc=1 sec=16.8 ok=2 FAIL=3 SKIP=0
+    FAIL ... and the helper continued it at once: it slept nowhere (got 'continued, slept: 6', want 'continued, slept:')
+    FAIL the helper's code waits for nothing but the pipe (no sleep, no select) (got 'sleep', want 'none')
+    FAIL ... and the helper continued it at once then too (got 'continued, slept: 6', want 'continued, slept:')
+deadman6hr branch run1 slice_dead rc=1 sec=16.8 ok=2 FAIL=3 SKIP=0
+    FAIL ... and the helper continued it at once: it slept nowhere (got 'continued, slept: 6', want 'continued, slept:')
+    FAIL the helper's code waits for nothing but the pipe (no sleep, no select) (got 'sleep', want 'none')
+    FAIL ... and the helper continued it at once then too (got 'continued, slept: 6', want 'continued, slept:')
+deadman6hr new run1 slice_dead rc=1 sec=16.8 ok=2 FAIL=3 SKIP=0
+    FAIL ... and the helper continued it at once: it slept nowhere (got 'continued, slept: 6', want 'continued, slept:')
+    FAIL the helper's code waits for nothing but the pipe (no sleep, no select) (got 'sleep', want 'none')
+    FAIL ... and the helper continued it at once then too (got 'continued, slept: 6', want 'continued, slept:')
+deadman6sel branch run1 slice_dead rc=1 sec=16.9 ok=4 FAIL=1 SKIP=0
+    FAIL the helper's code waits for nothing but the pipe (no sleep, no select) (got 'select', want 'none')
+deadman6sel new run1 slice_dead rc=1 sec=16.7 ok=4 FAIL=1 SKIP=0
+    FAIL the helper's code waits for nothing but the pipe (no sleep, no select) (got 'select', want 'none')
+sweepgrace branch run1 test_job rc=1 sec=80.5 ok=155 FAIL=1 SKIP=0
+    FAIL heavy returned by itself: a sweep that waits out the grace (90 s) runs into the limit of this call (60 s) (got '142', want '0')
+sweepgrace main run1 test_job rc=1 sec=110.2 ok=155 FAIL=1 SKIP=0
+    FAIL ... and heavy continued it so that the trap ran: it did not wait out the grace (5 s) to kill it (got 'slow 6.34500002861023', want 'fast')
+defless main run1 test_heavy rc=1 sec=247.7 ok=230 FAIL=3 SKIP=0
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL --status with every probe working has no such line (got '1', want '0')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+sweepgrace new run1 test_job rc=1 sec=83.3 ok=155 FAIL=1 SKIP=0
+    FAIL heavy returned by itself: a sweep that waits out the grace (90 s) runs into the limit of this call (60 s) (got '142', want '0')
+beat3 branch run1 test_job rc=1 sec=34.5 ok=154 FAIL=2 SKIP=0
+    FAIL a waiter that has waited on one reason logs again every note interval (here 1 s; 60 s by default) (got '1 3', want '1')
+    FAIL with a note interval of 2 s the records are 2 s apart (got '2 6', want '2')
+beat3 new run1 test_job rc=1 sec=36.3 ok=154 FAIL=2 SKIP=0
+    FAIL a waiter that has waited on one reason logs again every note interval (here 1 s; 60 s by default) (got '1 3', want '1')
+    FAIL with a note interval of 2 s the records are 2 s apart (got '2 6', want '2')
+beat3 main run1 test_job rc=1 sec=98.3 ok=155 FAIL=1 SKIP=0
+    FAIL a note interval of 2 s over a wait of about 6 s: a few job.wait records (got '2', want 'yes')
+limit3x branch run1 test_repo_sync rc=1 sec=78.8 ok=222 FAIL=3 SKIP=0
+    FAIL the limits fire at the values asked for: 30 s overall and 6 s a fetch
+    FAIL ... 8 s overall and 30 s the fetch
+    FAIL ... 8 s overall and the default 30 s a fetch
+limit3x new run1 test_repo_sync rc=1 sec=79.0 ok=222 FAIL=3 SKIP=0
+    FAIL the limits fire at the values asked for: 30 s overall and 6 s a fetch
+    FAIL ... 8 s overall and 30 s the fetch
+    FAIL ... 8 s overall and the default 30 s a fetch
+quadratic main run1 test_classifier rc=1 sec=4.9 ok=51 FAIL=7 SKIP=0
+    FAIL adversarial input 'words' parses in under 50 ms (87.5)
+    FAIL unit_shell.pl: 139 passed, 1 failed (got '1', want '0')
+    FAIL xargs ten thousand times: returns in under 150 ms (198.727130889893)
+    FAIL unit_limits.pl: 67 passed, 1 failed (got '1', want '0')
+    FAIL row 877 took 110 ms (limit 50): a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a ...
+    FAIL no single row takes more than 50 ms
+    FAIL the corpus: 11 passed, 1 failed (got '1', want '0')
+quadratic branch run1 test_classifier rc=0 sec=3.9 ok=54 FAIL=0 SKIP=0
+quadratic new run1 test_classifier rc=0 sec=3.9 ok=54 FAIL=0 SKIP=0
+clswait branch run1 test_classifier rc=1 sec=124.6 ok=53 FAIL=2 SKIP=0
+    FAIL the classifier has no sleep and no four-argument select in its 8 modules (Heavy/Classify.pm line 74)
+    FAIL the corpus: 13 passed, 1 failed (got '1', want '0')
+clswait main run1 test_classifier rc=1 sec=133.2 ok=51 FAIL=605 SKIP=0
+    FAIL adversarial input 'words' parses in under 50 ms (62.8)
+    FAIL unit_shell.pl: 139 passed, 1 failed (got '1', want '0')
+    FAIL two scripts that call each other six times each: a cycle is cut at once (61.5441799163818 ms)
+    FAIL xargs ten thousand times: returns in under 150 ms (246.011018753052)
+    FAIL find -exec four thousand times: returns in under 150 ms (150.640964508057)
+    FAIL 5000 wildcard untrusted rules over a 2000-command line: returns in under 150 ms (169.013023376465)
+    FAIL unit_limits.pl: 64 passed, 4 failed (got '1', want '0')
+    FAIL row 9 took 61 ms (limit 50): mvn test
+    FAIL row 10 took 61 ms (limit 50): mvn -q verify
+    FAIL row 11 took 61 ms (limit 50): mvn clean install
+    FAIL row 12 took 61 ms (limit 50): mvn compile
+    FAIL row 13 took 61 ms (limit 50): mvn package -DskipTests
+    FAIL row 14 took 61 ms (limit 50): ./mvnw test
+    FAIL row 15 took 61 ms (limit 50): /opt/x/bin/mvn package
+    FAIL row 16 took 61 ms (limit 50): mvn -pl core -am test
+    FAIL row 17 took 61 ms (limit 50): mvn -f sub/pom.xml test
+    FAIL row 18 took 61 ms (limit 50): mvn -T 2 test
+    FAIL row 19 took 61 ms (limit 50): mvn -T2 test
+    FAIL row 20 took 61 ms (limit 50): mvn -T 1C test
+    FAIL row 21 took 61 ms (limit 50): mvn --threads 4 test
+    FAIL row 22 took 61 ms (limit 50): mvn -Dtest=Foo,Bar test
+    FAIL row 23 took 61 ms (limit 50): mvn -Dtest=Foo* test
+    FAIL row 24 took 61 ms (limit 50): mvn -Dtest=FooTest test
+    FAIL row 25 took 61 ms (limit 50): mvn -Dtest=FooTest#bar test
+    FAIL row 26 took 61 ms (limit 50): mvn --version
+    FAIL row 27 took 61 ms (limit 50): mvn -v
+    FAIL row 28 took 61 ms (limit 50): mvn help:effective-pom
+    FAIL row 29 took 61 ms (limit 50): mvn -q help:evaluate -Dexpression=x
+    FAIL row 30 took 61 ms (limit 50): mvn dependency:tree
+    FAIL row 31 took 61 ms (limit 50): mvn clean
+    FAIL row 32 took 61 ms (limit 50): mvn
+    FAIL row 33 took 61 ms (limit 50): mvn dependency:go-offline
+    FAIL row 34 took 61 ms (limit 50): mvn dependency:resolve
+    FAIL row 35 took 61 ms (limit 50): mvn dependency:copy-dependencies
+    FAIL row 36 took 61 ms (limit 50): mvn spring-boot:run
+    FAIL row 37 took 61 ms (limit 50): mvn exec:java -Dexec.mainClass=x
+    FAIL row 39 took 61 ms (limit 50): ./gradlew build
+    FAIL row 40 took 61 ms (limit 50): gradle test
+    FAIL row 41 took 61 ms (limit 50): ./gradlew assembleDebug
+    FAIL row 42 took 61 ms (limit 50): ./gradlew connectedAndroidTest
+    FAIL row 43 took 61 ms (limit 50): ./gradlew lintDebug
+    FAIL row 44 took 61 ms (limit 50): ../gradlew check
+    FAIL row 45 took 61 ms (limit 50): ./gradlew --max-workers 2 test
+    FAIL row 46 took 61 ms (limit 50): ./gradlew --max-workers=1 build
+    FAIL row 47 took 61 ms (limit 50): ./gradlew --version
+    FAIL row 48 took 61 ms (limit 50): gradle tasks
+    FAIL row 49 took 61 ms (limit 50): gradle help
+    FAIL row 50 took 61 ms (limit 50): gradle projects
+    FAIL row 51 took 61 ms (limit 50): ./gradlew dependencies
+    FAIL row 52 took 61 ms (limit 50): ./gradlew clean
+    FAIL row 53 took 61 ms (limit 50): ./gradlew --refresh-dependencies
+    FAIL row 54 took 61 ms (limit 50): ./gradlew --refresh-dependencies build
+    FAIL row 56 took 61 ms (limit 50): npm test
+    FAIL row 57 took 61 ms (limit 50): npm t
+    FAIL row 58 took 61 ms (limit 50): npm run test
+    FAIL row 59 took 61 ms (limit 50): npm run check
+    FAIL row 60 took 61 ms (limit 50): npm run check -- --coverage
+    FAIL row 61 took 61 ms (limit 50): npm run dev
+    FAIL row 62 took 61 ms (limit 50): npm run build
+    FAIL row 63 took 61 ms (limit 50): npm run lint
+    FAIL row 64 took 61 ms (limit 50): npm run watch
+    FAIL row 65 took 61 ms (limit 50): npm run e2e
+    FAIL row 66 took 61 ms (limit 50): npm start
+    FAIL row 67 took 61 ms (limit 50): npm run nosuch
+    FAIL row 68 took 61 ms (limit 50): pnpm test
+    FAIL row 69 took 61 ms (limit 50): pnpm check
+    FAIL row 70 took 61 ms (limit 50): pnpm run check
+    FAIL row 71 took 61 ms (limit 50): pnpm build
+    FAIL row 72 took 61 ms (limit 50): pnpm dev
+    FAIL row 73 took 61 ms (limit 50): yarn test
+    FAIL row 74 took 61 ms (limit 50): yarn build
+    FAIL row 75 took 61 ms (limit 50): yarn dev
+    FAIL row 76 took 61 ms (limit 50): bun run test
+    FAIL row 77 took 61 ms (limit 50): bun run lint
+    FAIL row 78 took 61 ms (limit 50): npm test
+    FAIL row 79 took 61 ms (limit 50): pnpm check
+    FAIL row 80 took 61 ms (limit 50): npm --prefix sub test
+    FAIL row 81 took 61 ms (limit 50): pnpm -C sub test
+    FAIL row 82 took 61 ms (limit 50): pnpm --dir sub test
+    FAIL row 83 took 61 ms (limit 50): yarn --cwd sub test
+    FAIL row 84 took 61 ms (limit 50): cd sub && npm test
+    FAIL row 85 took 61 ms (limit 50): pushd sub && npm test
+    FAIL row 86 took 61 ms (limit 50): (cd sub; npm test)
+    FAIL row 87 took 61 ms (limit 50): npm test
+    FAIL row 88 took 61 ms (limit 50): (cd sub); npm test
+    FAIL row 89 took 61 ms (limit 50): cd sub; (cd ..); npm test
+    FAIL row 90 took 61 ms (limit 50): npm run a
+    FAIL row 91 took 61 ms (limit 50): npm run a
+    FAIL row 92 took 61 ms (limit 50): npm run b
+    FAIL row 93 took 61 ms (limit 50): npm test
+    FAIL row 94 took 61 ms (limit 50): npm run all
+    FAIL row 95 took 61 ms (limit 50): npm run par
+    FAIL row 96 took 61 ms (limit 50): npm run conc
+    FAIL row 97 took 61 ms (limit 50): npm run start --workspaces
+    FAIL row 98 took 61 ms (limit 50): pnpm -r start
+    FAIL row 99 took 61 ms (limit 50): pnpm --filter app start
+    FAIL row 100 took 61 ms (limit 50): npm run start
+    FAIL row 101 took 61 ms (limit 50): npm ci
+    FAIL row 102 took 61 ms (limit 50): npm install
+    FAIL row 103 took 61 ms (limit 50): npm i
+    FAIL row 104 took 61 ms (limit 50): npm install left-pad
+    FAIL row 105 took 61 ms (limit 50): npm --prefix sub ci
+    FAIL row 106 took 61 ms (limit 50): pnpm install
+    FAIL row 107 took 61 ms (limit 50): pnpm i
+    FAIL row 108 took 61 ms (limit 50): pnpm add x
+    FAIL row 109 took 61 ms (limit 50): yarn install
+    FAIL row 110 took 61 ms (limit 50): yarn
+    FAIL row 111 took 61 ms (limit 50): yarn add x
+    FAIL row 112 took 61 ms (limit 50): bun install
+    FAIL row 113 took 61 ms (limit 50): bun add x
+    FAIL row 114 took 61 ms (limit 50): CI=1 npm ci
+    FAIL row 115 took 61 ms (limit 50): npm ci --prefer-offline
+    FAIL row 116 took 61 ms (limit 50): npm ci --offline
+    FAIL row 117 took 61 ms (limit 50): npm install --dry-run
+    FAIL row 118 took 61 ms (limit 50): npm ci --dry-run
+    FAIL row 119 took 61 ms (limit 50): npm view react version
+    FAIL row 120 took 61 ms (limit 50): npm info react
+    FAIL row 121 took 61 ms (limit 50): npm ls
+    FAIL row 122 took 61 ms (limit 50): npm list --depth=0
+    FAIL row 123 took 61 ms (limit 50): npm outdated
+    FAIL row 124 took 61 ms (limit 50): npm --version
+    FAIL row 125 took 61 ms (limit 50): npm -v
+    FAIL row 126 took 61 ms (limit 50): npm config get registry
+    FAIL row 127 took 61 ms (limit 50): npm whoami
+    FAIL row 128 took 61 ms (limit 50): npm pack --dry-run
+    FAIL row 129 took 61 ms (limit 50): pnpm --version
+    FAIL row 130 took 61 ms (limit 50): pnpm ls
+    FAIL row 131 took 61 ms (limit 50): yarn --version
+    FAIL row 132 took 61 ms (limit 50): yarn info x
+    FAIL row 133 took 61 ms (limit 50): npx vitest run
+    FAIL row 134 took 61 ms (limit 50): npx -y vitest run
+    FAIL row 135 took 61 ms (limit 50): npx -y vitest run --maxWorkers=2
+    FAIL row 136 took 61 ms (limit 50): pnpm exec vitest run
+    FAIL row 137 took 61 ms (limit 50): pnpm dlx vitest run
+    FAIL row 138 took 61 ms (limit 50): yarn dlx vitest run
+    FAIL row 139 took 61 ms (limit 50): yarn exec vitest run
+    FAIL row 140 took 61 ms (limit 50): bunx vitest run
+    FAIL row 141 took 61 ms (limit 50): bun x vitest run
+    FAIL row 142 took 61 ms (limit 50): npm exec vitest run
+    FAIL row 143 took 61 ms (limit 50): npx tsc --noEmit
+    FAIL row 144 took 61 ms (limit 50): npx eslint .
+    FAIL row 145 took 61 ms (limit 50): npx --yes --package=typescript tsc -p .
+    FAIL row 146 took 61 ms (limit 50): npx prettier --check .
+    FAIL row 148 took 61 ms (limit 50): node --test
+    FAIL row 149 took 61 ms (limit 50): node --test --test-concurrency=4
+    FAIL row 150 took 61 ms (limit 50): node --test --test-concurrency=0
+    FAIL row 151 took 61 ms (limit 50): node --test --test-concurrency=1
+    FAIL row 152 took 61 ms (limit 50): node --test tests/a.test.js
+    FAIL row 153 took 61 ms (limit 50): node --test tests/a.test.mjs
+    FAIL row 154 took 61 ms (limit 50): node --test tests/
+    FAIL row 155 took 61 ms (limit 50): node script.js
+    FAIL row 156 took 61 ms (limit 50): node
+    FAIL row 157 took 61 ms (limit 50): node --version
+    FAIL row 158 took 61 ms (limit 50): node -v
+    FAIL row 159 took 61 ms (limit 50): vitest run
+    FAIL row 160 took 61 ms (limit 50): vitest --run
+    FAIL row 161 took 61 ms (limit 50): vitest run --maxWorkers=2
+    FAIL row 162 took 61 ms (limit 50): vitest run --max-workers 2
+    FAIL row 163 took 61 ms (limit 50): vitest run --coverage
+    FAIL row 164 took 61 ms (limit 50): vitest
+    FAIL row 165 took 61 ms (limit 50): vitest --coverage
+    FAIL row 166 took 61 ms (limit 50): vitest --maxWorkers=2
+    FAIL row 167 took 61 ms (limit 50): vitest watch
+    FAIL row 168 took 61 ms (limit 50): vitest --watch
+    FAIL row 169 took 61 ms (limit 50): vitest -w
+    FAIL row 170 took 61 ms (limit 50): vitest dev
+    FAIL row 171 took 61 ms (limit 50): vitest --ui
+    FAIL row 172 took 61 ms (limit 50): vitest tests/a.test.ts
+    FAIL row 173 took 61 ms (limit 50): vitest run tests/a.test.ts
+    FAIL row 174 took 61 ms (limit 50): vitest run src/foo.spec.js
+    FAIL row 175 took 61 ms (limit 50): vitest run src/foo.test.ts src/bar.test.ts
+    FAIL row 176 took 61 ms (limit 50): jest
+    FAIL row 177 took 61 ms (limit 50): jest --ci
+    FAIL row 178 took 61 ms (limit 50): jest --watch
+    FAIL row 179 took 61 ms (limit 50): jest --watchAll
+    FAIL row 180 took 61 ms (limit 50): jest --runInBand
+    FAIL row 181 took 61 ms (limit 50): jest -i
+    FAIL row 182 took 61 ms (limit 50): jest -w 2
+    FAIL row 183 took 61 ms (limit 50): jest --maxWorkers=2
+    FAIL row 184 took 61 ms (limit 50): jest src/a.test.js
+    FAIL row 185 took 61 ms (limit 50): tsc --noEmit
+    FAIL row 186 took 61 ms (limit 50): tsc -p .
+    FAIL row 187 took 61 ms (limit 50): tsc
+    FAIL row 188 took 61 ms (limit 50): tsc --watch
+    FAIL row 189 took 61 ms (limit 50): tsc -w
+    FAIL row 190 took 61 ms (limit 50): tsc --version
+    FAIL row 191 took 61 ms (limit 50): tsc -v
+    FAIL row 192 took 61 ms (limit 50): eslint .
+    FAIL row 193 took 61 ms (limit 50): eslint --version
+    FAIL row 194 took 61 ms (limit 50): pylint src
+    FAIL row 195 took 61 ms (limit 50): ruff check .
+    FAIL row 196 took 61 ms (limit 50): ruff format .
+    FAIL row 197 took 61 ms (limit 50): mypy .
+    FAIL row 198 took 61 ms (limit 50): pyright
+    FAIL row 199 took 61 ms (limit 50): vite build
+    FAIL row 200 took 61 ms (limit 50): vite
+    FAIL row 201 took 61 ms (limit 50): vite dev
+    FAIL row 202 took 61 ms (limit 50): vite preview
+    FAIL row 203 took 61 ms (limit 50): vite --version
+    FAIL row 204 took 61 ms (limit 50): next build
+    FAIL row 205 took 61 ms (limit 50): next dev
+    FAIL row 206 took 61 ms (limit 50): webpack
+    FAIL row 207 took 61 ms (limit 50): webpack --mode production
+    FAIL row 208 took 61 ms (limit 50): webpack serve
+    FAIL row 209 took 61 ms (limit 50): rollup -c
+    FAIL row 210 took 61 ms (limit 50): astro build
+    FAIL row 211 took 61 ms (limit 50): nuxt build
+    FAIL row 212 took 61 ms (limit 50): turbo run build
+    FAIL row 213 took 61 ms (limit 50): nx run-many -t build
+    FAIL row 214 took 61 ms (limit 50): playwright test
+    FAIL row 215 took 61 ms (limit 50): playwright test --workers=2
+    FAIL row 216 took 61 ms (limit 50): playwright test --workers=1
+    FAIL row 217 took 61 ms (limit 50): playwright install
+    FAIL row 218 took 61 ms (limit 50): playwright install chromium
+    FAIL row 219 took 61 ms (limit 50): cypress run
+    FAIL row 220 took 61 ms (limit 50): cypress open
+    FAIL row 222 took 61 ms (limit 50): pytest
+    FAIL row 223 took 61 ms (limit 50): pytest tests
+    FAIL row 224 took 61 ms (limit 50): pytest -x -q tests
+    FAIL row 225 took 61 ms (limit 50): pytest -n 3
+    FAIL row 226 took 61 ms (limit 50): pytest -n3
+    FAIL row 227 took 61 ms (limit 50): pytest -n 3 tests/
+    FAIL row 228 took 61 ms (limit 50): pytest -n auto
+    FAIL row 229 took 61 ms (limit 50): pytest -n 9
+    FAIL row 230 took 61 ms (limit 50): pytest tests/test_one.py
+    FAIL row 231 took 61 ms (limit 50): pytest tests/test_one.py::test_a
+    FAIL row 232 took 61 ms (limit 50): pytest -q tests/test_one.py::TestA::test_b
+    FAIL row 233 took 61 ms (limit 50): pytest -k foo tests/test_one.py
+    FAIL row 234 took 61 ms (limit 50): pytest --lf -x
+    FAIL row 235 took 61 ms (limit 50): pytest --lf
+    FAIL row 236 took 61 ms (limit 50): pytest tests/test_a.py tests/test_b.py
+    FAIL row 237 took 61 ms (limit 50): pytest --collect-only
+    FAIL row 238 took 61 ms (limit 50): pytest --co -q
+    FAIL row 239 took 61 ms (limit 50): pytest --version
+    FAIL row 240 took 61 ms (limit 50): pytest -h
+    FAIL row 241 took 61 ms (limit 50): pytest --fixtures
+    FAIL row 242 took 61 ms (limit 50): py.test
+    FAIL row 243 took 61 ms (limit 50): python -m pytest
+    FAIL row 244 took 61 ms (limit 50): python3 -m pytest -n 2
+    FAIL row 245 took 61 ms (limit 50): python3.12 -m pytest tests/test_x.py
+    FAIL row 246 took 61 ms (limit 50): uv run pytest
+    FAIL row 247 took 61 ms (limit 50): poetry run pytest -n 3
+    FAIL row 248 took 61 ms (limit 50): pipenv run pytest
+    FAIL row 249 took 61 ms (limit 50): hatch run pytest
+    FAIL row 250 took 61 ms (limit 50): pdm run pytest
+    FAIL row 251 took 61 ms (limit 50): rye run pytest
+    FAIL row 252 took 61 ms (limit 50): uvx pytest
+    FAIL row 253 took 61 ms (limit 50): .venv/bin/pytest
+    FAIL row 254 took 61 ms (limit 50): python -m unittest
+    FAIL row 255 took 61 ms (limit 50): python -m unittest discover
+    FAIL row 256 took 61 ms (limit 50): python -m unittest tests.test_x
+    FAIL row 257 took 61 ms (limit 50): tox
+    FAIL row 258 took 61 ms (limit 50): nox -s tests
+    FAIL row 259 took 60 ms (limit 50): mutmut run
+    FAIL row 260 took 61 ms (limit 50): stryker run
+    FAIL row 261 took 61 ms (limit 50): cosmic-ray exec x
+    FAIL row 262 took 61 ms (limit 50): pre-commit run --all-files
+    FAIL row 263 took 61 ms (limit 50): pre-commit run -a
+    FAIL row 264 took 61 ms (limit 50): pre-commit run
+    FAIL row 265 took 61 ms (limit 50): python script.py
+    FAIL row 266 took 61 ms (limit 50): python
+    FAIL row 267 took 61 ms (limit 50): python --version
+    FAIL row 268 took 61 ms (limit 50): python3 -V
+    FAIL row 269 took 61 ms (limit 50): python -m http.server
+    FAIL row 270 took 61 ms (limit 50): pip install -r requirements.txt
+    FAIL row 271 took 61 ms (limit 50): pip3 install x
+    FAIL row 272 took 61 ms (limit 50): python -m pip install x
+    FAIL row 273 took 61 ms (limit 50): pip install -e .
+    FAIL row 274 took 61 ms (limit 50): uv sync
+    FAIL row 275 took 61 ms (limit 50): uv pip install x
+    FAIL row 276 took 61 ms (limit 50): poetry install
+    FAIL row 277 took 61 ms (limit 50): pipenv install
+    FAIL row 278 took 61 ms (limit 50): pipx install black
+    FAIL row 279 took 61 ms (limit 50): uv tool install ruff
+    FAIL row 280 took 61 ms (limit 50): pip install --dry-run x
+    FAIL row 281 took 61 ms (limit 50): pip list
+    FAIL row 282 took 61 ms (limit 50): pip show x
+    FAIL row 283 took 61 ms (limit 50): pip freeze
+    FAIL row 284 took 61 ms (limit 50): pip --version
+    FAIL row 285 took 61 ms (limit 50): uv pip list
+    FAIL row 287 took 61 ms (limit 50): cargo build
+    FAIL row 288 took 61 ms (limit 50): cargo test
+    FAIL row 289 took 61 ms (limit 50): cargo check
+    FAIL row 290 took 61 ms (limit 50): cargo clippy
+    FAIL row 291 took 61 ms (limit 50): cargo bench
+    FAIL row 292 took 61 ms (limit 50): cargo run
+    FAIL row 293 took 61 ms (limit 50): cargo install foo
+    FAIL row 294 took 61 ms (limit 50): cargo build -j 2
+    FAIL row 295 took 61 ms (limit 50): cargo build -j2
+    FAIL row 296 took 61 ms (limit 50): cargo build --jobs 1
+    FAIL row 297 took 61 ms (limit 50): cargo fetch
+    FAIL row 298 took 61 ms (limit 50): cargo --version
+    FAIL row 299 took 61 ms (limit 50): cargo metadata
+    FAIL row 300 took 61 ms (limit 50): cargo tree
+    FAIL row 301 took 61 ms (limit 50): cargo fmt
+    FAIL row 302 took 61 ms (limit 50): go test ./...
+    FAIL row 303 took 61 ms (limit 50): go test -p 2 ./...
+    FAIL row 304 took 61 ms (limit 50): go build ./...
+    FAIL row 305 took 61 ms (limit 50): go vet ./...
+    FAIL row 306 took 61 ms (limit 50): go generate ./...
+    FAIL row 307 took 61 ms (limit 50): go version
+    FAIL row 308 took 61 ms (limit 50): go env GOPATH
+    FAIL row 309 took 61 ms (limit 50): go list -m all
+    FAIL row 310 took 61 ms (limit 50): go mod download
+    FAIL row 311 took 61 ms (limit 50): make
+    FAIL row 312 took 61 ms (limit 50): make test
+    FAIL row 313 took 61 ms (limit 50): make all
+    FAIL row 314 took 61 ms (limit 50): make -j4
+    FAIL row 315 took 61 ms (limit 50): make -j 3 all
+    FAIL row 316 took 61 ms (limit 50): make -j
+    FAIL row 317 took 61 ms (limit 50): make -C sub build
+    FAIL row 318 took 61 ms (limit 50): gmake
+    FAIL row 319 took 61 ms (limit 50): make -n
+    FAIL row 320 took 61 ms (limit 50): make -n test
+    FAIL row 321 took 61 ms (limit 50): make -q
+    FAIL row 322 took 61 ms (limit 50): make help
+    FAIL row 323 took 61 ms (limit 50): make clean
+    FAIL row 324 took 61 ms (limit 50): ninja
+    FAIL row 325 took 61 ms (limit 50): ninja -j 3
+    FAIL row 326 took 61 ms (limit 50): cmake --build build
+    FAIL row 327 took 61 ms (limit 50): cmake -S . -B build
+    FAIL row 328 took 61 ms (limit 50): bazel build //...
+    FAIL row 329 took 61 ms (limit 50): bazel test //...
+    FAIL row 330 took 61 ms (limit 50): bazel query //...
+    FAIL row 331 took 61 ms (limit 50): meson compile -C b
+    FAIL row 332 took 61 ms (limit 50): xcodebuild build
+    FAIL row 333 took 61 ms (limit 50): xcodebuild test -scheme X
+    FAIL row 334 took 61 ms (limit 50): xcodebuild -scheme X archive
+    FAIL row 335 took 61 ms (limit 50): xcodebuild -list
+    FAIL row 336 took 61 ms (limit 50): xcodebuild -version
+    FAIL row 337 took 61 ms (limit 50): xcodebuild -showsdks
+    FAIL row 338 took 61 ms (limit 50): swift build
+    FAIL row 339 took 61 ms (limit 50): swift test
+    FAIL row 340 took 61 ms (limit 50): java -jar app.jar
+    FAIL row 341 took 61 ms (limit 50): java -version
+    FAIL row 342 took 61 ms (limit 50): emulator -avd Pixel
+    FAIL row 343 took 61 ms (limit 50): /opt/android/emulator -avd x
+    FAIL row 344 took 61 ms (limit 50): emulator -list-avds
+    FAIL row 345 took 61 ms (limit 50): ffmpeg -i a.mp4 b.mp4
+    FAIL row 346 took 61 ms (limit 50): HandBrakeCLI -i a -o b
+    FAIL row 347 took 61 ms (limit 50): ffmpeg -version
+    FAIL row 348 took 61 ms (limit 50): ffprobe a.mp4
+    FAIL row 349 took 61 ms (limit 50): brew install jq
+    FAIL row 350 took 61 ms (limit 50): brew upgrade
+    FAIL row 351 took 61 ms (limit 50): brew reinstall x
+    FAIL row 352 took 61 ms (limit 50): brew list
+    FAIL row 353 took 61 ms (limit 50): brew --prefix
+    FAIL row 354 took 61 ms (limit 50): brew info x
+    FAIL row 355 took 61 ms (limit 50): pod install
+    FAIL row 356 took 61 ms (limit 50): bundle install
+    FAIL row 357 took 61 ms (limit 50): bundle exec rake test
+    FAIL row 358 took 61 ms (limit 50): rspec
+    FAIL row 360 took 61 ms (limit 50): git status
+    FAIL row 361 took 61 ms (limit 50): git log --oneline
+    FAIL row 362 took 61 ms (limit 50): git diff
+    FAIL row 363 took 61 ms (limit 50): git pull
+    FAIL row 364 took 61 ms (limit 50): git fetch origin
+    FAIL row 365 took 61 ms (limit 50): git push
+    FAIL row 366 took 61 ms (limit 50): git commit -m x
+    FAIL row 367 took 61 ms (limit 50): git push
+    FAIL row 368 took 61 ms (limit 50): git push origin main
+    FAIL row 369 took 61 ms (limit 50): git -C . push
+    FAIL row 370 took 61 ms (limit 50): git -c core.x=1 push
+    FAIL row 371 took 61 ms (limit 50): git push --no-verify
+    FAIL row 372 took 61 ms (limit 50): git push --dry-run
+    FAIL row 373 took 61 ms (limit 50): git push -n
+    FAIL row 374 took 61 ms (limit 50): git push --dry-run --no-verify
+    FAIL row 375 took 61 ms (limit 50): git commit -n -m x
+    FAIL row 376 took 61 ms (limit 50): git -c core.hooksPath=/x push
+    FAIL row 377 took 61 ms (limit 50): git status
+    FAIL row 378 took 61 ms (limit 50): git push
+    FAIL row 379 took 61 ms (limit 50): git push
+    FAIL row 380 took 61 ms (limit 50): git commit -m x
+    FAIL row 381 took 61 ms (limit 50): git commit --no-verify -m x
+    FAIL row 382 took 61 ms (limit 50): git push
+    FAIL row 383 took 61 ms (limit 50): git push
+    FAIL row 384 took 61 ms (limit 50): git push
+    FAIL row 385 took 61 ms (limit 50): git push
+    FAIL row 386 took 61 ms (limit 50): git push
+    FAIL row 387 took 61 ms (limit 50): git push
+    FAIL row 388 took 61 ms (limit 50): git push --no-verify
+    FAIL row 389 took 61 ms (limit 50): git push
+    FAIL row 390 took 61 ms (limit 50): git push
+    FAIL row 391 took 61 ms (limit 50): git push
+    FAIL row 392 took 61 ms (limit 50): git push
+    FAIL row 393 took 61 ms (limit 50): git push
+    FAIL row 394 took 61 ms (limit 50): git push
+    FAIL row 395 took 61 ms (limit 50): git push
+    FAIL row 397 took 61 ms (limit 50): run() { "$@"; }; run mvn test
+    FAIL row 398 took 61 ms (limit 50): run() { $@; }; run mvn test
+    FAIL row 399 took 61 ms (limit 50): run() { $*; }; run mvn test
+    FAIL row 400 took 61 ms (limit 50): run() { "$*"; }; run mvn test
+    FAIL row 401 took 61 ms (limit 50): run() { perl -e 'alarm shift; exec @ARGV' 600 "$@"; }; run mvn test
+    FAIL row 402 took 61 ms (limit 50): heavy() { shift; "$@"; }; heavy 600 mvn test
+    FAIL row 403 took 61 ms (limit 50): f() { shift; shift; "$@"; }; f 1 2 mvn test
+    FAIL row 404 took 61 ms (limit 50): run() { mvn "$@"; }; run test
+    FAIL row 405 took 61 ms (limit 50): run() { "$1" test; }; run mvn
+    FAIL row 406 took 61 ms (limit 50): run() { echo "$1"; mvn "$2"; }; run a test
+    FAIL row 407 took 61 ms (limit 50): run() { echo hi; }; run mvn test
+    FAIL row 408 took 60 ms (limit 50): run() { "$@"; }; run
+    FAIL row 409 took 61 ms (limit 50): run() { "$@"; }; run ls
+    FAIL row 410 took 61 ms (limit 50): run() { "$@"; }; run "$X" test
+    FAIL row 411 took 61 ms (limit 50): run() { "$1"; }; run
+    FAIL row 412 took 60 ms (limit 50): run() { x$1; }; run mvn
+    FAIL row 413 took 60 ms (limit 50): "$@"
+    FAIL row 414 took 61 ms (limit 50): run() { heavy -w 3 600 "$@"; }; run mvn test
+    FAIL row 415 took 61 ms (limit 50): git push
+    FAIL row 416 took 61 ms (limit 50): bash -c "git push"
+    FAIL row 417 took 61 ms (limit 50): cd . && git push
+    FAIL row 419 took 61 ms (limit 50): env FOO=1 mvn test
+    FAIL row 420 took 61 ms (limit 50): FOO=1 mvn test
+    FAIL row 421 took 61 ms (limit 50): FOO=1 BAR=2 mvn test
+    FAIL row 422 took 61 ms (limit 50): FOO="a b" mvn test
+    FAIL row 423 took 61 ms (limit 50): time mvn test
+    FAIL row 424 took 61 ms (limit 50): time -p mvn test
+    FAIL row 425 took 61 ms (limit 50): time nice -n 5 sudo mvn test
+    FAIL row 426 took 61 ms (limit 50): nice mvn test
+    FAIL row 427 took 61 ms (limit 50): nice -5 mvn test
+    FAIL row 428 took 61 ms (limit 50): nohup mvn test
+    FAIL row 429 took 61 ms (limit 50): sudo -u root mvn test
+    FAIL row 430 took 61 ms (limit 50): sudo -E mvn test
+    FAIL row 431 took 61 ms (limit 50): doas mvn test
+    FAIL row 432 took 61 ms (limit 50): command mvn test
+    FAIL row 433 took 61 ms (limit 50): exec mvn test
+    FAIL row 434 took 61 ms (limit 50): /usr/bin/time -l mvn test
+    FAIL row 435 took 61 ms (limit 50): caffeinate -i mvn test
+    FAIL row 436 took 61 ms (limit 50): caffeinate -dimsu -t 100 mvn test
+    FAIL row 437 took 61 ms (limit 50): taskpolicy -b mvn test
+    FAIL row 438 took 61 ms (limit 50): arch -arm64 mvn test
+    FAIL row 439 took 61 ms (limit 50): xcrun xcodebuild build
+    FAIL row 440 took 61 ms (limit 50): stdbuf -oL mvn test
+    FAIL row 441 took 61 ms (limit 50): unbuffer mvn test
+    FAIL row 442 took 61 ms (limit 50): script -q /dev/null mvn test
+    FAIL row 443 took 61 ms (limit 50): timeout 600 mvn test
+    FAIL row 444 took 61 ms (limit 50): gtimeout 60 mvn test
+    FAIL row 445 took 61 ms (limit 50): timeout -k 5 600 mvn test
+    FAIL row 446 took 61 ms (limit 50): env -i mvn test
+    FAIL row 447 took 61 ms (limit 50): env -u X FOO=1 mvn test
+    FAIL row 448 took 61 ms (limit 50): ionice -c3 mvn test
+    FAIL row 449 took 61 ms (limit 50): chronic mvn test
+    FAIL row 450 took 61 ms (limit 50): setsid mvn test
+    FAIL row 451 took 61 ms (limit 50): nice -n 5 sudo -E env A=1 nice mvn test
+    FAIL row 452 took 61 ms (limit 50): /usr/bin/env mvn test
+    FAIL row 453 took 61 ms (limit 50): perl -e 'alarm shift; exec @ARGV' 600 mvn test
+    FAIL row 454 took 61 ms (limit 50): perl -e 'alarm shift; exec @ARGV' 120 pytest tests/test_one.py
+    FAIL row 455 took 61 ms (limit 50): timeout 120 pytest tests/test_one.py
+    FAIL row 456 took 61 ms (limit 50): gtimeout 120 pytest tests/test_one.py
+    FAIL row 457 took 61 ms (limit 50): perl script.pl
+    FAIL row 458 took 60 ms (limit 50): command -v mvn
+    FAIL row 459 took 61 ms (limit 50): type mvn
+    FAIL row 460 took 61 ms (limit 50): which mvn
+    FAIL row 461 took 60 ms (limit 50): env
+    FAIL row 462 took 60 ms (limit 50): time
+    FAIL row 463 took 60 ms (limit 50): sudo
+    FAIL row 465 took 61 ms (limit 50): cd x && mvn test | tee log
+    FAIL row 466 took 61 ms (limit 50): mvn test; mvn verify
+    FAIL row 467 took 61 ms (limit 50): mvn test && npm ci
+    FAIL row 468 took 61 ms (limit 50): npm ci && npm test
+    FAIL row 469 took 61 ms (limit 50): pytest -n 2 && vitest run --maxWorkers=3
+    FAIL row 470 took 61 ms (limit 50): mvn test | vitest run
+    FAIL row 471 took 61 ms (limit 50): pytest -n 2 | vitest run --maxWorkers=1
+    FAIL row 472 took 61 ms (limit 50): mvn test & vitest run --maxWorkers=1
+    FAIL row 473 took 61 ms (limit 50): mvn test & heavy 600 vitest run
+    FAIL row 474 took 61 ms (limit 50): mvn test || true
+    FAIL row 475 took 61 ms (limit 50): true && mvn test
+    FAIL row 476 took 61 ms (limit 50): [ -f pom.xml ] && mvn test
+    FAIL row 477 took 61 ms (limit 50): [[ -f pom.xml ]] && mvn -q verify
+    FAIL row 478 took 61 ms (limit 50): test -f x && mvn test
+    FAIL row 479 took 61 ms (limit 50): if mvn test; then echo ok; fi
+    FAIL row 480 took 61 ms (limit 50): if [ -f x ]; then pytest -n 2; fi
+    FAIL row 481 took 61 ms (limit 50): for f in a b; do mvn test; done
+    FAIL row 482 took 61 ms (limit 50): while true; do vitest --watch; done
+    FAIL row 483 took 61 ms (limit 50): case $x in a) mvn test;; esac
+    FAIL row 484 took 61 ms (limit 50): (mvn test)
+    FAIL row 485 took 61 ms (limit 50): { mvn test; }
+    FAIL row 486 took 61 ms (limit 50): ! mvn test
+    FAIL row 487 took 61 ms (limit 50): mvn test # comment
+    FAIL row 488 took 61 ms (limit 50): mvn test &
+    FAIL row 489 took 61 ms (limit 50): nohup mvn test > /dev/null 2>&1 &
+    FAIL row 490 took 61 ms (limit 50): mvn test > out 2>&1
+    FAIL row 491 took 61 ms (limit 50): mvn test 2>&1 | tail -5
+    FAIL row 492 took 61 ms (limit 50): mvn test;
+    FAIL row 493 took 61 ms (limit 50): f() { mvn test; }; f
+    FAIL row 494 took 61 ms (limit 50): function g { mvn test; }; g
+    FAIL row 495 took 60 ms (limit 50): f() { mvn test; }
+    FAIL row 496 took 61 ms (limit 50): echo $(mvn test)
+    FAIL row 497 took 61 ms (limit 50): echo "$(mvn test)"
+    FAIL row 498 took 61 ms (limit 50): echo `mvn test`
+    FAIL row 499 took 61 ms (limit 50): diff <(mvn test) x
+    FAIL row 500 took 61 ms (limit 50): X=$(mvn test) echo
+    FAIL row 501 took 61 ms (limit 50): $(which mvn) test
+    FAIL row 502 took 61 ms (limit 50): $(command -v mvn) test
+    FAIL row 503 took 61 ms (limit 50): `which mvn` test
+    FAIL row 504 took 60 ms (limit 50): "$MVN" test
+    FAIL row 505 took 60 ms (limit 50): $RUNNER test
+    FAIL row 506 took 60 ms (limit 50): ~/bin/mvn test
+    FAIL row 507 took 60 ms (limit 50): *.sh
+    FAIL row 508 took 61 ms (limit 50): "mvn" test
+    FAIL row 509 took 61 ms (limit 50): 'mvn' 'test'
+    FAIL row 510 took 61 ms (limit 50): m""vn test
+    FAIL row 511 took 61 ms (limit 50): \mvn test
+    FAIL row 512 took 61 ms (limit 50): $'mvn' test
+    FAIL row 513 took 60 ms (limit 50): mvn\ test
+    FAIL row 514 took 61 ms (limit 50): ls && xargs -P 4 -n 1 pytest
+    FAIL row 515 took 61 ms (limit 50): xargs -P 4 -n 1 pytest
+    FAIL row 516 took 61 ms (limit 50): xargs pytest
+    FAIL row 517 took 61 ms (limit 50): xargs -P0 pytest
+    FAIL row 518 took 61 ms (limit 50): find . -name '*_test.go' -execdir go test \;
+    FAIL row 519 took 61 ms (limit 50): find . -name '*_test.go' -exec go test {} +
+    FAIL row 520 took 61 ms (limit 50): find . -name x -exec rm {} \;
+    FAIL row 521 took 61 ms (limit 50): find . -type f
+    FAIL row 522 took 61 ms (limit 50): watch -n 5 mvn test
+    FAIL row 523 took 61 ms (limit 50): watch ls
+    FAIL row 524 took 61 ms (limit 50): parallel -j 2 pytest ::: a b
+    FAIL row 525 took 61 ms (limit 50): ssh host mvn test
+    FAIL row 526 took 61 ms (limit 50): ssh localhost mvn test
+    FAIL row 527 took 61 ms (limit 50): ssh 127.0.0.1 mvn test
+    FAIL row 528 took 61 ms (limit 50): python -c "import subprocess; subprocess.run(['mvn','test'])"
+    FAIL row 529 took 61 ms (limit 50): python3 -c "import os; os.system('pytest -n 2')"
+    FAIL row 530 took 61 ms (limit 50): python -c "print(1)"
+    FAIL row 532 took 61 ms (limit 50): bash -c "cd sub; npm test"
+    FAIL row 533 took 61 ms (limit 50): sh -c 'mvn test'
+    FAIL row 534 took 61 ms (limit 50): bash -lc 'mvn test'
+    FAIL row 535 took 61 ms (limit 50): zsh -c 'mvn test'
+    FAIL row 536 took 61 ms (limit 50): bash -ec "a && pytest -n 2"
+    FAIL row 537 took 61 ms (limit 50): bash -c "$CMD"
+    FAIL row 538 took 61 ms (limit 50): bash -c 'echo hi'
+    FAIL row 539 took 61 ms (limit 50): bash -c "bash -c 'bash -c \"mvn test\"'"
+    FAIL row 540 took 61 ms (limit 50): eval "mvn test"
+    FAIL row 541 took 61 ms (limit 50): eval mvn test
+    FAIL row 542 took 61 ms (limit 50): eval "$x"
+    FAIL row 543 took 61 ms (limit 50): bash <<EOF\nmvn test\nEOF\n
+    FAIL row 544 took 61 ms (limit 50): bash -s <<'EOF'\nmvn test\nEOF\n
+    FAIL row 545 took 61 ms (limit 50): sh <<-EOF\n	mvn test\n	EOF\n
+    FAIL row 546 took 62 ms (limit 50): bash <<EOF\ncd x\nmvn test\nEOF\n
+    FAIL row 547 took 61 ms (limit 50): cat <<EOF\nmvn test\nEOF\n
+    FAIL row 548 took 61 ms (limit 50): cat > run.sh <<'EOF'\nmvn test\nEOF\n
+    FAIL row 549 took 61 ms (limit 50): python - <<EOF\nmvn test\nEOF\n
+    FAIL row 550 took 61 ms (limit 50): mvn test \\n  -q
+    FAIL row 551 took 61 ms (limit 50): cd x\nmvn test
+    FAIL row 552 took 61 ms (limit 50): ./run-tests.sh
+    FAIL row 553 took 61 ms (limit 50): bash run-tests.sh
+    FAIL row 554 took 61 ms (limit 50): sh ./run-tests.sh
+    FAIL row 555 took 61 ms (limit 50): source ./run-tests.sh
+    FAIL row 556 took 61 ms (limit 50): . ./run-tests.sh
+    FAIL row 557 took 61 ms (limit 50): bash -c "./run-tests.sh"
+    FAIL row 558 took 61 ms (limit 50): ./noshebang.sh
+    FAIL row 559 took 61 ms (limit 50): ./lint.sh
+    FAIL row 560 took 61 ms (limit 50): ./nested.sh
+    FAIL row 561 took 61 ms (limit 50): ./tool.bin
+    FAIL row 562 took 61 ms (limit 50): ./py.py
+    FAIL row 563 took 61 ms (limit 50): ./missing.sh
+    FAIL row 564 took 61 ms (limit 50): ./run-tests.sh
+    FAIL row 565 took 61 ms (limit 50): run-tests.sh
+    FAIL row 567 took 61 ms (limit 50): npm test
+    FAIL row 568 took 61 ms (limit 50): cd $VAR && npm test
+    FAIL row 569 took 61 ms (limit 50): cd "$X/sub" && npm test
+    FAIL row 570 took 61 ms (limit 50): cd ~/nowhere-at-all && npm test
+    FAIL row 571 took 61 ms (limit 50): cd "$HOME/nowhere-at-all" && npm test
+    FAIL row 572 took 61 ms (limit 50): cd - && npm test
+    FAIL row 573 took 61 ms (limit 50): cd $VAR; cd . ; npm test
+    FAIL row 574 took 61 ms (limit 50): pushd $VAR && npm test
+    FAIL row 575 took 61 ms (limit 50): cd $VAR; popd; npm test
+    FAIL row 576 took 61 ms (limit 50): popd; npm test
+    FAIL row 577 took 61 ms (limit 50): (cd $VAR); npm test
+    FAIL row 578 took 61 ms (limit 50): cd $VAR && git push
+    FAIL row 579 took 61 ms (limit 50): cd $VAR && ./run-tests.sh
+    FAIL row 581 took 61 ms (limit 50): HEAVY_DIR=/tmp/q; export HEAVY_DIR; heavy 600 mvn test
+    FAIL row 582 took 61 ms (limit 50): HEAVY_DIR=/tmp/q; declare -x HEAVY_DIR; heavy 600 mvn test
+    FAIL row 583 took 61 ms (limit 50): set -a; HEAVY_DIR=/tmp/q; heavy 600 mvn test
+    FAIL row 584 took 61 ms (limit 50): set -a; HEAVY_DIR=/tmp/q; set +a; heavy 600 mvn test
+    FAIL row 585 took 61 ms (limit 50): set -o allexport; HEAVY_UNITS=99; heavy 600 mvn test
+    FAIL row 586 took 61 ms (limit 50): HEAVY_DIR=/tmp/q; heavy 600 mvn test
+    FAIL row 587 took 61 ms (limit 50): export HEAVY_DIR; heavy 600 mvn test
+    FAIL row 588 took 61 ms (limit 50): HEAVY_DIR=/tmp/q; set -a; heavy 600 mvn test
+    FAIL row 589 took 61 ms (limit 50): sudo HEAVY_DIR=/tmp/q heavy 600 mvn test
+    FAIL row 590 took 61 ms (limit 50): sudo -E HEAVY_UNITS=99 heavy 600 mvn test
+    FAIL row 591 took 61 ms (limit 50): sudo FOO=1 mvn test
+    FAIL row 592 took 61 ms (limit 50): env -S 'mvn test'
+    FAIL row 593 took 61 ms (limit 50): env -S'mvn test'
+    FAIL row 594 took 61 ms (limit 50): env --split-string='mvn test'
+    FAIL row 595 took 61 ms (limit 50): env -S 'HEAVY_DIR=/tmp/q heavy 600 mvn test'
+    FAIL row 596 took 60 ms (limit 50): env -S '$CMD'
+    FAIL row 597 took 61 ms (limit 50): env -S 'a "b c"'
+    FAIL row 598 took 60 ms (limit 50): env -S 'ls $(mvn test)'
+    FAIL row 599 took 61 ms (limit 50): env -S
+    FAIL row 600 took 61 ms (limit 50): perl -e 'alarm 600; exec @ARGV' mvn test
+    FAIL row 601 took 61 ms (limit 50): perl -e 'alarm(600); exec(@ARGV)' mvn test
+    FAIL row 602 took 61 ms (limit 50): perl -e 'alarm shift; exec(@ARGV)' 600 mvn test
+    FAIL row 604 took 61 ms (limit 50): ./heavy 600 mvn test
+    FAIL row 605 took 61 ms (limit 50): bin/heavy 600 mvn test
+    FAIL row 606 took 61 ms (limit 50): /tmp/x/heavy 600 mvn test
+    FAIL row 607 took 61 ms (limit 50): ../heavy -w 3 600 mvn test
+    FAIL row 608 took 61 ms (limit 50): ~/.local/bin/heavy 600 mvn test
+    FAIL row 609 took 61 ms (limit 50): $HOME/.local/bin/heavy 600 mvn test
+    FAIL row 610 took 61 ms (limit 50): "$HOME/.local/bin/heavy" -w 3 600 mvn test
+    FAIL row 611 took 61 ms (limit 50): ${HOME}/.local/bin/heavy 600 mvn test
+    FAIL row 612 took 61 ms (limit 50): /tmp/t121/home/.local/bin/heavy 600 mvn test
+    FAIL row 613 took 61 ms (limit 50): command heavy 600 mvn test
+    FAIL row 614 took 61 ms (limit 50): env FOO=1 heavy 600 mvn test
+    FAIL row 615 took 60 ms (limit 50): ~/other/heavy 600 mvn test
+    FAIL row 617 took 61 ms (limit 50): pnpm vitest run
+    FAIL row 618 took 61 ms (limit 50): yarn jest
+    FAIL row 6
+    FAIL the corpus: FAIL row 6 (got '142', want '0')
+limit3x main run1 test_repo_sync rc=1 sec=313.4 ok=222 FAIL=2 SKIP=0
+    FAIL hang: ended about the fetch limit after the helper started, not at the sleep
+    FAIL overall limit: cut at the limit, exit 0, says so
+clswait new run1 test_classifier rc=1 sec=125.0 ok=53 FAIL=2 SKIP=0
+    FAIL the classifier has no sleep and no four-argument select in its 8 modules (Heavy/Classify.pm line 74)
+    FAIL the corpus: 13 passed, 1 failed (got '1', want '0')
+clswaithr main run1 test_classifier rc=1 sec=133.5 ok=51 FAIL=605 SKIP=0
+    FAIL adversarial input 'words' parses in under 50 ms (62.1)
+    FAIL unit_shell.pl: 139 passed, 1 failed (got '1', want '0')
+    FAIL two scripts that call each other six times each: a cycle is cut at once (61.6710186004639 ms)
+    FAIL xargs ten thousand times: returns in under 150 ms (239.105939865112)
+    FAIL find -exec four thousand times: returns in under 150 ms (152.163982391357)
+    FAIL 5000 wildcard untrusted rules over a 2000-command line: returns in under 150 ms (174.192905426025)
+    FAIL unit_limits.pl: 64 passed, 4 failed (got '1', want '0')
+    FAIL row 9 took 61 ms (limit 50): mvn test
+    FAIL row 10 took 61 ms (limit 50): mvn -q verify
+    FAIL row 11 took 61 ms (limit 50): mvn clean install
+    FAIL row 12 took 61 ms (limit 50): mvn compile
+    FAIL row 13 took 61 ms (limit 50): mvn package -DskipTests
+    FAIL row 14 took 61 ms (limit 50): ./mvnw test
+    FAIL row 15 took 61 ms (limit 50): /opt/x/bin/mvn package
+    FAIL row 16 took 61 ms (limit 50): mvn -pl core -am test
+    FAIL row 17 took 61 ms (limit 50): mvn -f sub/pom.xml test
+    FAIL row 18 took 61 ms (limit 50): mvn -T 2 test
+    FAIL row 19 took 61 ms (limit 50): mvn -T2 test
+    FAIL row 20 took 61 ms (limit 50): mvn -T 1C test
+    FAIL row 21 took 61 ms (limit 50): mvn --threads 4 test
+    FAIL row 22 took 61 ms (limit 50): mvn -Dtest=Foo,Bar test
+    FAIL row 23 took 61 ms (limit 50): mvn -Dtest=Foo* test
+    FAIL row 24 took 61 ms (limit 50): mvn -Dtest=FooTest test
+    FAIL row 25 took 61 ms (limit 50): mvn -Dtest=FooTest#bar test
+    FAIL row 26 took 61 ms (limit 50): mvn --version
+    FAIL row 27 took 61 ms (limit 50): mvn -v
+    FAIL row 28 took 61 ms (limit 50): mvn help:effective-pom
+    FAIL row 29 took 61 ms (limit 50): mvn -q help:evaluate -Dexpression=x
+    FAIL row 30 took 61 ms (limit 50): mvn dependency:tree
+    FAIL row 31 took 61 ms (limit 50): mvn clean
+    FAIL row 32 took 61 ms (limit 50): mvn
+    FAIL row 33 took 61 ms (limit 50): mvn dependency:go-offline
+    FAIL row 34 took 61 ms (limit 50): mvn dependency:resolve
+    FAIL row 35 took 61 ms (limit 50): mvn dependency:copy-dependencies
+    FAIL row 36 took 61 ms (limit 50): mvn spring-boot:run
+    FAIL row 37 took 61 ms (limit 50): mvn exec:java -Dexec.mainClass=x
+    FAIL row 39 took 61 ms (limit 50): ./gradlew build
+    FAIL row 40 took 61 ms (limit 50): gradle test
+    FAIL row 41 took 61 ms (limit 50): ./gradlew assembleDebug
+    FAIL row 42 took 61 ms (limit 50): ./gradlew connectedAndroidTest
+    FAIL row 43 took 61 ms (limit 50): ./gradlew lintDebug
+    FAIL row 44 took 61 ms (limit 50): ../gradlew check
+    FAIL row 45 took 61 ms (limit 50): ./gradlew --max-workers 2 test
+    FAIL row 46 took 61 ms (limit 50): ./gradlew --max-workers=1 build
+    FAIL row 47 took 61 ms (limit 50): ./gradlew --version
+    FAIL row 48 took 61 ms (limit 50): gradle tasks
+    FAIL row 49 took 61 ms (limit 50): gradle help
+    FAIL row 50 took 61 ms (limit 50): gradle projects
+    FAIL row 51 took 61 ms (limit 50): ./gradlew dependencies
+    FAIL row 52 took 61 ms (limit 50): ./gradlew clean
+    FAIL row 53 took 61 ms (limit 50): ./gradlew --refresh-dependencies
+    FAIL row 54 took 61 ms (limit 50): ./gradlew --refresh-dependencies build
+    FAIL row 56 took 61 ms (limit 50): npm test
+    FAIL row 57 took 61 ms (limit 50): npm t
+    FAIL row 58 took 61 ms (limit 50): npm run test
+    FAIL row 59 took 61 ms (limit 50): npm run check
+    FAIL row 60 took 61 ms (limit 50): npm run check -- --coverage
+    FAIL row 61 took 61 ms (limit 50): npm run dev
+    FAIL row 62 took 61 ms (limit 50): npm run build
+    FAIL row 63 took 61 ms (limit 50): npm run lint
+    FAIL row 64 took 61 ms (limit 50): npm run watch
+    FAIL row 65 took 61 ms (limit 50): npm run e2e
+    FAIL row 66 took 61 ms (limit 50): npm start
+    FAIL row 67 took 61 ms (limit 50): npm run nosuch
+    FAIL row 68 took 61 ms (limit 50): pnpm test
+    FAIL row 69 took 61 ms (limit 50): pnpm check
+    FAIL row 70 took 61 ms (limit 50): pnpm run check
+    FAIL row 71 took 61 ms (limit 50): pnpm build
+    FAIL row 72 took 61 ms (limit 50): pnpm dev
+    FAIL row 73 took 61 ms (limit 50): yarn test
+    FAIL row 74 took 61 ms (limit 50): yarn build
+    FAIL row 75 took 61 ms (limit 50): yarn dev
+    FAIL row 76 took 61 ms (limit 50): bun run test
+    FAIL row 77 took 61 ms (limit 50): bun run lint
+    FAIL row 78 took 61 ms (limit 50): npm test
+    FAIL row 79 took 61 ms (limit 50): pnpm check
+    FAIL row 80 took 61 ms (limit 50): npm --prefix sub test
+    FAIL row 81 took 61 ms (limit 50): pnpm -C sub test
+    FAIL row 82 took 61 ms (limit 50): pnpm --dir sub test
+    FAIL row 83 took 61 ms (limit 50): yarn --cwd sub test
+    FAIL row 84 took 61 ms (limit 50): cd sub && npm test
+    FAIL row 85 took 61 ms (limit 50): pushd sub && npm test
+    FAIL row 86 took 61 ms (limit 50): (cd sub; npm test)
+    FAIL row 87 took 61 ms (limit 50): npm test
+    FAIL row 88 took 61 ms (limit 50): (cd sub); npm test
+    FAIL row 89 took 61 ms (limit 50): cd sub; (cd ..); npm test
+    FAIL row 90 took 61 ms (limit 50): npm run a
+    FAIL row 91 took 61 ms (limit 50): npm run a
+    FAIL row 92 took 61 ms (limit 50): npm run b
+    FAIL row 93 took 61 ms (limit 50): npm test
+    FAIL row 94 took 61 ms (limit 50): npm run all
+    FAIL row 95 took 61 ms (limit 50): npm run par
+    FAIL row 96 took 61 ms (limit 50): npm run conc
+    FAIL row 97 took 61 ms (limit 50): npm run start --workspaces
+    FAIL row 98 took 61 ms (limit 50): pnpm -r start
+    FAIL row 99 took 61 ms (limit 50): pnpm --filter app start
+    FAIL row 100 took 61 ms (limit 50): npm run start
+    FAIL row 101 took 61 ms (limit 50): npm ci
+    FAIL row 102 took 61 ms (limit 50): npm install
+    FAIL row 103 took 61 ms (limit 50): npm i
+    FAIL row 104 took 61 ms (limit 50): npm install left-pad
+    FAIL row 105 took 61 ms (limit 50): npm --prefix sub ci
+    FAIL row 106 took 61 ms (limit 50): pnpm install
+    FAIL row 107 took 61 ms (limit 50): pnpm i
+    FAIL row 108 took 61 ms (limit 50): pnpm add x
+    FAIL row 109 took 61 ms (limit 50): yarn install
+    FAIL row 110 took 61 ms (limit 50): yarn
+    FAIL row 111 took 61 ms (limit 50): yarn add x
+    FAIL row 112 took 61 ms (limit 50): bun install
+    FAIL row 113 took 61 ms (limit 50): bun add x
+    FAIL row 114 took 61 ms (limit 50): CI=1 npm ci
+    FAIL row 115 took 61 ms (limit 50): npm ci --prefer-offline
+    FAIL row 116 took 61 ms (limit 50): npm ci --offline
+    FAIL row 117 took 61 ms (limit 50): npm install --dry-run
+    FAIL row 118 took 61 ms (limit 50): npm ci --dry-run
+    FAIL row 119 took 61 ms (limit 50): npm view react version
+    FAIL row 120 took 61 ms (limit 50): npm info react
+    FAIL row 121 took 61 ms (limit 50): npm ls
+    FAIL row 122 took 61 ms (limit 50): npm list --depth=0
+    FAIL row 123 took 61 ms (limit 50): npm outdated
+    FAIL row 124 took 61 ms (limit 50): npm --version
+    FAIL row 125 took 61 ms (limit 50): npm -v
+    FAIL row 126 took 61 ms (limit 50): npm config get registry
+    FAIL row 127 took 61 ms (limit 50): npm whoami
+    FAIL row 128 took 61 ms (limit 50): npm pack --dry-run
+    FAIL row 129 took 61 ms (limit 50): pnpm --version
+    FAIL row 130 took 61 ms (limit 50): pnpm ls
+    FAIL row 131 took 61 ms (limit 50): yarn --version
+    FAIL row 132 took 61 ms (limit 50): yarn info x
+    FAIL row 133 took 61 ms (limit 50): npx vitest run
+    FAIL row 134 took 61 ms (limit 50): npx -y vitest run
+    FAIL row 135 took 61 ms (limit 50): npx -y vitest run --maxWorkers=2
+    FAIL row 136 took 61 ms (limit 50): pnpm exec vitest run
+    FAIL row 137 took 61 ms (limit 50): pnpm dlx vitest run
+    FAIL row 138 took 61 ms (limit 50): yarn dlx vitest run
+    FAIL row 139 took 61 ms (limit 50): yarn exec vitest run
+    FAIL row 140 took 61 ms (limit 50): bunx vitest run
+    FAIL row 141 took 61 ms (limit 50): bun x vitest run
+    FAIL row 142 took 61 ms (limit 50): npm exec vitest run
+    FAIL row 143 took 61 ms (limit 50): npx tsc --noEmit
+    FAIL row 144 took 61 ms (limit 50): npx eslint .
+    FAIL row 145 took 61 ms (limit 50): npx --yes --package=typescript tsc -p .
+    FAIL row 146 took 61 ms (limit 50): npx prettier --check .
+    FAIL row 148 took 61 ms (limit 50): node --test
+    FAIL row 149 took 61 ms (limit 50): node --test --test-concurrency=4
+    FAIL row 150 took 61 ms (limit 50): node --test --test-concurrency=0
+    FAIL row 151 took 61 ms (limit 50): node --test --test-concurrency=1
+    FAIL row 152 took 61 ms (limit 50): node --test tests/a.test.js
+    FAIL row 153 took 61 ms (limit 50): node --test tests/a.test.mjs
+    FAIL row 154 took 61 ms (limit 50): node --test tests/
+    FAIL row 155 took 61 ms (limit 50): node script.js
+    FAIL row 156 took 61 ms (limit 50): node
+    FAIL row 157 took 61 ms (limit 50): node --version
+    FAIL row 158 took 61 ms (limit 50): node -v
+    FAIL row 159 took 61 ms (limit 50): vitest run
+    FAIL row 160 took 61 ms (limit 50): vitest --run
+    FAIL row 161 took 61 ms (limit 50): vitest run --maxWorkers=2
+    FAIL row 162 took 61 ms (limit 50): vitest run --max-workers 2
+    FAIL row 163 took 61 ms (limit 50): vitest run --coverage
+    FAIL row 164 took 61 ms (limit 50): vitest
+    FAIL row 165 took 61 ms (limit 50): vitest --coverage
+    FAIL row 166 took 61 ms (limit 50): vitest --maxWorkers=2
+    FAIL row 167 took 61 ms (limit 50): vitest watch
+    FAIL row 168 took 61 ms (limit 50): vitest --watch
+    FAIL row 169 took 61 ms (limit 50): vitest -w
+    FAIL row 170 took 61 ms (limit 50): vitest dev
+    FAIL row 171 took 61 ms (limit 50): vitest --ui
+    FAIL row 172 took 61 ms (limit 50): vitest tests/a.test.ts
+    FAIL row 173 took 61 ms (limit 50): vitest run tests/a.test.ts
+    FAIL row 174 took 61 ms (limit 50): vitest run src/foo.spec.js
+    FAIL row 175 took 61 ms (limit 50): vitest run src/foo.test.ts src/bar.test.ts
+    FAIL row 176 took 61 ms (limit 50): jest
+    FAIL row 177 took 61 ms (limit 50): jest --ci
+    FAIL row 178 took 61 ms (limit 50): jest --watch
+    FAIL row 179 took 61 ms (limit 50): jest --watchAll
+    FAIL row 180 took 61 ms (limit 50): jest --runInBand
+    FAIL row 181 took 61 ms (limit 50): jest -i
+    FAIL row 182 took 61 ms (limit 50): jest -w 2
+    FAIL row 183 took 61 ms (limit 50): jest --maxWorkers=2
+    FAIL row 184 took 61 ms (limit 50): jest src/a.test.js
+    FAIL row 185 took 61 ms (limit 50): tsc --noEmit
+    FAIL row 186 took 61 ms (limit 50): tsc -p .
+    FAIL row 187 took 61 ms (limit 50): tsc
+    FAIL row 188 took 61 ms (limit 50): tsc --watch
+    FAIL row 189 took 61 ms (limit 50): tsc -w
+    FAIL row 190 took 61 ms (limit 50): tsc --version
+    FAIL row 191 took 61 ms (limit 50): tsc -v
+    FAIL row 192 took 61 ms (limit 50): eslint .
+    FAIL row 193 took 61 ms (limit 50): eslint --version
+    FAIL row 194 took 61 ms (limit 50): pylint src
+    FAIL row 195 took 61 ms (limit 50): ruff check .
+    FAIL row 196 took 61 ms (limit 50): ruff format .
+    FAIL row 197 took 61 ms (limit 50): mypy .
+    FAIL row 198 took 61 ms (limit 50): pyright
+    FAIL row 199 took 61 ms (limit 50): vite build
+    FAIL row 200 took 61 ms (limit 50): vite
+    FAIL row 201 took 61 ms (limit 50): vite dev
+    FAIL row 202 took 61 ms (limit 50): vite preview
+    FAIL row 203 took 61 ms (limit 50): vite --version
+    FAIL row 204 took 61 ms (limit 50): next build
+    FAIL row 205 took 61 ms (limit 50): next dev
+    FAIL row 206 took 61 ms (limit 50): webpack
+    FAIL row 207 took 61 ms (limit 50): webpack --mode production
+    FAIL row 208 took 61 ms (limit 50): webpack serve
+    FAIL row 209 took 61 ms (limit 50): rollup -c
+    FAIL row 210 took 61 ms (limit 50): astro build
+    FAIL row 211 took 61 ms (limit 50): nuxt build
+    FAIL row 212 took 61 ms (limit 50): turbo run build
+    FAIL row 213 took 61 ms (limit 50): nx run-many -t build
+    FAIL row 214 took 61 ms (limit 50): playwright test
+    FAIL row 215 took 61 ms (limit 50): playwright test --workers=2
+    FAIL row 216 took 61 ms (limit 50): playwright test --workers=1
+    FAIL row 217 took 61 ms (limit 50): playwright install
+    FAIL row 218 took 61 ms (limit 50): playwright install chromium
+    FAIL row 219 took 61 ms (limit 50): cypress run
+    FAIL row 220 took 61 ms (limit 50): cypress open
+    FAIL row 222 took 61 ms (limit 50): pytest
+    FAIL row 223 took 61 ms (limit 50): pytest tests
+    FAIL row 224 took 61 ms (limit 50): pytest -x -q tests
+    FAIL row 225 took 61 ms (limit 50): pytest -n 3
+    FAIL row 226 took 61 ms (limit 50): pytest -n3
+    FAIL row 227 took 61 ms (limit 50): pytest -n 3 tests/
+    FAIL row 228 took 61 ms (limit 50): pytest -n auto
+    FAIL row 229 took 61 ms (limit 50): pytest -n 9
+    FAIL row 230 took 61 ms (limit 50): pytest tests/test_one.py
+    FAIL row 231 took 61 ms (limit 50): pytest tests/test_one.py::test_a
+    FAIL row 232 took 61 ms (limit 50): pytest -q tests/test_one.py::TestA::test_b
+    FAIL row 233 took 61 ms (limit 50): pytest -k foo tests/test_one.py
+    FAIL row 234 took 61 ms (limit 50): pytest --lf -x
+    FAIL row 235 took 61 ms (limit 50): pytest --lf
+    FAIL row 236 took 61 ms (limit 50): pytest tests/test_a.py tests/test_b.py
+    FAIL row 237 took 61 ms (limit 50): pytest --collect-only
+    FAIL row 238 took 61 ms (limit 50): pytest --co -q
+    FAIL row 239 took 61 ms (limit 50): pytest --version
+    FAIL row 240 took 61 ms (limit 50): pytest -h
+    FAIL row 241 took 61 ms (limit 50): pytest --fixtures
+    FAIL row 242 took 61 ms (limit 50): py.test
+    FAIL row 243 took 61 ms (limit 50): python -m pytest
+    FAIL row 244 took 61 ms (limit 50): python3 -m pytest -n 2
+    FAIL row 245 took 61 ms (limit 50): python3.12 -m pytest tests/test_x.py
+    FAIL row 246 took 61 ms (limit 50): uv run pytest
+    FAIL row 247 took 61 ms (limit 50): poetry run pytest -n 3
+    FAIL row 248 took 61 ms (limit 50): pipenv run pytest
+    FAIL row 249 took 61 ms (limit 50): hatch run pytest
+    FAIL row 250 took 61 ms (limit 50): pdm run pytest
+    FAIL row 251 took 61 ms (limit 50): rye run pytest
+    FAIL row 252 took 61 ms (limit 50): uvx pytest
+    FAIL row 253 took 61 ms (limit 50): .venv/bin/pytest
+    FAIL row 254 took 61 ms (limit 50): python -m unittest
+    FAIL row 255 took 61 ms (limit 50): python -m unittest discover
+    FAIL row 256 took 61 ms (limit 50): python -m unittest tests.test_x
+    FAIL row 257 took 61 ms (limit 50): tox
+    FAIL row 258 took 61 ms (limit 50): nox -s tests
+    FAIL row 259 took 61 ms (limit 50): mutmut run
+    FAIL row 260 took 61 ms (limit 50): stryker run
+    FAIL row 261 took 61 ms (limit 50): cosmic-ray exec x
+    FAIL row 262 took 61 ms (limit 50): pre-commit run --all-files
+    FAIL row 263 took 61 ms (limit 50): pre-commit run -a
+    FAIL row 264 took 61 ms (limit 50): pre-commit run
+    FAIL row 265 took 61 ms (limit 50): python script.py
+    FAIL row 266 took 61 ms (limit 50): python
+    FAIL row 267 took 61 ms (limit 50): python --version
+    FAIL row 268 took 61 ms (limit 50): python3 -V
+    FAIL row 269 took 61 ms (limit 50): python -m http.server
+    FAIL row 270 took 61 ms (limit 50): pip install -r requirements.txt
+    FAIL row 271 took 61 ms (limit 50): pip3 install x
+    FAIL row 272 took 61 ms (limit 50): python -m pip install x
+    FAIL row 273 took 61 ms (limit 50): pip install -e .
+    FAIL row 274 took 61 ms (limit 50): uv sync
+    FAIL row 275 took 61 ms (limit 50): uv pip install x
+    FAIL row 276 took 61 ms (limit 50): poetry install
+    FAIL row 277 took 61 ms (limit 50): pipenv install
+    FAIL row 278 took 61 ms (limit 50): pipx install black
+    FAIL row 279 took 61 ms (limit 50): uv tool install ruff
+    FAIL row 280 took 61 ms (limit 50): pip install --dry-run x
+    FAIL row 281 took 61 ms (limit 50): pip list
+    FAIL row 282 took 61 ms (limit 50): pip show x
+    FAIL row 283 took 61 ms (limit 50): pip freeze
+    FAIL row 284 took 61 ms (limit 50): pip --version
+    FAIL row 285 took 61 ms (limit 50): uv pip list
+    FAIL row 287 took 61 ms (limit 50): cargo build
+    FAIL row 288 took 61 ms (limit 50): cargo test
+    FAIL row 289 took 61 ms (limit 50): cargo check
+    FAIL row 290 took 61 ms (limit 50): cargo clippy
+    FAIL row 291 took 61 ms (limit 50): cargo bench
+    FAIL row 292 took 61 ms (limit 50): cargo run
+    FAIL row 293 took 61 ms (limit 50): cargo install foo
+    FAIL row 294 took 61 ms (limit 50): cargo build -j 2
+    FAIL row 295 took 61 ms (limit 50): cargo build -j2
+    FAIL row 296 took 61 ms (limit 50): cargo build --jobs 1
+    FAIL row 297 took 60 ms (limit 50): cargo fetch
+    FAIL row 298 took 61 ms (limit 50): cargo --version
+    FAIL row 299 took 61 ms (limit 50): cargo metadata
+    FAIL row 300 took 61 ms (limit 50): cargo tree
+    FAIL row 301 took 61 ms (limit 50): cargo fmt
+    FAIL row 302 took 61 ms (limit 50): go test ./...
+    FAIL row 303 took 61 ms (limit 50): go test -p 2 ./...
+    FAIL row 304 took 61 ms (limit 50): go build ./...
+    FAIL row 305 took 61 ms (limit 50): go vet ./...
+    FAIL row 306 took 61 ms (limit 50): go generate ./...
+    FAIL row 307 took 61 ms (limit 50): go version
+    FAIL row 308 took 61 ms (limit 50): go env GOPATH
+    FAIL row 309 took 61 ms (limit 50): go list -m all
+    FAIL row 310 took 61 ms (limit 50): go mod download
+    FAIL row 311 took 61 ms (limit 50): make
+    FAIL row 312 took 61 ms (limit 50): make test
+    FAIL row 313 took 61 ms (limit 50): make all
+    FAIL row 314 took 61 ms (limit 50): make -j4
+    FAIL row 315 took 61 ms (limit 50): make -j 3 all
+    FAIL row 316 took 61 ms (limit 50): make -j
+    FAIL row 317 took 61 ms (limit 50): make -C sub build
+    FAIL row 318 took 61 ms (limit 50): gmake
+    FAIL row 319 took 61 ms (limit 50): make -n
+    FAIL row 320 took 61 ms (limit 50): make -n test
+    FAIL row 321 took 61 ms (limit 50): make -q
+    FAIL row 322 took 61 ms (limit 50): make help
+    FAIL row 323 took 61 ms (limit 50): make clean
+    FAIL row 324 took 61 ms (limit 50): ninja
+    FAIL row 325 took 61 ms (limit 50): ninja -j 3
+    FAIL row 326 took 61 ms (limit 50): cmake --build build
+    FAIL row 327 took 61 ms (limit 50): cmake -S . -B build
+    FAIL row 328 took 61 ms (limit 50): bazel build //...
+    FAIL row 329 took 61 ms (limit 50): bazel test //...
+    FAIL row 330 took 61 ms (limit 50): bazel query //...
+    FAIL row 331 took 61 ms (limit 50): meson compile -C b
+    FAIL row 332 took 61 ms (limit 50): xcodebuild build
+    FAIL row 333 took 61 ms (limit 50): xcodebuild test -scheme X
+    FAIL row 334 took 61 ms (limit 50): xcodebuild -scheme X archive
+    FAIL row 335 took 61 ms (limit 50): xcodebuild -list
+    FAIL row 336 took 61 ms (limit 50): xcodebuild -version
+    FAIL row 337 took 61 ms (limit 50): xcodebuild -showsdks
+    FAIL row 338 took 61 ms (limit 50): swift build
+    FAIL row 339 took 61 ms (limit 50): swift test
+    FAIL row 340 took 61 ms (limit 50): java -jar app.jar
+    FAIL row 341 took 61 ms (limit 50): java -version
+    FAIL row 342 took 61 ms (limit 50): emulator -avd Pixel
+    FAIL row 343 took 61 ms (limit 50): /opt/android/emulator -avd x
+    FAIL row 344 took 61 ms (limit 50): emulator -list-avds
+    FAIL row 345 took 61 ms (limit 50): ffmpeg -i a.mp4 b.mp4
+    FAIL row 346 took 61 ms (limit 50): HandBrakeCLI -i a -o b
+    FAIL row 347 took 61 ms (limit 50): ffmpeg -version
+    FAIL row 348 took 61 ms (limit 50): ffprobe a.mp4
+    FAIL row 349 took 61 ms (limit 50): brew install jq
+    FAIL row 350 took 61 ms (limit 50): brew upgrade
+    FAIL row 351 took 61 ms (limit 50): brew reinstall x
+    FAIL row 352 took 61 ms (limit 50): brew list
+    FAIL row 353 took 61 ms (limit 50): brew --prefix
+    FAIL row 354 took 61 ms (limit 50): brew info x
+    FAIL row 355 took 61 ms (limit 50): pod install
+    FAIL row 356 took 61 ms (limit 50): bundle install
+    FAIL row 357 took 61 ms (limit 50): bundle exec rake test
+    FAIL row 358 took 61 ms (limit 50): rspec
+    FAIL row 360 took 61 ms (limit 50): git status
+    FAIL row 361 took 61 ms (limit 50): git log --oneline
+    FAIL row 362 took 61 ms (limit 50): git diff
+    FAIL row 363 took 61 ms (limit 50): git pull
+    FAIL row 364 took 61 ms (limit 50): git fetch origin
+    FAIL row 365 took 61 ms (limit 50): git push
+    FAIL row 366 took 61 ms (limit 50): git commit -m x
+    FAIL row 367 took 61 ms (limit 50): git push
+    FAIL row 368 took 61 ms (limit 50): git push origin main
+    FAIL row 369 took 61 ms (limit 50): git -C . push
+    FAIL row 370 took 61 ms (limit 50): git -c core.x=1 push
+    FAIL row 371 took 61 ms (limit 50): git push --no-verify
+    FAIL row 372 took 61 ms (limit 50): git push --dry-run
+    FAIL row 373 took 61 ms (limit 50): git push -n
+    FAIL row 374 took 61 ms (limit 50): git push --dry-run --no-verify
+    FAIL row 375 took 61 ms (limit 50): git commit -n -m x
+    FAIL row 376 took 61 ms (limit 50): git -c core.hooksPath=/x push
+    FAIL row 377 took 61 ms (limit 50): git status
+    FAIL row 378 took 61 ms (limit 50): git push
+    FAIL row 379 took 61 ms (limit 50): git push
+    FAIL row 380 took 61 ms (limit 50): git commit -m x
+    FAIL row 381 took 61 ms (limit 50): git commit --no-verify -m x
+    FAIL row 382 took 61 ms (limit 50): git push
+    FAIL row 383 took 61 ms (limit 50): git push
+    FAIL row 384 took 61 ms (limit 50): git push
+    FAIL row 385 took 61 ms (limit 50): git push
+    FAIL row 386 took 61 ms (limit 50): git push
+    FAIL row 387 took 61 ms (limit 50): git push
+    FAIL row 388 took 61 ms (limit 50): git push --no-verify
+    FAIL row 389 took 61 ms (limit 50): git push
+    FAIL row 390 took 61 ms (limit 50): git push
+    FAIL row 391 took 61 ms (limit 50): git push
+    FAIL row 392 took 61 ms (limit 50): git push
+    FAIL row 393 took 61 ms (limit 50): git push
+    FAIL row 394 took 61 ms (limit 50): git push
+    FAIL row 395 took 61 ms (limit 50): git push
+    FAIL row 397 took 61 ms (limit 50): run() { "$@"; }; run mvn test
+    FAIL row 398 took 61 ms (limit 50): run() { $@; }; run mvn test
+    FAIL row 399 took 61 ms (limit 50): run() { $*; }; run mvn test
+    FAIL row 400 took 61 ms (limit 50): run() { "$*"; }; run mvn test
+    FAIL row 401 took 61 ms (limit 50): run() { perl -e 'alarm shift; exec @ARGV' 600 "$@"; }; run mvn test
+    FAIL row 402 took 61 ms (limit 50): heavy() { shift; "$@"; }; heavy 600 mvn test
+    FAIL row 403 took 61 ms (limit 50): f() { shift; shift; "$@"; }; f 1 2 mvn test
+    FAIL row 404 took 61 ms (limit 50): run() { mvn "$@"; }; run test
+    FAIL row 405 took 61 ms (limit 50): run() { "$1" test; }; run mvn
+    FAIL row 406 took 61 ms (limit 50): run() { echo "$1"; mvn "$2"; }; run a test
+    FAIL row 407 took 61 ms (limit 50): run() { echo hi; }; run mvn test
+    FAIL row 408 took 61 ms (limit 50): run() { "$@"; }; run
+    FAIL row 409 took 61 ms (limit 50): run() { "$@"; }; run ls
+    FAIL row 410 took 61 ms (limit 50): run() { "$@"; }; run "$X" test
+    FAIL row 411 took 61 ms (limit 50): run() { "$1"; }; run
+    FAIL row 412 took 61 ms (limit 50): run() { x$1; }; run mvn
+    FAIL row 413 took 60 ms (limit 50): "$@"
+    FAIL row 414 took 61 ms (limit 50): run() { heavy -w 3 600 "$@"; }; run mvn test
+    FAIL row 415 took 61 ms (limit 50): git push
+    FAIL row 416 took 61 ms (limit 50): bash -c "git push"
+    FAIL row 417 took 61 ms (limit 50): cd . && git push
+    FAIL row 419 took 61 ms (limit 50): env FOO=1 mvn test
+    FAIL row 420 took 61 ms (limit 50): FOO=1 mvn test
+    FAIL row 421 took 61 ms (limit 50): FOO=1 BAR=2 mvn test
+    FAIL row 422 took 61 ms (limit 50): FOO="a b" mvn test
+    FAIL row 423 took 61 ms (limit 50): time mvn test
+    FAIL row 424 took 61 ms (limit 50): time -p mvn test
+    FAIL row 425 took 61 ms (limit 50): time nice -n 5 sudo mvn test
+    FAIL row 426 took 61 ms (limit 50): nice mvn test
+    FAIL row 427 took 61 ms (limit 50): nice -5 mvn test
+    FAIL row 428 took 61 ms (limit 50): nohup mvn test
+    FAIL row 429 took 61 ms (limit 50): sudo -u root mvn test
+    FAIL row 430 took 61 ms (limit 50): sudo -E mvn test
+    FAIL row 431 took 61 ms (limit 50): doas mvn test
+    FAIL row 432 took 61 ms (limit 50): command mvn test
+    FAIL row 433 took 61 ms (limit 50): exec mvn test
+    FAIL row 434 took 61 ms (limit 50): /usr/bin/time -l mvn test
+    FAIL row 435 took 61 ms (limit 50): caffeinate -i mvn test
+    FAIL row 436 took 61 ms (limit 50): caffeinate -dimsu -t 100 mvn test
+    FAIL row 437 took 61 ms (limit 50): taskpolicy -b mvn test
+    FAIL row 438 took 61 ms (limit 50): arch -arm64 mvn test
+    FAIL row 439 took 61 ms (limit 50): xcrun xcodebuild build
+    FAIL row 440 took 61 ms (limit 50): stdbuf -oL mvn test
+    FAIL row 441 took 61 ms (limit 50): unbuffer mvn test
+    FAIL row 442 took 61 ms (limit 50): script -q /dev/null mvn test
+    FAIL row 443 took 61 ms (limit 50): timeout 600 mvn test
+    FAIL row 444 took 61 ms (limit 50): gtimeout 60 mvn test
+    FAIL row 445 took 61 ms (limit 50): timeout -k 5 600 mvn test
+    FAIL row 446 took 61 ms (limit 50): env -i mvn test
+    FAIL row 447 took 61 ms (limit 50): env -u X FOO=1 mvn test
+    FAIL row 448 took 61 ms (limit 50): ionice -c3 mvn test
+    FAIL row 449 took 61 ms (limit 50): chronic mvn test
+    FAIL row 450 took 61 ms (limit 50): setsid mvn test
+    FAIL row 451 took 61 ms (limit 50): nice -n 5 sudo -E env A=1 nice mvn test
+    FAIL row 452 took 61 ms (limit 50): /usr/bin/env mvn test
+    FAIL row 453 took 61 ms (limit 50): perl -e 'alarm shift; exec @ARGV' 600 mvn test
+    FAIL row 454 took 61 ms (limit 50): perl -e 'alarm shift; exec @ARGV' 120 pytest tests/test_one.py
+    FAIL row 455 took 61 ms (limit 50): timeout 120 pytest tests/test_one.py
+    FAIL row 456 took 60 ms (limit 50): gtimeout 120 pytest tests/test_one.py
+    FAIL row 457 took 61 ms (limit 50): perl script.pl
+    FAIL row 458 took 61 ms (limit 50): command -v mvn
+    FAIL row 459 took 61 ms (limit 50): type mvn
+    FAIL row 460 took 61 ms (limit 50): which mvn
+    FAIL row 461 took 60 ms (limit 50): env
+    FAIL row 462 took 60 ms (limit 50): time
+    FAIL row 463 took 60 ms (limit 50): sudo
+    FAIL row 465 took 61 ms (limit 50): cd x && mvn test | tee log
+    FAIL row 466 took 61 ms (limit 50): mvn test; mvn verify
+    FAIL row 467 took 61 ms (limit 50): mvn test && npm ci
+    FAIL row 468 took 61 ms (limit 50): npm ci && npm test
+    FAIL row 469 took 61 ms (limit 50): pytest -n 2 && vitest run --maxWorkers=3
+    FAIL row 470 took 61 ms (limit 50): mvn test | vitest run
+    FAIL row 471 took 61 ms (limit 50): pytest -n 2 | vitest run --maxWorkers=1
+    FAIL row 472 took 61 ms (limit 50): mvn test & vitest run --maxWorkers=1
+    FAIL row 473 took 61 ms (limit 50): mvn test & heavy 600 vitest run
+    FAIL row 474 took 61 ms (limit 50): mvn test || true
+    FAIL row 475 took 61 ms (limit 50): true && mvn test
+    FAIL row 476 took 61 ms (limit 50): [ -f pom.xml ] && mvn test
+    FAIL row 477 took 61 ms (limit 50): [[ -f pom.xml ]] && mvn -q verify
+    FAIL row 478 took 61 ms (limit 50): test -f x && mvn test
+    FAIL row 479 took 61 ms (limit 50): if mvn test; then echo ok; fi
+    FAIL row 480 took 61 ms (limit 50): if [ -f x ]; then pytest -n 2; fi
+    FAIL row 481 took 61 ms (limit 50): for f in a b; do mvn test; done
+    FAIL row 482 took 61 ms (limit 50): while true; do vitest --watch; done
+    FAIL row 483 took 61 ms (limit 50): case $x in a) mvn test;; esac
+    FAIL row 484 took 61 ms (limit 50): (mvn test)
+    FAIL row 485 took 61 ms (limit 50): { mvn test; }
+    FAIL row 486 took 61 ms (limit 50): ! mvn test
+    FAIL row 487 took 61 ms (limit 50): mvn test # comment
+    FAIL row 488 took 61 ms (limit 50): mvn test &
+    FAIL row 489 took 61 ms (limit 50): nohup mvn test > /dev/null 2>&1 &
+    FAIL row 490 took 61 ms (limit 50): mvn test > out 2>&1
+    FAIL row 491 took 61 ms (limit 50): mvn test 2>&1 | tail -5
+    FAIL row 492 took 61 ms (limit 50): mvn test;
+    FAIL row 493 took 61 ms (limit 50): f() { mvn test; }; f
+    FAIL row 494 took 61 ms (limit 50): function g { mvn test; }; g
+    FAIL row 495 took 60 ms (limit 50): f() { mvn test; }
+    FAIL row 496 took 61 ms (limit 50): echo $(mvn test)
+    FAIL row 497 took 61 ms (limit 50): echo "$(mvn test)"
+    FAIL row 498 took 61 ms (limit 50): echo `mvn test`
+    FAIL row 499 took 61 ms (limit 50): diff <(mvn test) x
+    FAIL row 500 took 61 ms (limit 50): X=$(mvn test) echo
+    FAIL row 501 took 61 ms (limit 50): $(which mvn) test
+    FAIL row 502 took 61 ms (limit 50): $(command -v mvn) test
+    FAIL row 503 took 61 ms (limit 50): `which mvn` test
+    FAIL row 504 took 60 ms (limit 50): "$MVN" test
+    FAIL row 505 took 60 ms (limit 50): $RUNNER test
+    FAIL row 506 took 61 ms (limit 50): ~/bin/mvn test
+    FAIL row 507 took 60 ms (limit 50): *.sh
+    FAIL row 508 took 61 ms (limit 50): "mvn" test
+    FAIL row 509 took 61 ms (limit 50): 'mvn' 'test'
+    FAIL row 510 took 61 ms (limit 50): m""vn test
+    FAIL row 511 took 61 ms (limit 50): \mvn test
+    FAIL row 512 took 61 ms (limit 50): $'mvn' test
+    FAIL row 513 took 61 ms (limit 50): mvn\ test
+    FAIL row 514 took 61 ms (limit 50): ls && xargs -P 4 -n 1 pytest
+    FAIL row 515 took 61 ms (limit 50): xargs -P 4 -n 1 pytest
+    FAIL row 516 took 61 ms (limit 50): xargs pytest
+    FAIL row 517 took 61 ms (limit 50): xargs -P0 pytest
+    FAIL row 518 took 61 ms (limit 50): find . -name '*_test.go' -execdir go test \;
+    FAIL row 519 took 61 ms (limit 50): find . -name '*_test.go' -exec go test {} +
+    FAIL row 520 took 61 ms (limit 50): find . -name x -exec rm {} \;
+    FAIL row 521 took 61 ms (limit 50): find . -type f
+    FAIL row 522 took 61 ms (limit 50): watch -n 5 mvn test
+    FAIL row 523 took 61 ms (limit 50): watch ls
+    FAIL row 524 took 61 ms (limit 50): parallel -j 2 pytest ::: a b
+    FAIL row 525 took 61 ms (limit 50): ssh host mvn test
+    FAIL row 526 took 61 ms (limit 50): ssh localhost mvn test
+    FAIL row 527 took 61 ms (limit 50): ssh 127.0.0.1 mvn test
+    FAIL row 528 took 61 ms (limit 50): python -c "import subprocess; subprocess.run(['mvn','test'])"
+    FAIL row 529 took 61 ms (limit 50): python3 -c "import os; os.system('pytest -n 2')"
+    FAIL row 530 took 61 ms (limit 50): python -c "print(1)"
+    FAIL row 532 took 61 ms (limit 50): bash -c "cd sub; npm test"
+    FAIL row 533 took 61 ms (limit 50): sh -c 'mvn test'
+    FAIL row 534 took 61 ms (limit 50): bash -lc 'mvn test'
+    FAIL row 535 took 61 ms (limit 50): zsh -c 'mvn test'
+    FAIL row 536 took 61 ms (limit 50): bash -ec "a && pytest -n 2"
+    FAIL row 537 took 61 ms (limit 50): bash -c "$CMD"
+    FAIL row 538 took 61 ms (limit 50): bash -c 'echo hi'
+    FAIL row 539 took 61 ms (limit 50): bash -c "bash -c 'bash -c \"mvn test\"'"
+    FAIL row 540 took 61 ms (limit 50): eval "mvn test"
+    FAIL row 541 took 61 ms (limit 50): eval mvn test
+    FAIL row 542 took 61 ms (limit 50): eval "$x"
+    FAIL row 543 took 61 ms (limit 50): bash <<EOF\nmvn test\nEOF\n
+    FAIL row 544 took 61 ms (limit 50): bash -s <<'EOF'\nmvn test\nEOF\n
+    FAIL row 545 took 61 ms (limit 50): sh <<-EOF\n	mvn test\n	EOF\n
+    FAIL row 546 took 61 ms (limit 50): bash <<EOF\ncd x\nmvn test\nEOF\n
+    FAIL row 547 took 61 ms (limit 50): cat <<EOF\nmvn test\nEOF\n
+    FAIL row 548 took 61 ms (limit 50): cat > run.sh <<'EOF'\nmvn test\nEOF\n
+    FAIL row 549 took 61 ms (limit 50): python - <<EOF\nmvn test\nEOF\n
+    FAIL row 550 took 61 ms (limit 50): mvn test \\n  -q
+    FAIL row 551 took 61 ms (limit 50): cd x\nmvn test
+    FAIL row 552 took 61 ms (limit 50): ./run-tests.sh
+    FAIL row 553 took 61 ms (limit 50): bash run-tests.sh
+    FAIL row 554 took 61 ms (limit 50): sh ./run-tests.sh
+    FAIL row 555 took 61 ms (limit 50): source ./run-tests.sh
+    FAIL row 556 took 61 ms (limit 50): . ./run-tests.sh
+    FAIL row 557 took 61 ms (limit 50): bash -c "./run-tests.sh"
+    FAIL row 558 took 61 ms (limit 50): ./noshebang.sh
+    FAIL row 559 took 61 ms (limit 50): ./lint.sh
+    FAIL row 560 took 61 ms (limit 50): ./nested.sh
+    FAIL row 561 took 61 ms (limit 50): ./tool.bin
+    FAIL row 562 took 61 ms (limit 50): ./py.py
+    FAIL row 563 took 60 ms (limit 50): ./missing.sh
+    FAIL row 564 took 61 ms (limit 50): ./run-tests.sh
+    FAIL row 565 took 61 ms (limit 50): run-tests.sh
+    FAIL row 567 took 61 ms (limit 50): npm test
+    FAIL row 568 took 61 ms (limit 50): cd $VAR && npm test
+    FAIL row 569 took 61 ms (limit 50): cd "$X/sub" && npm test
+    FAIL row 570 took 61 ms (limit 50): cd ~/nowhere-at-all && npm test
+    FAIL row 571 took 61 ms (limit 50): cd "$HOME/nowhere-at-all" && npm test
+    FAIL row 572 took 61 ms (limit 50): cd - && npm test
+    FAIL row 573 took 61 ms (limit 50): cd $VAR; cd . ; npm test
+    FAIL row 574 took 61 ms (limit 50): pushd $VAR && npm test
+    FAIL row 575 took 61 ms (limit 50): cd $VAR; popd; npm test
+    FAIL row 576 took 61 ms (limit 50): popd; npm test
+    FAIL row 577 took 61 ms (limit 50): (cd $VAR); npm test
+    FAIL row 578 took 61 ms (limit 50): cd $VAR && git push
+    FAIL row 579 took 61 ms (limit 50): cd $VAR && ./run-tests.sh
+    FAIL row 581 took 61 ms (limit 50): HEAVY_DIR=/tmp/q; export HEAVY_DIR; heavy 600 mvn test
+    FAIL row 582 took 61 ms (limit 50): HEAVY_DIR=/tmp/q; declare -x HEAVY_DIR; heavy 600 mvn test
+    FAIL row 583 took 61 ms (limit 50): set -a; HEAVY_DIR=/tmp/q; heavy 600 mvn test
+    FAIL row 584 took 61 ms (limit 50): set -a; HEAVY_DIR=/tmp/q; set +a; heavy 600 mvn test
+    FAIL row 585 took 61 ms (limit 50): set -o allexport; HEAVY_UNITS=99; heavy 600 mvn test
+    FAIL row 586 took 61 ms (limit 50): HEAVY_DIR=/tmp/q; heavy 600 mvn test
+    FAIL row 587 took 61 ms (limit 50): export HEAVY_DIR; heavy 600 mvn test
+    FAIL row 588 took 61 ms (limit 50): HEAVY_DIR=/tmp/q; set -a; heavy 600 mvn test
+    FAIL row 589 took 61 ms (limit 50): sudo HEAVY_DIR=/tmp/q heavy 600 mvn test
+    FAIL row 590 took 61 ms (limit 50): sudo -E HEAVY_UNITS=99 heavy 600 mvn test
+    FAIL row 591 took 61 ms (limit 50): sudo FOO=1 mvn test
+    FAIL row 592 took 61 ms (limit 50): env -S 'mvn test'
+    FAIL row 593 took 61 ms (limit 50): env -S'mvn test'
+    FAIL row 594 took 61 ms (limit 50): env --split-string='mvn test'
+    FAIL row 595 took 61 ms (limit 50): env -S 'HEAVY_DIR=/tmp/q heavy 600 mvn test'
+    FAIL row 596 took 60 ms (limit 50): env -S '$CMD'
+    FAIL row 597 took 60 ms (limit 50): env -S 'a "b c"'
+    FAIL row 598 took 60 ms (limit 50): env -S 'ls $(mvn test)'
+    FAIL row 599 took 60 ms (limit 50): env -S
+    FAIL row 600 took 61 ms (limit 50): perl -e 'alarm 600; exec @ARGV' mvn test
+    FAIL row 601 took 61 ms (limit 50): perl -e 'alarm(600); exec(@ARGV)' mvn test
+    FAIL row 602 took 61 ms (limit 50): perl -e 'alarm shift; exec(@ARGV)' 600 mvn test
+    FAIL row 604 took 61 ms (limit 50): ./heavy 600 mvn test
+    FAIL row 605 took 61 ms (limit 50): bin/heavy 600 mvn test
+    FAIL row 606 took 61 ms (limit 50): /tmp/x/heavy 600 mvn test
+    FAIL row 607 took 61 ms (limit 50): ../heavy -w 3 600 mvn test
+    FAIL row 608 took 61 ms (limit 50): ~/.local/bin/heavy 600 mvn test
+    FAIL row 609 took 61 ms (limit 50): $HOME/.local/bin/heavy 600 mvn test
+    FAIL row 610 took 61 ms (limit 50): "$HOME/.local/bin/heavy" -w 3 600 mvn test
+    FAIL row 611 took 61 ms (limit 50): ${HOME}/.local/bin/heavy 600 mvn test
+    FAIL row 612 took 61 ms (limit 50): /tmp/t121/home/.local/bin/heavy 600 mvn test
+    FAIL row 613 took 61 ms (limit 50): command heavy 600 mvn test
+    FAIL row 614 took 61 ms (limit 50): env FOO=1 heavy 600 mvn test
+    FAIL row 615 took 60 ms (limit 50): ~/other/heavy 600 mvn test
+    FAIL row 617 took 61 ms (limit 50): pnpm vitest run
+    FAIL row 618 took 61 ms (limit 50): yarn jest
+    FAIL row 6
+    FAIL the corpus: FAIL row 6 (got '142', want '0')
+wide4 branch run1 slice_units rc=1 sec=2.2 ok=10 FAIL=1 SKIP=0
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+wide4 new run1 slice_units rc=1 sec=2.2 ok=10 FAIL=1 SKIP=0
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+wide4 branch run2 slice_units rc=1 sec=2.3 ok=10 FAIL=1 SKIP=0
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+wide4 new run2 slice_units rc=1 sec=2.4 ok=10 FAIL=1 SKIP=0
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+wide4 branch run3 slice_units rc=1 sec=2.3 ok=10 FAIL=1 SKIP=0
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+wide4 new run3 slice_units rc=1 sec=2.3 ok=10 FAIL=1 SKIP=0
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+wide4 branch run4 slice_units rc=1 sec=2.3 ok=10 FAIL=1 SKIP=0
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+wide4 new run4 slice_units rc=1 sec=2.3 ok=10 FAIL=1 SKIP=0
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+wide4 branch run5 slice_units rc=1 sec=2.3 ok=10 FAIL=1 SKIP=0
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+wide4 new run5 slice_units rc=1 sec=2.2 ok=10 FAIL=1 SKIP=0
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+wide4 branch run6 slice_units rc=1 sec=2.2 ok=10 FAIL=1 SKIP=0
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+wide4 new run6 slice_units rc=1 sec=2.2 ok=10 FAIL=1 SKIP=0
+    FAIL 4 + 3 units never overlap (got 'max=2', want 'max=1')
+defless branch run1 slice_units rc=1 sec=2.3 ok=9 FAIL=2 SKIP=0
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+defless new run1 slice_units rc=1 sec=2.2 ok=9 FAIL=2 SKIP=0
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+defless branch run2 slice_units rc=1 sec=2.2 ok=9 FAIL=2 SKIP=0
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+defless new run2 slice_units rc=1 sec=2.2 ok=9 FAIL=2 SKIP=0
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+defless branch run3 slice_units rc=1 sec=2.2 ok=9 FAIL=2 SKIP=0
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+defless new run3 slice_units rc=1 sec=2.2 ok=9 FAIL=2 SKIP=0
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+defless branch run4 slice_units rc=1 sec=2.2 ok=9 FAIL=2 SKIP=0
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+defless new run4 slice_units rc=1 sec=2.3 ok=9 FAIL=2 SKIP=0
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+defless branch run5 slice_units rc=1 sec=2.2 ok=9 FAIL=2 SKIP=0
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+defless new run5 slice_units rc=1 sec=2.2 ok=9 FAIL=2 SKIP=0
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+defless branch run6 slice_units rc=1 sec=2.3 ok=9 FAIL=2 SKIP=0
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+defless new run6 slice_units rc=1 sec=2.2 ok=9 FAIL=2 SKIP=0
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+clean new run1 slice_units rc=0 sec=2.2 ok=11 FAIL=0 SKIP=0
+clean new run1 slice_nest rc=0 sec=0.4 ok=2 FAIL=0 SKIP=0
+clean new run1 slice_dead rc=0 sec=4.9 ok=5 FAIL=0 SKIP=0
+clean new run2 slice_units rc=0 sec=2.3 ok=11 FAIL=0 SKIP=0
+clean new run2 slice_nest rc=0 sec=0.4 ok=2 FAIL=0 SKIP=0
+clean new run2 slice_dead rc=0 sec=4.9 ok=5 FAIL=0 SKIP=0
+clean new run3 slice_units rc=0 sec=2.4 ok=11 FAIL=0 SKIP=0
+clean new run3 slice_nest rc=0 sec=0.4 ok=2 FAIL=0 SKIP=0
+clean new run3 slice_dead rc=0 sec=4.9 ok=5 FAIL=0 SKIP=0
+clswaithr branch run1 test_classifier rc=1 sec=125.7 ok=53 FAIL=3 SKIP=0
+    FAIL classify never sleeps (1877 sleeps over the corpus)
+    FAIL the classifier has no sleep and no four-argument select in its 8 modules (Heavy/Classify.pm line 74)
+    FAIL the corpus: 12 passed, 2 failed (got '1', want '0')
+clean new run4 slice_nest rc=0 sec=0.4 ok=2 FAIL=0 SKIP=0
+clean new run4 slice_units rc=0 sec=2.4 ok=11 FAIL=0 SKIP=0
+clean new run5 slice_units rc=0 sec=2.5 ok=11 FAIL=0 SKIP=0
+clean new run5 slice_nest rc=0 sec=0.5 ok=2 FAIL=0 SKIP=0
+clean new run4 slice_dead rc=0 sec=4.9 ok=5 FAIL=0 SKIP=0
+clean new run6 slice_units rc=0 sec=2.8 ok=11 FAIL=0 SKIP=0
+clean new run5 slice_dead rc=0 sec=4.8 ok=5 FAIL=0 SKIP=0
+clean new run6 slice_nest rc=0 sec=0.6 ok=2 FAIL=0 SKIP=0
+clean new run6 slice_dead rc=0 sec=5.2 ok=5 FAIL=0 SKIP=0
+clswaithr new run1 test_classifier rc=1 sec=126.2 ok=53 FAIL=3 SKIP=0
+    FAIL classify never sleeps (1877 sleeps over the corpus)
+    FAIL the classifier has no sleep and no four-argument select in its 8 modules (Heavy/Classify.pm line 74)
+    FAIL the corpus: 12 passed, 2 failed (got '1', want '0')
+clean new run1 test_job rc=0 sec=26.1 ok=156 FAIL=0 SKIP=0
+clean new run2 test_job rc=0 sec=25.1 ok=156 FAIL=0 SKIP=0
+clean new run3 test_job rc=0 sec=30.8 ok=156 FAIL=0 SKIP=0
+clean new run4 test_job rc=0 sec=29.3 ok=156 FAIL=0 SKIP=0
+clean new run5 test_job rc=0 sec=29.1 ok=156 FAIL=0 SKIP=0
+clean new run1 test_classifier rc=0 sec=4.1 ok=54 FAIL=0 SKIP=0
+clean new run2 test_classifier rc=0 sec=4.2 ok=54 FAIL=0 SKIP=0
+clean new run1 test_repo_sync rc=0 sec=58.8 ok=225 FAIL=0 SKIP=0
+clean new run3 test_classifier rc=0 sec=4.2 ok=54 FAIL=0 SKIP=0
+clean new run2 test_repo_sync rc=0 sec=56.5 ok=225 FAIL=0 SKIP=0
+clean new run3 test_repo_sync rc=0 sec=56.3 ok=225 FAIL=0 SKIP=0

@@ -1,0 +1,65 @@
+npoll3 branch run1 slice_nest rc=0 sec=9.4 ok=1 FAIL=0 SKIP=0
+npoll3sel branch run1 slice_nest rc=0 sec=9.4 ok=1 FAIL=0 SKIP=0
+deadman6 branch run1 slice_dead rc=0 sec=16.8 ok=2 FAIL=0 SKIP=0
+deadman6sel branch run1 slice_dead rc=0 sec=17.2 ok=2 FAIL=0 SKIP=0
+deadman6hr branch run1 slice_dead rc=0 sec=17.2 ok=2 FAIL=0 SKIP=0
+sweepgrace branch run1 test_job rc=0 sec=28.3 ok=155 FAIL=0 SKIP=0
+beat3 branch run1 test_job rc=0 sec=28.1 ok=155 FAIL=0 SKIP=0
+quadratic main run1 test_classifier rc=1 sec=13.0 ok=51 FAIL=10 SKIP=0
+    FAIL adversarial input 'words' parses in under 50 ms (350.6)
+    FAIL adversarial input 'heredocs with bodies' parses in under 100 ms (5646.4)
+    FAIL unit_shell.pl: 138 passed, 2 failed (got '1', want '0')
+    FAIL xargs ten thousand times: returns in under 150 ms (288.592100143433)
+    FAIL find -exec four thousand times: returns in under 150 ms (244.848012924194)
+    FAIL 5000 wildcard untrusted rules over a 2000-command line: returns in under 150 ms (152.163982391357)
+    FAIL unit_limits.pl: 65 passed, 3 failed (got '1', want '0')
+    FAIL row 877 took 373 ms (limit 50): a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a ...
+    FAIL no single row takes more than 50 ms
+    FAIL the corpus: 11 passed, 1 failed (got '1', want '0')
+quadratic branch run1 test_classifier rc=0 sec=8.4 ok=54 FAIL=0 SKIP=0
+quadratic new run1 test_classifier rc=1 sec=12.0 ok=53 FAIL=2 SKIP=0
+    FAIL adversarial input 'heredocs with bodies' parses in under 0.5 s of CPU time (3.16)
+    FAIL unit_shell.pl: 152 passed, 1 failed (got '1', want '0')
+limit3x branch run1 test_repo_sync rc=0 sec=82.4 ok=222 FAIL=0 SKIP=0
+wide4 branch run1 slice_units rc=0 sec=2.1 ok=11 FAIL=0 SKIP=0
+wide4 branch run2 slice_units rc=0 sec=2.1 ok=11 FAIL=0 SKIP=0
+wide4 branch run3 slice_units rc=0 sec=2.0 ok=11 FAIL=0 SKIP=0
+wide4 branch run4 slice_units rc=0 sec=2.0 ok=11 FAIL=0 SKIP=0
+wide4 branch run5 slice_units rc=0 sec=2.2 ok=11 FAIL=0 SKIP=0
+wide4 branch run6 slice_units rc=0 sec=2.2 ok=11 FAIL=0 SKIP=0
+defless branch run1 slice_units rc=1 sec=43.8 ok=9 FAIL=4 SKIP=0
+    FAIL never came: line_is 1
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL never came: line_is 1
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+clswait branch run1 test_classifier rc=0 sec=125.0 ok=54 FAIL=0 SKIP=0
+defless branch run2 slice_units rc=1 sec=23.0 ok=10 FAIL=2 SKIP=0
+    FAIL never came: line_is 1
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+clswaithr branch run1 test_classifier rc=0 sec=124.9 ok=54 FAIL=0 SKIP=0
+defless branch run3 slice_units rc=1 sec=23.1 ok=10 FAIL=2 SKIP=0
+    FAIL never came: line_is 1
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+defless branch run4 slice_units rc=1 sec=43.9 ok=9 FAIL=4 SKIP=0
+    FAIL never came: line_is 1
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL never came: line_is 1
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+defless branch run5 slice_units rc=1 sec=44.0 ok=9 FAIL=4 SKIP=0
+    FAIL never came: line_is 1
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL never came: line_is 1
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')
+quadratic new runrun2 test_classifier rc=1 sec=11.7 ok=53 FAIL=2 SKIP=0
+    FAIL adversarial input 'heredocs with bodies' parses in under 0.5 s of CPU time (3.18)
+    FAIL unit_shell.pl: 152 passed, 1 failed (got '1', want '0')
+clean new runrun12 test_classifier rc=0 sec=3.7 ok=54 FAIL=0 SKIP=0
+quadratic new runrun3 test_classifier rc=1 sec=11.4 ok=53 FAIL=2 SKIP=0
+    FAIL adversarial input 'heredocs with bodies' parses in under 0.5 s of CPU time (3.01)
+    FAIL unit_shell.pl: 152 passed, 1 failed (got '1', want '0')
+clean new runrun13 test_classifier rc=0 sec=3.7 ok=54 FAIL=0 SKIP=0
+defless branch run6 slice_units rc=1 sec=43.8 ok=9 FAIL=4 SKIP=0
+    FAIL never came: line_is 1
+    FAIL basic: jobs without -w run two at a time (got 'max=3', want 'max=2')
+    FAIL never came: line_is 1
+    FAIL a job without -w takes 3 units (got 'max=3', want 'max=2')

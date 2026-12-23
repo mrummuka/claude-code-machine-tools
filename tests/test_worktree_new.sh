@@ -311,12 +311,12 @@ check "without WORKTREE_GITS: \$HOME/gits is the default" '[ $rc = 0 ] && [ -f "
 # --- the fetch has a hard limit, and what it started does not outlive the command
 # the helper tells us it is up through a FIFO we hold open read-write: a blocking read with a limit, no polling
 mkdir -p "$T/bin"; mkfifo "$T/hang.fifo"; exec 3<>"$T/hang.fifo"
-printf '#!/bin/sh\ntrap "" TERM\necho $$ >> "%s/hang.pid"\necho up > "%s/hang.fifo"\nexec sleep 600\n' "$T" "$T" > "$T/bin/git-remote-hang"; chmod +x "$T/bin/git-remote-hang"
+printf '#!/bin/sh\ntrap "" TERM\necho $$ >> "%s/hang.pid"\necho up > "%s/hang.fifo"\nexec perl -e "sleep 30; open F, q(>), q(%s/hang.end)"\n' "$T" "$T" "$T" > "$T/bin/git-remote-hang"; chmod +x "$T/bin/git-remote-hang"
 mkrepo hang1; git -C "$T/gits/hang1" remote set-url origin hang://x
-rm -f "$T/hang.pid"; t0=$SECONDS
-out=$(PATH="$T/bin:$PATH" WORKTREE_NEW_FETCH_TIMEOUT=4 run hang1 hh); rc=$?; elapsed=$((SECONDS - t0))
+rm -f "$T/hang.pid"
+out=$(PATH="$T/bin:$PATH" WORKTREE_NEW_FETCH_TIMEOUT=4 run hang1 hh); rc=$?
 check "hang: the helper started (a fixture failure, not a pass)" '[ -s $T/hang.pid ]'
-check "hang: cut at the limit: exit 1, says timeout, nothing created" '[ $rc = 1 ] && echo "$out" | grep -q "fetch of origin failed (timeout after" && [ ! -e $T/gits/worktrees/hang1/hh ] && [ $elapsed -lt 40 ]'
+check "hang: cut at the limit: exit 1, says timeout, nothing created" '[ $rc = 1 ] && echo "$out" | grep -q "fetch of origin failed (timeout after 4s)" && [ ! -e $T/gits/worktrees/hang1/hh ] && [ ! -e $T/hang.end ]'   # hang.end: the helper came to its own end, after 30 s
 check "hang: the blocked helper is gone" '[ -s $T/hang.pid ] && ! alive $(tail -1 $T/hang.pid)'
 # the signal path: a TERM, INT or HUP to the tool while the fetch hangs takes the fetch with it
 # (the tool is started with INT at its default: a background job of a script would otherwise start with INT ignored)

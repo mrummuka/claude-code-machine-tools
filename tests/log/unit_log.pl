@@ -188,9 +188,7 @@ sub fresh { system('rm', '-rf', $S); Heavy::Log::reset(); @warn = () }
     fresh();
     mkdir $S, 0700;
     POSIX::mkfifo("$S/decisions.jsonl", 0600) or die;
-    my $t0 = time;
-    ok(!Heavy::Log::event('job.quick', wall => 1), 'decisions.jsonl is a FIFO: dropped');
-    ok(time - $t0 < 3, '... without blocking');
+    ok(!Heavy::Log::event('job.quick', wall => 1), 'decisions.jsonl is a FIFO: dropped, without blocking (the alarm above)');
     unlink "$S/decisions.jsonl";
 
     fresh();

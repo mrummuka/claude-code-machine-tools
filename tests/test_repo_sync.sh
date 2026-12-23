@@ -13,7 +13,16 @@ export HOME=$T/home GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null; mkdir -p 
 fail=0; ok() { echo "ok   $*"; }; bad() { echo "FAIL $*"; fail=1; [ -z "${REPO_SYNC_TEST_FAILFAST:-}" ] || exit 1; }   # FAILFAST: the mutation loop stops at the first failure
 alive() { ps -o stat= -p "$1" 2>/dev/null | grep -qv '^Z'; }   # running (a zombie that is not yet reaped is not)
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
-leftovers() { ps -Ao pid=,command= | grep -F "$T/" | grep -vE "grep|ps -Ao" | head -5; }
+leftovers() { ps -Ao pid=,command= | grep -F "$T/" | grep -F "${1:-$T/}" | grep -vE "grep|ps -Ao" | head -5; }   # leftovers [TEXT]: this run's processes (with TEXT in the command line)
+gone() { local i; for i in $(seq 1 100); do [ -z "$(leftovers "$@")" ] && return 0; sleep 0.1; done; return 1; }   # what was KILLed needs a moment to be reaped; what was not is still there after 10 s
+until_file() { local i; for i in $(seq 1 400); do [ -s "$1" ] && return 0; sleep 0.1; done; return 1; }   # a helper wrote its pid into FILE (40 s at most: never ready is a failure)
+# above PID: the processes above PID, nearest first, as "pid name". The tool's own are found by this parent chain, never by their command lines.
+above() { ps -Ao pid=,ppid=,comm= | awk -v p="$1" '{ q = $1; up[q] = $2; n = $3; sub(/.*\//, "", n); name[q] = n } END { while ((p = up[p]) > 1) print p, name[p] }'; }
+# tool_pid WHICH HELPER: the process of the run HELPER (a fetch helper) belongs to: the fetch's own limit (fetchlimit), the subshell around
+# it (sub), the inner bash (inner), the outermost limit (outer). Nothing when the chain is not perl, bash, bash, perl.
+tool_pid() {
+  above "$2" | awk -v w="$1" '!n && $2 !~ /^perl/ { next } { pid[++n] = $1; name[n] = $2 }
+    END { if (name[1] ~ /^perl/ && name[2] == "bash" && name[3] == "bash" && name[4] ~ /^perl/) print pid[w == "fetchlimit" ? 1 : w == "sub" ? 2 : w == "inner" ? 3 : 4] }'; }
 G="-c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c init.defaultBranch=main"
 g() { git $G "$@"; }
 
@@ -183,28 +192,35 @@ out=$(REPO_SYNC_ROOT=$A sync --all --quiet); check "--all --quiet: all current: 
 out=$(REPO_SYNC_ROOT=$A sync --all); check "--all: all current: summary only counts" 'echo "$out" | grep -qx "repo-sync: 3 repos: 0 updated, 3 current, 0 skipped"'
 
 # --- hangs: a remote whose fetch blocks is cut by the limit, and nothing it started survives (#57: the helper must have started)
-mkdir -p "$T/bin" "$T/tmp"
-printf '#!/bin/sh\necho $$ >> "%s/hang.pid"\nexec sleep 600\n' "$T" > "$T/bin/git-remote-hang"; chmod +x "$T/bin/git-remote-hang"
-mkrepo hang1; mkrepo hang2; advance hang2 b.txt x
-git -C "$T/gits/hang1" remote set-url origin hang://x
+# A limit that is reached for real is slow, so the three runs that do it (the fetch's limit, the overall limit, the overall limit after a
+# TERM) go in the background here, each with its own repo and pid file, and are looked at further down (real_done). Every other case lets
+# the limit "fire" by sending its process the ALRM that alarm() would send, once the helper is known to run. Which limit ended a run is told
+# by what it reports: the other limit is set so that it would come next and report something else.
+mkdir -p "$T/bin" "$T/tmp" "$T/tmp1"
+printf '#!/bin/sh\necho $$ >> "${HANGPID:-%s/hang.pid}"\nexec sleep 600\n' "$T" > "$T/bin/git-remote-hang"; chmod +x "$T/bin/git-remote-hang"
+# the stubborn one ignores the signals. Its URL (hang2://NAME) is in its command line, so the leftovers of one run can be told from another's.
+printf '#!/bin/sh\ntrap "" TERM INT HUP\necho $$ >> "${HANGPID:-%s/hang.pid}"\nwhile :; do sleep 1; done\n' "$T" > "$T/bin/git-remote-hang2"; chmod +x "$T/bin/git-remote-hang2"
+mkrepo hang1; mkrepo hang2; advance hang2 b.txt x; mkrepo hang3; mkrepo hang4
+git -C "$T/gits/hang1" remote set-url origin hang://hang1; git -C "$T/gits/hang3" remote set-url origin hang2://hang3; git -C "$T/gits/hang4" remote set-url origin hang2://hang4
 HA=$T/hangroot; mkdir -p "$HA"; mv "$T/gits/hang1" "$HA/a-hang1"; mv "$T/gits/hang2" "$HA/b-ok"
-wait_ready() { local i; for i in $(seq 1 160); do [ -s "$T/hang.pid" ] && return 0; sleep 0.25; done; return 1; }   # the helper wrote its pid (40 s at most)
-rm -f "$T/hang.pid"; t0=$SECONDS
-( PATH="$T/bin:$PATH" REPO_SYNC_FETCH_TIMEOUT=6 REPO_SYNC_ROOT=$HA sync --all > "$T/hang.out" 2>&1; echo $? > "$T/hang.rc" ) & bgp=$!
-if wait_ready; then t0=$SECONDS; else bad "hang: the fetch helper never started (a fixture failure, not a pass)"; fi
-wait $bgp; elapsed=$((SECONDS - t0)); out=$(cat "$T/hang.out")
-check "hang: the fetch is cut at its limit and reported as a timeout" 'echo "$out" | grep -q "a-hang1: skipped: fetch-failed (timeout)"'
-check "hang: the next repo is still synced" 'echo "$out" | grep -qx "$HA/b-ok: updated 1 commits"'
-check "hang: ended about the fetch limit after the helper started, not at the sleep" '[ $elapsed -lt 12 ] && [ "$(cat $T/hang.rc)" = 0 ]'
-sleep 0.7
-check "hang: the blocked helper is gone" '[ -s $T/hang.pid ] && ! alive $(tail -1 $T/hang.pid)'
-advance hang2 c.txt y; rm -f "$T/hang.pid"; t0=$SECONDS
-( PATH="$T/bin:$PATH" REPO_SYNC_FETCH_TIMEOUT=60 REPO_SYNC_TIMEOUT=10 REPO_SYNC_ROOT=$HA sync --all > "$T/hang.out" 2>&1; echo $? > "$T/hang.rc" ) & bgp=$!
-if wait_ready; then t0=$SECONDS; else bad "overall limit: the fetch helper never started (a fixture failure, not a pass)"; fi
-wait $bgp; elapsed=$((SECONDS - t0)); out=$(cat "$T/hang.out")
-check "overall limit: cut at the limit, exit 0, says so" '[ $elapsed -lt 14 ] && [ "$(cat $T/hang.rc)" = 0 ] && echo "$out" | grep -q "stopped early (time limit of 10s)"'
-sleep 0.7
-check "overall limit: the blocked helper is gone" '[ -s $T/hang.pid ] && ! alive $(tail -1 $T/hang.pid)'
+( PATH="$T/bin:$PATH" HANGPID=$T/real1.pid REPO_SYNC_FETCH_TIMEOUT=6 REPO_SYNC_TIMEOUT=30 REPO_SYNC_ROOT=$HA sync --all > "$T/real1.out" 2>&1; echo $? > "$T/real1.rc" ) & real1=$!
+( PATH="$T/bin:$PATH" HANGPID=$T/real2.pid REPO_SYNC_FETCH_TIMEOUT=30 REPO_SYNC_TIMEOUT=8 sync --repo "$T/gits/hang3" > "$T/real2.out" 2>&1; echo $? > "$T/real2.rc" ) & real2=$!
+( # TERM to repo-sync's own process only (not its group): it defers to the limit, which tears everything down at its alarm
+  perl -e 'setpgrp(0, 0); $SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV' env HANGPID="$T/real3.pid" TMPDIR="$T/tmp1" PATH="$T/bin:$PATH" REPO_SYNC_TIMEOUT=8 "$BIN" --repo "$T/gits/hang4" >/dev/null 2>&1 & p=$!
+  if until_file "$T/real3.pid"; then kill -TERM "$p"; wait $p 2>/dev/null; else kill -KILL -- "-$p" 2>/dev/null; fi ) & real3=$!
+real_done() {
+  wait $real1 $real2 $real3
+  local n; for n in 1 2 3; do [ -s "$T/real$n.pid" ] || bad "hang: fetch helper $n never started (a fixture failure, not a pass)"; done
+  out=$(cat "$T/real1.out")
+  check "hang: the fetch is cut at its limit (6 s, not the overall 30 s) and reported as a timeout" 'echo "$out" | grep -q "a-hang1: skipped: fetch-failed (timeout)" && ! echo "$out" | grep -q "stopped early"'
+  check "hang: the next repo is still synced" 'echo "$out" | grep -qx "$HA/b-ok: updated 1 commits"'
+  check "hang: the run ended by itself, exit 0" '[ "$(cat $T/real1.rc)" = 0 ]'
+  check "hang: the blocked helper is gone" '[ -s $T/real1.pid ] && gone hang://hang1'
+  check "overall limit: cut at the limit (8 s, not the fetch's 30 s), exit 0, says so" '[ "$(cat $T/real2.rc)" = 0 ] && grep -q "stopped early (time limit of 8s)" $T/real2.out'
+  check "overall limit: the blocked helper, which ignores TERM, is gone" '[ -s $T/real2.pid ] && gone hang2://hang3'
+  check "#55 a TERM to repo-sync's own process only: it waits for the limit's teardown, nothing of the fixture remains" '[ -s $T/real3.pid ] && gone hang2://hang4 && gone $T/gits/hang4'
+  check "#55 ... and the registry file is removed" '[ -z "$(ls $T/tmp1)" ]'
+}
 
 # --- the SessionStart hook (the REAL hook script, with the tool under test)
 mkrepo hk; advance hk b.txt x
@@ -249,8 +265,7 @@ printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = fetch ] && exec sh "%s/shimd/hung"
 printf '#!/bin/sh\n"%s" "$@" > "%s/hook.raw"; cat "%s/hook.raw"\n' "$BIN" "$T" "$T" > "$T/teebin"; chmod +x "$T/teebin"
 mkrepo hkslow; advance hkslow b.txt x; rm -f "$T/hung.mark" "$T/hook.raw"
 out=$(HOOK_TOOL=$T/teebin hook "$T/gits/hkslow" PATH="$T/shimd:$PATH" REPO_SYNC_HOOK_LIMIT=10 REPO_SYNC_MERGE_MARGIN=6)
-for i in $(seq 1 40); do [ -z "$(leftovers)" ] && break; sleep 0.25; done
-check "#59 hook: a hung fetch is cut by the fetch's share (fetch-failed (timeout), not the overall limit), silent, nothing left" '[ -e $T/hung.mark ] && grep -qx "$T/gits/hkslow: skipped: fetch-failed (timeout)" $T/hook.raw && [ -z "$out" ] && [ -z "$(leftovers)" ]'
+check "#59 hook: a hung fetch is cut by the fetch's share (fetch-failed (timeout), not the overall limit), silent, nothing left" '[ -e $T/hung.mark ] && grep -qx "$T/gits/hkslow: skipped: fetch-failed (timeout)" $T/hook.raw && [ -z "$out" ] && gone $T/gits/hkslow && gone $T/shimd/hung'
 out=$(hook "$T/gits/hkslow" REPO_SYNC_HOOK_LIMIT=10 REPO_SYNC_MERGE_MARGIN=6)
 check "#59 hook: with the same budget a fetch that finishes leaves the merge its margin: updated" 'echo "$out" | grep -qx "$T/gits/hkslow: updated 1 commits"'
 mkrepo hkoff; advance hkoff b.txt x; git -C "$T/gits/hkoff" checkout -q -b feat
@@ -294,79 +309,77 @@ if [ -e "$T/CaseProbe" ] || touch "$T/CaseProbe" && [ -e "$T/caseprobe" ]; then
 else ok "#45 case collision tests skipped (case-sensitive file system)"; fi
 
 # --- #46: a merge is never signalled; there is either no time for it (skip) or it finishes by itself
-mkrepo slow; echo 'f*.bin filter=slow' > "$T/up/slow/.gitattributes"; for i in 1 2 3 4 5 6; do echo "$i" > "$T/up/slow/f$i.bin"; done; echo changed > "$T/up/slow/a.txt"
+# The slow merge is one whose smudge filter says that it runs (smudge.pid) and then waits for smudge.go.
+SLOW="sh -c 'echo \$\$ > $T/smudge.pid; until [ -e $T/smudge.go ]; do sleep 0.1; done; cat'"
+hold_merge() { rm -f "$T/smudge.pid" "$T/smudge.go"; }
+wait_head() { local i; for i in $(seq 1 400); do [ "$(head_of "$T/gits/$1")" = "$(git -C "$T/remotes/$1.git" rev-parse main)" ] && return 0; sleep 0.1; done; return 1; }
+mkrepo slow; echo 'f*.bin filter=slow' > "$T/up/slow/.gitattributes"; for i in 1 2; do echo "$i" > "$T/up/slow/f$i.bin"; done; echo changed > "$T/up/slow/a.txt"
 g -C "$T/up/slow" add -A; g -C "$T/up/slow" commit -q -m big; g -C "$T/up/slow" push -q origin HEAD:main 2>/dev/null
-git -C "$T/gits/slow" config filter.slow.smudge "sh -c 'sleep 1; cat'"; git -C "$T/gits/slow" config filter.slow.clean cat
+git -C "$T/gits/slow" config filter.slow.smudge "$SLOW"; git -C "$T/gits/slow" config filter.slow.clean cat
 old=$(head_of "$T/gits/slow"); new=$(git -C "$T/remotes/slow.git" rev-parse main)
-settle() { # wait until HEAD moves (merge done) or 20 s; then say whether the tree is fully old or fully new
-  local i; for i in $(seq 1 40); do [ "$(head_of "$1")" = "$new" ] && break; sleep 0.5; done; sleep 0.5; }
-out=$(hook "$T/gits/slow" REPO_SYNC_HOOK_LIMIT=3); rc=$?; settle "$T/gits/slow"
-check "#46 with too little time left the merge is not started: the tree is fully OLD" '[ "$(head_of $T/gits/slow)" = "$old" ] && [ -z "$(git -C $T/gits/slow status --porcelain)" ] && [ "$(cat $T/gits/slow/a.txt)" = one ] && [ $rc = 0 ]'
+hold_merge; out=$(hook "$T/gits/slow" REPO_SYNC_HOOK_LIMIT=9); rc=$?
+# a merge that was started cannot have ended (it waits for smudge.go): it would still run now
+check "#46 with too little time left the merge is not started: no process of it, the tree is fully OLD" '[ -z "$(leftovers $T/gits/slow)" ] && [ ! -e $T/smudge.pid ] && [ "$(head_of $T/gits/slow)" = "$old" ] && [ -z "$(git -C $T/gits/slow status --porcelain)" ] && [ "$(cat $T/gits/slow/a.txt)" = one ] && [ $rc = 0 ]'
 out=$(sync --repo "$T/gits/slow" --dry-run); check "#46 ... the repo is not marked dirty afterwards (--dry-run still sees it as behind)" 'echo "$out" | grep -q "would update 1 commits"'
-out=$(hook "$T/gits/slow" REPO_SYNC_HOOK_LIMIT=3 REPO_SYNC_MERGE_MARGIN=0); settle "$T/gits/slow"
-check "#46 a merge that outlives the hook limit is not killed: the tree ends fully NEW and clean" '[ "$(head_of $T/gits/slow)" = "$new" ] && [ -z "$(git -C $T/gits/slow status --porcelain)" ] && [ "$(cat $T/gits/slow/a.txt)" = changed ] && [ -f $T/gits/slow/f6.bin ]'
+hook "$T/gits/slow" REPO_SYNC_HOOK_LIMIT=60 REPO_SYNC_MERGE_MARGIN=0 > /dev/null & p=$!
+until_file "$T/smudge.pid" || bad "#46 the merge never started (fixture failure)"
+kill -ALRM "$(above "$(cat "$T/smudge.pid")" | awk '$2 ~ /^perl/ { print $1; exit }')"; wait $p; mid=$(head_of "$T/gits/slow")   # the hook's limit fires; the hook is gone, the merge still held
+touch "$T/smudge.go"; wait_head slow; gone "$T/gits/slow"
+check "#46 a merge that outlives the hook limit is not killed: the tree ends fully NEW and clean" '[ "$mid" = "$old" ] && [ "$(head_of $T/gits/slow)" = "$new" ] && [ -z "$(git -C $T/gits/slow status --porcelain)" ] && [ "$(cat $T/gits/slow/a.txt)" = changed ] && [ -f $T/gits/slow/f2.bin ]'
 out=$(sync --repo "$T/gits/slow"); check "#46 ... and a later run is simply current" 'echo "$out" | grep -qx "$T/gits/slow: current"'
+real_done
 mkrepo slow2; echo 'f*.bin filter=slow' > "$T/up/slow2/.gitattributes"; echo 1 > "$T/up/slow2/f1.bin"; g -C "$T/up/slow2" add -A; g -C "$T/up/slow2" commit -q -m big; g -C "$T/up/slow2" push -q origin HEAD:main 2>/dev/null
 git -C "$T/gits/slow2" config filter.slow.smudge "sh -c 'sleep 1; cat'"; git -C "$T/gits/slow2" config filter.slow.clean cat
 out=$(REPO_SYNC_TIMEOUT=5 REPO_SYNC_MERGE_MARGIN=30 sync --repo "$T/gits/slow2")
 check "#46 out-of-time is reported by the CLI" 'echo "$out" | grep -q "^$T/gits/slow2: skipped: out-of-time"'
 
 # --- #47 / #56 / #57: nested limits and signals must not orphan a fetch helper that ignores TERM (the helper must have started)
-printf '#!/bin/sh\ntrap "" TERM INT HUP\necho $$ >> "%s/hang.pid"\nwhile :; do sleep 1; done\n' "$T" > "$T/bin/git-remote-hang"; chmod +x "$T/bin/git-remote-hang"
-mkrepo orph; git -C "$T/gits/orph" remote set-url origin hang://x
+mkrepo orph; git -C "$T/gits/orph" remote set-url origin hang2://x
+printf '#!/bin/sh\n"%s" "$@" 2>> "%s/iter.err"\n' "$BIN" "$T" > "$T/errbin"; chmod +x "$T/errbin"   # the hook drops what the tool says on stderr
 clear_tmp() { rm -f "${T:?}"/tmp/*; }
-leaks=0 slow=0 notstarted=0 regleft=0
-runhook() { (cd "$T/gits/orph" && PATH="$T/bin:$PATH" env TMPDIR="$T/tmp" REPO_SYNC_BIN="$BIN" REPO_SYNC_HOOK_LIMIT=2 perl -e 'alarm shift; exec @ARGV' 60 bash "$HOOK" </dev/null); }
-runlimit() { PATH="$T/bin:$PATH" TMPDIR="$T/tmp" REPO_SYNC_TIMEOUT=2 perl -e 'alarm shift; exec @ARGV' 60 "$BIN" --repo "$T/gits/orph"; }
-orph_iter() { # orph_iter CMD...: run it until the helper has started (3 tries); a helper that never started is counted, not passed
-  local try s0 l
-  for try in 1 2 3; do
-    rm -f "$T/hang.pid"; s0=$SECONDS; "$@" >/dev/null 2>&1; [ $((SECONDS - s0)) -le 8 ] || slow=$((slow + 1)); sleep 0.5
-    [ -s "$T/hang.pid" ] && break
-  done
-  [ -s "$T/hang.pid" ] || { notstarted=$((notstarted + 1)); return; }
-  l=$(leftovers); if [ -n "$l" ]; then leaks=$((leaks + 1)); echo "  leftover: $l" | head -3; pkill -KILL -f "$T/" 2>/dev/null; fi
+runhook() { (cd "$T/gits/orph" && PATH="$T/bin:$PATH" exec env TMPDIR="$T/tmp" REPO_SYNC_BIN="$T/errbin" REPO_SYNC_HOOK_LIMIT=80 REPO_SYNC_MERGE_MARGIN=0 perl -e 'alarm shift; exec @ARGV' 90 bash "$HOOK" </dev/null); }
+runlimit() { PATH="$T/bin:$PATH" TMPDIR="$T/tmp" REPO_SYNC_TIMEOUT=80 REPO_SYNC_FETCH_TIMEOUT=60 perl -e 'alarm shift; exec @ARGV' 90 "$T/errbin" --repo "$T/gits/orph"; }
+# what a run left behind: a process of the fixture (counted, then removed), a registry file
+count_left() { # count_left WHAT
+  local l; if ! gone; then l=$(leftovers); leaks=$((leaks + 1)); echo "  leftover after $1: $l" | head -3; pkill -KILL -f "$T/" 2>/dev/null; fi
   [ -z "$(ls "$T/tmp" 2>/dev/null)" ] || { regleft=$((regleft + 1)); clear_tmp; }
 }
+# fetching: the helper runs and the fetch's group is in the registry. Between the two (one `ps`) a KILL to the fetch's limit leaves the
+# fetch to nobody, so a signal sent on the helper's word alone would hit that window now and then.
+fetching() {
+  local g i; until_file "$T/hang.pid" || return 1
+  g=$(ps -o pgid= -p "$(tail -1 "$T/hang.pid")" | tr -d ' ')
+  for i in $(seq 1 400); do grep -q "^G $g " "$T"/tmp/repo-sync-pg.* 2>/dev/null && return 0; sleep 0.1; done; return 1
+}
+orph_iter() { # orph_iter CMD...: run it, let its overall limit fire once the helper runs; a helper that never started is counted, not passed
+  local p
+  rm -f "$T/hang.pid" "$T/iter.err"; "$@" >/dev/null 2>&1 & p=$!
+  if fetching; then kill -ALRM "$(tool_pid outer "$(tail -1 "$T/hang.pid")")"; else notstarted=$((notstarted + 1)); fi
+  wait $p; grep -q "stopped early (time limit of 80s)" "$T/iter.err" || notearly=$((notearly + 1))
+  count_left "$1"
+}
+leaks=0 notearly=0 notstarted=0 regleft=0
 for i in 1 2 3 4 5 6 7 8 9 10; do orph_iter runhook; done
 check "#47 hook limit, TERM-ignoring fetch helper: nothing of the fixture remains (10 runs)" '[ $leaks = 0 ]'
 check "#57 ... the helper started in every run (a run without it is a fixture failure)" '[ $notstarted = 0 ]'
-check "#47 ... and each run ended at about REPO_SYNC_HOOK_LIMIT, not at the fetch limit" '[ $slow = 0 ]'
-leaks=0 notstarted=0
+check "#47 ... and each run was ended by the hook's limit, not by the fetch's" '[ $notearly = 0 ]'
+leaks=0 notearly=0 notstarted=0
 for i in 1 2 3 4 5 6 7 8 9 10; do orph_iter runlimit; done
 check "#47 overall limit, TERM-ignoring fetch helper: nothing of the fixture remains (10 runs)" '[ $leaks = 0 ]'
-check "#57 ... the helper started in every run" '[ $notstarted = 0 ]'
+check "#57 ... the helper started in every run, and the overall limit ended it" '[ $notstarted = 0 ] && [ $notearly = 0 ]'
 check "#55 no registry file is left in TMPDIR after a limit fired" '[ $regleft = 0 ]'
 leaks=0 notstarted=0 regleft=0
 sigiter() { # sigiter SIGNAL: INT/TERM/HUP to the whole process group of a repo-sync that is fetching through a helper that ignores them
-  local sig=$1 p i l
+  local sig=$1 p
   rm -f "$T/hang.pid"
   perl -e 'setpgrp(0, 0); $SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV' env TMPDIR="$T/tmp" PATH="$T/bin:$PATH" "$BIN" --repo "$T/gits/orph" >/dev/null 2>&1 & p=$!
-  for i in $(seq 1 120); do [ -s "$T/hang.pid" ] && break; sleep 0.25; done
-  if [ ! -s "$T/hang.pid" ]; then notstarted=$((notstarted + 1)); kill -KILL -- "-$p" 2>/dev/null; wait $p 2>/dev/null; return; fi
-  kill -"$sig" -- "-$p"; wait $p 2>/dev/null; sleep 0.5
-  l=$(leftovers); if [ -n "$l" ]; then leaks=$((leaks + 1)); echo "  leftover after $sig: $l" | head -3; pkill -KILL -f "$T/" 2>/dev/null; fi
-  [ -z "$(ls "$T/tmp" 2>/dev/null)" ] || { regleft=$((regleft + 1)); clear_tmp; }
-}
-sigsingle() { # TERM to repo-sync's own process only (not its group): it defers to the limit, which tears everything down at its alarm
-  local p i l
-  rm -f "$T/hang.pid"
-  perl -e 'setpgrp(0, 0); $SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV' env TMPDIR="$T/tmp" PATH="$T/bin:$PATH" REPO_SYNC_TIMEOUT=4 "$BIN" --repo "$T/gits/orph" >/dev/null 2>&1 & p=$!
-  for i in $(seq 1 120); do [ -s "$T/hang.pid" ] && break; sleep 0.25; done
-  if [ ! -s "$T/hang.pid" ]; then notstarted=$((notstarted + 1)); kill -KILL -- "-$p" 2>/dev/null; wait $p 2>/dev/null; return; fi
-  kill -TERM "$p"; wait $p 2>/dev/null; sleep 0.5
-  l=$(leftovers); if [ -n "$l" ]; then leaks=$((leaks + 1)); echo "  leftover after a single TERM: $l" | head -3; pkill -KILL -f "$T/" 2>/dev/null; fi
-  [ -z "$(ls "$T/tmp" 2>/dev/null)" ] || { regleft=$((regleft + 1)); clear_tmp; }
+  if ! fetching; then notstarted=$((notstarted + 1)); kill -KILL -- "-$p" 2>/dev/null; wait $p 2>/dev/null; return; fi
+  kill -"$sig" -- "-$p"; wait $p 2>/dev/null; count_left "$sig"
 }
 for sig in INT TERM HUP INT TERM; do sigiter $sig; done
 check "#56 a signal to repo-sync's process group during a fetch: no process of the fixture remains (5 runs: INT TERM HUP INT TERM)" '[ $leaks = 0 ]'
 check "#57 ... the helper started in every run" '[ $notstarted = 0 ]'
 check "#55 ... and the registry file is removed after a signal" '[ $regleft = 0 ]'
-leaks=0 notstarted=0 regleft=0
-sigsingle
-check "#55 a TERM to repo-sync's own process only: it waits for the limit's teardown, nothing of the fixture remains" '[ $leaks = 0 ]'
-check "#57 ... the helper started" '[ $notstarted = 0 ]'
-check "#55 ... and the registry file is removed" '[ $regleft = 0 ]'
 # stale registry files (ours, older than a day) are swept; a recent one is left alone
 touch -t 200001010000 "$T/tmp/repo-sync-pg.stale"; echo 1 > "$T/tmp/repo-sync-pg.fresh"
 TMPDIR="$T/tmp" sync --repo "$T/plain" >/dev/null
@@ -483,27 +496,25 @@ mkrepo hknote2; git -C "$T/gits/hknote2" config core.hooksPath "$T/elsewhere/hoo
 out=$(sync --repo "$T/gits/hknote2" --quiet); out2=$(hook "$T/gits/hknote2"); check "hook: the note is not shown under a silent repo line (CLI shows both)" 'echo "$out" | grep -q "note: hooksPath" && [ -z "$out2" ]'
 
 # --- #53: a merge is never signalled (no guard process at all), and the numeric settings are validated
-make_slow() { # make_slow NAME SECS COUNT: a repo behind by a commit whose checkout takes about SECS*COUNT s (a slow smudge filter)
+make_slow() { # make_slow NAME SMUDGE COUNT: a repo behind by a commit whose checkout runs the smudge filter SMUDGE COUNT times
   mkrepo "$1"; echo 'f*.bin filter=slow' > "$T/up/$1/.gitattributes"; local i; for i in $(seq 1 "$3"); do echo "$i" > "$T/up/$1/f$i.bin"; done
   echo changed > "$T/up/$1/a.txt"; g -C "$T/up/$1" add -A; g -C "$T/up/$1" commit -q -m big; g -C "$T/up/$1" push -q origin HEAD:main 2>/dev/null
-  git -C "$T/gits/$1" config filter.slow.smudge "sh -c 'touch $T/smudge.mark; sleep $2; cat'"; git -C "$T/gits/$1" config filter.slow.clean cat
+  git -C "$T/gits/$1" config filter.slow.smudge "$2"; git -C "$T/gits/$1" config filter.slow.clean cat
 }
 tree_new() { # tree_new NAME: HEAD is origin, the tree is clean, nothing is locked, a.txt is the new one
   [ "$(head_of "$T/gits/$1")" = "$(git -C "$T/remotes/$1.git" rev-parse main)" ] && [ -z "$(git -C "$T/gits/$1" status --porcelain)" ] && [ ! -e "$T/gits/$1/.git/index.lock" ] && [ "$(cat "$T/gits/$1/a.txt")" = changed ]; }
-wait_head() { local i; for i in $(seq 1 120); do [ "$(head_of "$T/gits/$1")" = "$(git -C "$T/remotes/$1.git" rev-parse main)" ] && return 0; sleep 0.5; done; return 1; }
-make_slow hg 3 3
-out=$(REPO_SYNC_MERGE_HANG=4 REPO_SYNC_MERGE_MARGIN=0 sync --repo "$T/gits/hg")
+make_slow hg "sh -c 'sleep 1; cat'" 3   # about 3 s
+out=$(REPO_SYNC_MERGE_HANG=1 REPO_SYNC_MERGE_MARGIN=0 sync --repo "$T/gits/hg")
 check "#53 there is no hang guard: a merge that takes longer than the old guard finishes and is reported updated" 'echo "$out" | grep -qx "$T/gits/hg: updated 1 commits" && tree_new hg'
 for sig in INT TERM HUP; do
-  make_slow "sg$sig" 1 4; rm -f "$T/smudge.mark"
+  make_slow "sg$sig" "$SLOW" 2; hold_merge; before=$(head_of "$T/gits/sg$sig")
   perl -e 'setpgrp(0, 0); $SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV' env REPO_SYNC_MERGE_MARGIN=0 "$BIN" --repo "$T/gits/sg$sig" >/dev/null 2>&1 & p=$!
-  for i in $(seq 1 120); do [ -e "$T/smudge.mark" ] && break; sleep 0.25; done
-  [ -e "$T/smudge.mark" ] || bad "#53 the merge never started (fixture failure)"
-  kill -$sig -- "-$p"; wait $p 2>/dev/null; wait_head "sg$sig"; sleep 1
-  check "#53 $sig to repo-sync's group in the middle of the merge: the tree ends fully new, clean, unlocked" 'tree_new sg$sig'
+  until_file "$T/smudge.pid" || bad "#53 the merge never started (fixture failure)"
+  kill -$sig -- "-$p"; wait $p 2>/dev/null; mid=$(head_of "$T/gits/sg$sig"); touch "$T/smudge.go"; wait_head "sg$sig"; gone
+  check "#53 $sig to repo-sync's group in the middle of the merge: the tree ends fully new, clean, unlocked" '[ "$mid" = "$before" ] && tree_new sg$sig'
   check "#53 ... and nothing of the fixture is left running" '[ -z "$(leftovers)" ]'
 done
-make_slow oot 1 2
+make_slow oot cat 2
 out=$(REPO_SYNC_TIMEOUT=5 REPO_SYNC_MERGE_MARGIN=abc sync --repo "$T/gits/oot")
 check "#53 an invalid REPO_SYNC_MERGE_MARGIN means the default 10 s: no time for the merge, skipped: out-of-time" 'echo "$out" | grep -q "^$T/gits/oot: skipped: out-of-time"'
 limits() { REPO_SYNC_DEBUG=1 "$@" --dry-run 2>&1 | sed -n 's/^repo-sync: limits //p'; }
@@ -617,25 +628,21 @@ out=$(sync --repo "$T/gits/spn2"); check "#63 no-cone /in/sub/: an untracked fil
 mknc spn3 '*.txt'; advance spn3 docs/b.txt theirs; echo mine > "$T/gits/spn3/docs"; before=$(head_of "$T/gits/spn3")
 out=$(sync --repo "$T/gits/spn3"); check "#63 no-cone *.txt: an untracked file docs where upstream adds docs/b.txt is a blocker, bytes kept" 'echo "$out" | grep -qx "$T/gits/spn3: skipped: blocked-by-untracked docs" && [ -f $T/gits/spn3/docs ] && [ "$(cat $T/gits/spn3/docs)" = mine ] && [ "$(head_of $T/gits/spn3)" = "$before" ]'
 
-# #59.2 a fetch must not outlive the run when the inner bash or the fetch subshell is killed alone (TERM, then HUP)
-printf '#!/bin/sh\ntrap "" TERM INT HUP\necho $$ >> "%s/hang.pid"\nwhile :; do sleep 1; done\n' "$T" > "$T/bin/git-remote-hang"; chmod +x "$T/bin/git-remote-hang"
+# #59.2 a fetch must not outlive the run when the inner bash or the fetch subshell is killed alone. The inner bash gets KILL: it defers the
+# other signals until its foreground subshell ends, so they would test the fetch's own limit and nothing else.
 alone() { # alone WHICH SIG: WHICH is sub (the fetch subshell) or inner (the inner bash); 0 if nothing of the fixture remains after the run ended
-  local p i victim2 sub
+  local p victim2
   rm -f "$T/hang.pid"
   perl -e 'setpgrp(0, 0); $SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV' env TMPDIR="$T/tmp" PATH="$T/bin:$PATH" REPO_SYNC_TIMEOUT=60 REPO_SYNC_FETCH_TIMEOUT=30 "$BIN" --repo "$T/gits/orph" >/dev/null 2>&1 & p=$!
-  for i in $(seq 1 160); do [ -s "$T/hang.pid" ] && break; sleep 0.25; done
-  if [ ! -s "$T/hang.pid" ]; then bad "#59 the fetch helper never started (a fixture failure, not a pass)"; kill -KILL -- "-$p" 2>/dev/null; wait $p 2>/dev/null; return 1; fi
-  # the fetch subshell is the repo-sync bash whose parent is another repo-sync bash (the inner one)
-  sub=$(ps -Ao pid=,ppid=,command= | awk -v c="bash $BIN --repo $T/gits/orph" 'index($0, c) { pid[$1] = $2 } END { for (q in pid) if (pid[q] in pid) print q }' | head -1)
-  if [ "$1" = sub ]; then victim2=$sub; else victim2=$(ps -o ppid= -p "$sub" | tr -d ' '); fi
+  if ! fetching; then bad "#59 the fetch helper never started (a fixture failure, not a pass)"; kill -KILL -- "-$p" 2>/dev/null; wait $p 2>/dev/null; return 1; fi
+  victim2=$(tool_pid "$1" "$(tail -1 "$T/hang.pid")")
   [ -n "$victim2" ] || { bad "#59 fixture: no $1 process found"; kill -KILL -- "-$p" 2>/dev/null; wait $p 2>/dev/null; return 1; }
   kill -"$2" "$victim2" 2>/dev/null; wait $p 2>/dev/null
-  for i in $(seq 1 40); do [ -z "$(leftovers)" ] && break; sleep 0.25; done
-  [ -z "$(leftovers)" ]; local r=$?; pkill -KILL -f "$T/bin/git-remote-hang" 2>/dev/null; clear_tmp; return $r
+  gone; local r=$?; pkill -KILL -f "$T/bin/git-remote-hang" 2>/dev/null; clear_tmp; return $r
 }
-for w in sub inner; do for sig in TERM HUP; do
-  check "#59 the fetch $w process killed alone ($sig): the fetch and its helper are torn down when the run ends" 'alone $w $sig'
-done; done
+for w in "sub TERM" "sub HUP" "inner KILL"; do
+  check "#59 one process of the run killed alone ($w): the fetch and its helper are torn down when the run ends" 'alone $w'
+done
 clear_tmp
 
 # #64 the outer limit fires while the fetch's own limit is still starting (between its fork and its handlers): the TERM must
@@ -665,8 +672,7 @@ chmod +x "$T/pshim/ps"
 rm -f "$T/hang.pid" "$T/ps.mark".*
 perl -e 'alarm shift; exec @ARGV' 60 env PATH="$T/pshim:$T/bin:$PATH" TMPDIR="$T/tmp" PSMARK="$T/ps.mark" REPO_SYNC_TIMEOUT=2 REPO_SYNC_FETCH_TIMEOUT=30 "$BIN" --repo "$T/gits/orph" >/dev/null 2>&1; rc=$?
 check "#64 fixture: the run ended by itself, the fetch started, the ps shim held the fetch limit's start-up and was sent the outer TERM there" '[ $rc = 0 ] && [ -s $T/hang.pid ] && [ -e $T/ps.mark.waited ] && [ -e $T/ps.mark.term ] && [ ! -e $T/ps.mark.timeout ]'
-for i in $(seq 1 100); do [ -z "$(leftovers)" ] && break; sleep 0.1; done   # the KILLed group needs a moment to be reaped
-l=$(leftovers); check "#64 a TERM during the fetch limit's start-up leaves no fetch and no TERM-ignoring helper behind" '[ -z "$l" ] || { echo "$l" | sed "s/^/  leftover: /"; false; }'
+gone; l=$(leftovers); check "#64 a TERM during the fetch limit's start-up leaves no fetch and no TERM-ignoring helper behind" '[ -z "$l" ] || { echo "$l" | sed "s/^/  leftover: /"; false; }'
 [ -z "$l" ] || { pkill -KILL -f "$T/gits/orph" 2>/dev/null; pkill -KILL -f "$T/bin/git-remote-hang" 2>/dev/null; }
 clear_tmp
 

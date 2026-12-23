@@ -1,0 +1,162 @@
+   0.21 +  0.21 ok   unit_log.pl: 151 passed, 0 failed
+   0.39 +  0.18 ok   unit_shape.pl: 297 passed, 0 failed
+   0.51 +  0.12 ok   unit_read.pl: 89 passed, 0 failed
+   0.79 +  0.28 ok   20 writers x 200 records: every writer reports 200 written
+   3.05 +  2.26 FAIL 20 writers x 200 records: 4000 lines, every one parses, each record once, none over 4 KiB (got 'lines=4055 bad=55 distinct=4000 dups=0 long=0', want 'lines=4000 bad=0 distinct=4000 dups=0 long=0')
+  12.92 +  9.87 ok   20 writers x 200 records of exactly 4 KiB: none torn, none lost
+  13.09 +  0.17 ok   rotation: the log rotated into 3 generations (at most 4)
+  13.09 +  0.00 FAIL rotation under 12 concurrent writers x 100 records (about 230 KB through a 90 KB maximum): none lost, duplicated or torn (got 'bad=5 distinct=1200 dups=0', want 'bad=0 distinct=1200 dups=0')
+  13.18 +  0.09 ok   rotation keeps at most 4 files however much is written
+  13.18 +  0.00 ok   rotation: no generation beyond .3
+  13.21 +  0.02 ok   rotation with a tiny maximum: no torn line in any generation
+  13.32 +  0.11 ok   quick: a job that succeeds exits 0
+  13.33 +  0.01 ok   quick: one job.quick record
+  13.34 +  0.01 ok   quick: the record names the session
+  13.36 +  0.01 ok   quick: the record carries the job id (wrapper pid and epoch)
+  13.37 +  0.01 ok   quick: the record holds the limit
+  13.38 +  0.01 ok   quick: ... the exit status
+  13.40 +  0.01 ok   quick: ... the command's program
+  13.41 +  0.01 ok   quick: ... its class
+  13.43 +  0.01 ok   quick: ... the keyed hash
+  13.44 +  0.02 ok   quick: ... the wall time
+  13.46 +  0.01 ok   quick: no misuse record for a run of nothing
+  13.56 +  0.10 ok   quick: it says nothing
+  13.66 +  0.10 ok   quick: the exit status passes through
+  14.77 +  1.11 ok   quick: the time limit fires as 142
+  14.86 +  0.09 ok   quick: a signal death is 128 + signal
+  14.96 +  0.10 ok   quick: a missing command is 127
+  15.07 +  0.11 ok   quick: the job runs at nice 10
+  15.17 +  0.10 ok   quick: the job leads its own process group
+  15.26 +  0.09 ok   quick: the job is marked HEAVY_JOB like any job
+  15.36 +  0.10 ok   quick: the job gets the caller's umask back
+  15.39 +  0.03 ok   quick: no limit and no command is a usage error
+  15.42 +  0.03 ok   quick: no command is a usage error
+  15.45 +  0.03 ok   quick: a zero limit is a usage error
+  15.47 +  0.03 ok   quick: -w is refused (a quick run is one core)
+  15.50 +  0.03 ok   quick: -w before --quick is refused too
+  15.52 +  0.02 ok   quick: a bad HEAVY_QUICK_MAX is refused
+  15.55 +  0.02 ok   quick: a non-numeric HEAVY_QUICK_MAX is refused
+  16.67 +  1.12 ok   quick: with every unit held it runs at once and exits 0
+  16.67 +  0.00 ok   quick: ... without waiting for a unit
+  16.68 +  0.00 ok   quick: ... and says nothing
+  17.76 +  1.09 ok   quick: the holder is still the only one in the units
+  23.81 +  6.05 ok   quick: (control) a queued job does wait on a busy machine and gives up with 75
+  23.90 +  0.08 ok   quick: a busy machine does not stop it
+  23.90 +  0.00 ok   quick: no unit file is touched
+  23.90 +  0.00 ok   quick: no ticket is left in the line
+  26.01 +  2.11 ok   quick: a limit above HEAVY_QUICK_MAX is capped, and the cap fires as 142
+  26.02 +  0.01 ok   quick: ... after the cap, not after the asked limit
+  26.02 +  0.00 ok   quick: the cap is announced on stderr
+  26.04 +  0.01 ok   quick: the record holds the limit that applied
+  26.14 +  0.10 ok   quick: the default cap is 120 seconds
+  26.23 +  0.09 ok   quick: a limit of exactly the cap is not announced
+  27.83 +  1.60 ok   quick: a run over the wall limit keeps its exit status
+  27.83 +  0.00 ok   quick: ... and says this was not quick, naming the width to use
+  27.85 +  0.02 ok   quick: ... one quick.misuse record
+  27.86 +  0.02 ok   quick: ... with the reason
+  27.88 +  0.02 ok   quick: ... and the job.quick record is there too
+  27.89 +  0.00 ok   quick: the message does not quote the command
+  28.30 +  0.41 ok   quick: a run under the wall limit is not misuse (no message)
+  28.32 +  0.02 ok   quick: ... and no record
+  29.84 +  1.52 ok   quick: a run over the cores limit is misuse too (a run that ended before the first sample, measured by times)
+  29.85 +  0.01 ok   quick: ... the reason is cores
+  29.87 +  0.02 ok   quick: ... with the cores it used
+  29.89 +  0.03 ok   quick: ... and the CPU seconds
+  31.61 +  1.72 ok   quick: ... also when the sampler measured it
+  33.15 +  1.53 ok   quick: ... and with HEAVY_ENFORCE=off, which measures nothing
+  34.46 +  1.31 ok   quick: a run that only waits is not over the cores limit
+  34.56 +  0.11 ok   quick: a burst under a second is not misuse, however many cores it used
+  37.32 +  2.75 ok   quick: HEAVY_ENFORCE=kill ends a run that keeps three cores busy with 76 (it is a width-1 job)
+  37.32 +  0.00 ok   quick: ... the overrun names a width of 1
+  37.33 +  0.02 ok   quick: ... the record has the exit status
+  37.35 +  0.01 FAIL quick: ... and it is misuse (got '0', want '1')
+  42.51 +  5.17 ok   quick: a throttled run keeps its exit status
+  42.52 +  0.01 ok   quick: ... and is throttled like any job
+  42.83 +  0.31 ok   quick: a run with a background child exits 0
+  43.13 +  0.30 FAIL quick: a background child outlived the run
+  43.14 +  0.00 ok   quick: ... and says so
+  43.16 +  0.02 ok   quick: ... and the record counts it
+  44.80 +  1.64 ok   quick: HEAVY_KEEP protects a process outside the group, as for any job
+  44.87 +  0.07 ok   quick: HEAVY_SWEEP=off leaves the leftovers alone
+  45.05 +  0.18 ok   quick: inside a genuine job it runs
+  45.06 +  0.00 ok   quick: ... without a word
+  45.08 +  0.02 ok   quick: ... and is logged
+  47.26 +  2.19 ok   quick: two quick runs inside a -w 1 job take turns (the lease charges them one unit each)
+  48.43 +  1.16 ok   quick: ... and run side by side inside a -w 2 job
+  49.57 +  1.14 ok   quick: a nested quick run keeps its limit (142)
+  50.72 +  1.15 ok   quick: ... and the cap
+  50.84 +  0.12 ok   quick: a forged HEAVY_HELD does not stop it
+  50.84 +  0.00 ok   quick: ... it says the mark is not believed
+  50.85 +  0.00 ok   quick: ... without claiming to queue
+  50.86 +  0.01 ok   quick: ... and it is logged as an ordinary quick run
+  51.51 +  0.65 ok   quick: a copied lease of a running job does not stop it
+  51.52 +  0.01 ok   quick: ... it says it is not in that job
+  51.52 +  0.01 ok   quick: ... and it did not wait on that job's units
+  55.06 +  3.54 ok   quick: a command with secrets in its arguments runs
+  55.06 +  0.00 ok   quick: ... none of them is in the log
+  55.08 +  0.02 ok   quick: ... the record has no cmd
+  55.09 +  0.01 ok   quick: ... but has the shape
+  55.19 +  0.10 ok   quick: in redacted mode, no secret is in the log either
+  55.21 +  0.02 ok   quick: ... and cmd says what ran, redacted
+  55.36 +  0.15 ok   quick: a wrapped command is one record
+  55.36 +  0.00 ok   quick: ... no word of its quoted value is in the log file
+  55.40 +  0.04 ok   quick: ... nor in the output of heavy log
+  55.43 +  0.03 ok   quick: ... nor in heavy log --json
+  55.47 +  0.04 ok   quick: ... and its shape is the wrapped command's
+  55.59 +  0.12 ok   quick: settings that are not passed on to the job are still listed in overrides
+  57.88 +  2.29 ok   quick: quoted values with blanks: five runs are five records
+  57.88 +  0.00 ok   quick: ... no word of a quoted value is in the log file
+  57.92 +  0.04 ok   quick: ... nor in the output of heavy log
+  57.95 +  0.03 ok   quick: ... nor in heavy log --json
+  58.00 +  0.04 ok   quick: ... the shape of the first is the one without the value
+  58.11 +  0.11 ok   quick: a newline in the command is escaped in cmd (still one line per record)
+  58.13 +  0.02 ok   quick: ... every record is a single line
+  58.25 +  0.12 ok   quick: the record names the HEAVY_* settings in force, never their values
+  58.27 +  0.03 ok   quick: ... (the job's own marks are not among them)
+  58.27 +  0.00 ok   quick: ... and no value is
+  58.39 +  0.12 ok   quick: the state directory is 0700 under umask 000
+  58.40 +  0.00 ok   quick: decisions.jsonl is 0600
+  58.41 +  0.01 ok   quick: the key is 0600 and 32 bytes
+  58.41 +  0.00 ok   quick: HEAVY_STATE_DIR keeps it out of the real state directory (the tests never write there)
+  58.51 +  0.11 ok   quick: an unusable log directory does not change the exit status
+  58.51 +  0.00 ok   quick: ... one line says so
+  58.66 +  0.15 ok   quick: a FIFO where the log should be does not block it
+  58.69 +  0.03 ok   quick: ... (it took 0.1 s)
+  58.85 +  0.16 ok   quick: a symlink where the log should be does not stop it
+  58.87 +  0.01 ok   quick: ... and is not written through
+  59.05 +  0.19 ok   a job that runs loads the log writer and the shape of its command, but no JSON::PP
+  60.15 +  1.10 ok   heavy --status loads no log code (no Heavy::Log, no JSON::PP, no Digest::SHA)
+  60.31 +  0.16 ok   a quick run loads Heavy::Log
+  60.31 +  0.00 ok   the log writer loads no JSON::PP
+  62.54 +  2.23 ok   log: three runs are three job.quick lines and one quick.misuse
+  62.54 +  0.00 ok   log: a line shows the session, the shape and class/rule
+  62.72 +  0.18 ok   log: --ev quick.misuse
+  62.94 +  0.22 ok   log: --ev misuse (the part after the dot)
+  63.09 +  0.15 ok   log: -n 2 shows the last two
+  63.28 +  0.19 ok   log: --session
+  63.42 +  0.14 ok   log: --session of another session
+  63.50 +  0.08 ok   log: --mine without a Claude session
+  63.71 +  0.22 ok   log: --mine in the session
+  63.88 +  0.17 ok   log: --since 1h
+  64.03 +  0.14 ok   log: --since a date in the future
+  64.28 +  0.26 ok   log: --cmd finds the runs of that command by hash
+  64.43 +  0.14 ok   log: --cmd of another command finds none
+  64.56 +  0.13 ok   log: --cmd normalises the text
+  64.61 +  0.05 ok   log: --class light
+  64.64 +  0.03 ok   log: --json is one JSON object a line
+  64.67 +  0.03 ok   log: --summary counts
+  64.70 +  0.03 ok   log: --summary --json
+  64.73 +  0.03 ok   log: an unknown option is a usage error
+  64.77 +  0.03 ok   log: it leaves the queue's state directory alone
+  64.80 +  0.03 ok   log: the usage line in bin/heavy lists every option heavy log takes
+  64.84 +  0.04 ok   log: a torn line is skipped
+  64.84 +  0.00 ok   log: ... and counted on stderr
+  64.89 +  0.04 1 damaged line skipped
+  64.89 +  0.00 ok   log: the rotated generations are read (.1 now holds what the file did)
+  65.02 +  0.13 ok   log: ... in order, the newest file last
+  65.05 +  0.03 ok   log: no log yet is not an error
+  65.05 +  0.00 ok   log: ... it says so
+  65.08 +  0.03 ok   log: --cmd does not make the key
+  65.08 +  0.00 ok   log: ... nor the state directory
+  65.22 +  0.15 ok   log: it loads no queue code and no classifier for a plain listing
+  65.22 +  0.00 156 passed, 4 failed

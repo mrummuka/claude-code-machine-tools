@@ -1,0 +1,50 @@
+   0.00 +  0.00 ok   plugin/hooks/run-guard exists and is executable
+   0.01 +  0.00 ok   the shim is POSIX sh
+   0.03 +  0.02 ok   guard missing: exit 0, no output, no stderr
+   0.03 +  0.01 ok   guard not executable: exit 0, no output, no stderr
+   0.04 +  0.01 ok   guard is a directory: exit 0, no output
+   0.04 +  0.01 ok   no override and no guard in HOME/.local/bin: exit 0, silent
+   0.06 +  0.01 ok   no override: the guard in HOME/.local/bin is the one run
+   0.07 +  0.01 ok   guard present: the arguments are --agent claude
+   0.07 +  0.00 ok   guard present: stdin is passed through unchanged
+   0.08 +  0.01 ok   the post hook: --agent claude --post
+   0.08 +  0.00 ok   guard present, silent: exit 0, no output
+   0.09 +  0.02 ok   stdin with quotes, backslashes and blank lines is passed byte for byte
+   0.10 +  0.01 ok   the guard's decision is passed on as it is, exit 0
+   0.11 +  0.01 ok   guard dies (exit 1): exit 0, no output
+   0.12 +  0.01 ok   guard exits 2 (which would block the call): exit 0, no output
+   0.12 +  0.01 ok   guard prints garbage: exit 0, nothing on stdout
+   0.13 +  0.01 ok   guard prints a decision but exits 3: exit 0, nothing on stdout
+   0.14 +  0.01 ok   guard prints half a decision: exit 0, nothing on stdout
+   0.15 +  0.01 ok   guard killed by a signal: exit 0, nothing on stdout
+   0.16 +  0.01 ok   the guard's own stderr line is not the shim's: exit 0, no output
+   0.17 +  0.01 ok   the post hook never speaks: a decision on --post is dropped
+   0.18 +  0.01 ok   no stdin at all: exit 0
+   0.18 +  0.00 ok   the shim holds no logic of the guard: it is short (under 30 lines)
+   0.18 +  0.00 ok   the shim writes nowhere (no redirection to a file, no mkdir, no touch)
+   3.21 +  3.03 ok   a real guard that hangs: ended by its own alarm within 5 s, the shim exits 0 and says nothing
+   3.25 +  0.04 ok   1 MB of stdin reaches the guard intact under sh
+   3.40 +  0.16 ok   ... and the real guard answers it under sh: exit 0, nothing said
+   3.41 +  0.01 ok   1 MB of stdin reaches the guard intact under bash
+   3.55 +  0.13 ok   ... and the real guard answers it under bash: exit 0, nothing said
+   3.55 +  0.00 skip stdin through zsh: not installed
+   3.56 +  0.02 ok   1 MB of stdin reaches the guard intact under dash
+   3.72 +  0.15 ok   ... and the real guard answers it under dash: exit 0, nothing said
+   3.72 +  0.00 skip stdin through ksh: not installed
+   3.72 +  0.00 ok   the shim makes no network call
+   3.74 +  0.02 ok   plugin.json: the name
+   3.75 +  0.01 ok   plugin.json: a pinned version
+   3.80 +  0.05 ok   marketplace.json: name and the one plugin, from ./plugin
+   3.84 +  0.04 ok   hooks.json: PreToolUse on Bash runs the shim with claude
+   3.89 +  0.05 ok   hooks.json: PostToolUse on Bash is async, with --post
+   3.90 +  0.01 ok   hooks.json: the async post hook has a timeout of 5 s or less too
+   3.92 +  0.02 ok   hooks.json: a timeout of 5 s or less on the blocking hook
+   3.94 +  0.02 ok   hooks.json: no other event than PreToolUse and PostToolUse (nothing that costs context or runs on its own)
+   3.94 +  0.00 ok   the plugin has only wiring: no bin, skills, agents, commands, MCP servers or monitors, no scripts but the shim
+   3.96 +  0.01 ok   plugin.json declares no network hosts and no extra components
+   3.96 +  0.00 ok   no file of the plugin is a link (a link out of the plugin is rejected by Claude Code)
+   4.33 +  0.37 ok   claude plugin validate plugin/: passes
+   4.59 +  0.26 ok   claude plugin validate . (the marketplace): passes
+   4.86 +  0.27 ok   claude plugin validate --strict plugin/: no warnings either
+   5.10 +  0.24 ok   validate can fail (a plugin.json without a name is refused): the test is not vacuous
+   5.10 +  0.00 47 passed, 0 failed

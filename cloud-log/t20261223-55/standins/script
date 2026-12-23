@@ -1,0 +1,3 @@
+#!/bin/bash
+# stand-in: BSD `script -q FILE CMD...`
+shift; f=$1; shift; exec "$STANDIN/real-script" -qec "$(printf '%q ' "$@")" "$f"

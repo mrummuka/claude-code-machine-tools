@@ -1,0 +1,132 @@
+   0.27 +  0.27 ok   healthy: exit 0
+   0.27 +  0.00 ok   healthy: the guard is ON
+   0.27 +  0.00 ok   healthy: nothing needs attention
+   0.27 +  0.00 ok   healthy: the probes line reads the snapshot
+   0.28 +  0.00 ok   golden healthy
+   0.35 +  0.07 ok   healthy --json: valid, ok true, guard_on true, 6 checks
+   0.35 +  0.00 ok   healthy --json: exit 0
+   0.74 +  0.39 ok   guard not linked: exit 1
+   0.74 +  0.00 ok   guard not linked: fail, and what it means
+   0.74 +  0.00 ok   guard not linked: the verdict is OFF, not ON
+   0.81 +  0.07 ok   guard not linked: --json guard_on is false
+   1.00 +  0.19 ok   heavy-guard a dangling link: the verdict is OFF too
+   1.19 +  0.19 ok   golden guard_missing
+   1.38 +  0.19 ok   mine not linked: attention (warn), exit 1
+   1.38 +  0.00 ok   mine not linked: a warn
+   1.61 +  0.23 ok   a dangling link: shown as broken, with where it points
+   1.71 +  0.10 ok   a link to another file: shown with where it points
+   1.98 +  0.27 ok   a linked tool that is not executable: shown
+   1.98 +  0.00 ok   a linked tool that is not executable: exit 1
+   2.18 +  0.21 ok   plugin not installed: exit 0 (it is opt-in), the guard is OFF
+   2.18 +  0.00 ok   plugin not installed: says how, as information
+   2.19 +  0.01 ok   golden plugin_missing
+   2.39 +  0.20 ok   plugin disabled: exit 1
+   2.39 +  0.00 ok   plugin disabled: how to enable
+   2.39 +  0.00 ok   golden plugin_disabled
+   2.69 +  0.29 ok   plugin at another version than the checkout: exit 1, the verdict stays ON (the hooks are wiring only)
+   2.75 +  0.06 ok   stale plugin: --json guard_on is true
+   2.80 +  0.05 ok   stale plugin: says what differs and that it may not matter
+   2.80 +  0.00 ok   stale plugin: the check that settles it
+   2.99 +  0.19 ok   a plugin read from a folder (readFromFolder): that folder's version is the one compared
+   3.19 +  0.20 ok   plugin hook script not executable: exit 1
+   3.19 +  0.00 ok   plugin hook script not executable: a fail
+   3.38 +  0.19 ok   unreadable plugins file: unknown, with the reason, and no attention
+   3.38 +  0.00 ok   unreadable plugins file: the reason
+   3.59 +  0.20 ok   a plugins file of another shape: unknown, with the version
+   3.77 +  0.19 ok   no Claude configuration directory: unknown
+   3.78 +  0.00 ok   no Claude configuration directory: the other checks still run
+   3.96 +  0.18 ok   installed but no enabled flag: unknown, not a guess
+   4.15 +  0.20 ok   mode off: exit 1
+   4.15 +  0.00 ok   mode off: the verdict
+   4.15 +  0.00 ok   mode off: when it was switched
+   4.15 +  0.00 ok   mode off: the heartbeat is not checked
+   4.16 +  0.00 ok   golden mode_off
+   4.34 +  0.18 ok   mode off with no record of the switch: said
+   4.54 +  0.21 ok   a mode the guard does not know: exit 1
+   4.54 +  0.00 ok   a mode the guard does not know: treated as observe, said
+   4.74 +  0.20 ok   HEAVY_GUARD_MODE set: exit 1
+   4.74 +  0.00 ok   HEAVY_GUARD_MODE set: said, with what it overrides
+   4.75 +  0.01 ok   golden env_override
+   4.94 +  0.20 ok   HEAVY_LIB set: exit 1
+   4.94 +  0.00 ok   HEAVY_LIB set: said
+   5.14 +  0.19 ok   log unwritable: exit 1
+   5.14 +  0.00 ok   log unwritable: a fail, records are dropped
+   5.14 +  0.00 ok   log unwritable: why
+   5.14 +  0.00 ok   golden log_unwritable
+   5.35 +  0.21 ok   log permissions: the state directory
+   5.35 +  0.00 ok   log permissions: a file
+   5.54 +  0.19 ok   guard errors: exit 1
+   5.54 +  0.00 ok   guard errors: count, last time and stage
+   5.54 +  0.00 ok   guard errors: the text of an error is not repeated
+   5.74 +  0.20 ok   a guard error older than 3 days: not counted
+   5.94 +  0.20 ok   a damaged log line: said
+   6.14 +  0.20 ok   no state directory yet: information
+   6.34 +  0.19 ok   no state directory and no sessions: exit 0
+   6.52 +  0.18 ok   log generations are counted
+   6.77 +  0.25 ok   heartbeat gap: exit 1
+   6.77 +  0.00 ok   heartbeat gap: counts
+   6.77 +  0.00 ok   heartbeat gap: the session, its calls and where
+   6.77 +  0.00 ok   heartbeat gap: the cause, from the working directory's settings
+   6.78 +  0.00 ok   golden heartbeat_gap
+   6.84 +  0.07 ok   heartbeat --json: the silent session and its cause
+   7.08 +  0.23 ok   heartbeat gap: a project that disables the plugin is named
+   7.29 +  0.21 ok   heartbeat gap: a parent directory's settings count
+   7.51 +  0.22 ok   heartbeat gap with no settings cause: says so
+   7.73 +  0.22 ok   a session that began before the plugin was installed: not a gap
+   7.73 +  0.00 ok   a session that began before the plugin was installed: said
+   7.97 +  0.24 ok   heartbeat gap: the user settings' disableAllHooks is named
+   8.19 +  0.23 ok   a session with only a call.start record is heard
+   8.44 +  0.25 ok   calls from before the plugin was installed are not counted, even when the transcript has no start time
+   8.66 +  0.23 ok   shell calls older than the window: not a gap
+   8.87 +  0.21 ok   heavy's own job records without guard records: a gap, with that source
+   9.10 +  0.22 ok   a session with only a guard.pass record is heard
+   9.32 +  0.22 ok   a transcript that is not JSON: skipped without failing
+   9.61 +  0.29 ok   --since 30m: older calls are outside the window
+   9.64 +  0.03 ok   --since with a bad value: exit 2
+   9.68 +  0.04 ok   an unknown argument: exit 2
+   9.95 +  0.27 ok   a session the guard has heard from in an older generation is heard
+  10.19 +  0.23 ok   a pre-install session that ran heavy jobs after the install is not a gap
+  10.19 +  0.00 ok   ... and the count line says so, consistently
+  10.41 +  0.22 ok   HEAVY_GUARD_MODE=off in the environment: the verdict names the environment, not guard.conf
+  10.41 +  0.00 ok   ... and does not blame guard.conf
+  10.60 +  0.19 ok   HEAVY_GUARD_BIN set: exit 1
+  10.60 +  0.00 ok   HEAVY_GUARD_BIN set: said, the hook runs another guard
+  10.96 +  0.36 ok   install.sh from a symlinked checkout path and a symlinked HOME: --check passes
+  10.96 +  0.00 ok   ... and doctor agrees: every link points into this checkout
+  11.01 +  0.05 ok   a link written through a symlinked path to the same file is the same link
+  11.08 +  0.07 ok   ... and install.sh --check agrees
+  11.37 +  0.28 ok   a cwd with escape sequences and a newline: no control character in the report
+  11.37 +  0.00 ok   ... shown escaped
+  11.38 +  0.01 ok   ... the report is the same number of lines as without it
+  11.38 +  0.00 ok   ... and --json parses, with no raw control character in a string
+  11.40 +  0.02 ok   ... and in --json the working directory is the escaped text too
+  11.63 +  0.23 ok   a name from Claude Code's files with an escape sequence: no control character in the report
+  11.84 +  0.22 ok   a heavy-jobs gap in ~/proj: the settings file there is named
+  12.06 +  0.22 ok   a mode line the guard cannot read: exit 1
+  12.06 +  0.00 ok   ... said, and that it is treated as observe
+  12.29 +  0.22 ok   --json: state_dir is ~-relative when under HOME
+  12.52 +  0.23 ok   --json: a state_dir under HOME is shown as ~/...
+  13.12 +  0.60 ok   unit_transcript.pl (the transcript scan gives what a full decode gives, and is fast): 12 passed, 0 failed
+  13.52 +  0.40 ok   doctor changes nothing in the fixture (no file made, none touched, none rewritten)
+  13.52 +  0.00 ok   no file was made in the fixture's home outside its own tree
+  13.82 +  0.30 ok   no command text in the report
+  13.82 +  0.00 ok   no command text in --json
+  13.82 +  0.00 ok   no token in the report
+  13.82 +  0.00 ok   no token in --json
+  13.82 +  0.00 ok   no home path of the fixture is spelled out (it is ~)
+  13.82 +  0.00 ok   paths in the report are the state directory, the checkout, the Claude directory's files or ~/ ones
+  14.04 +  0.21 ok   guard.conf a FIFO: doctor ends (not 142), exit 1
+  14.04 +  0.00 ok   guard.conf a FIFO: said, treated as observe
+  14.23 +  0.20 ok   installed_plugins.json a FIFO: doctor ends, exit 0 (unknown is not attention)
+  14.23 +  0.00 ok   installed_plugins.json a FIFO: unknown, with the reason
+  14.44 +  0.20 ok   settings.json a FIFO: doctor ends
+  14.44 +  0.00 ok   settings.json a FIFO: unknown, not a guess
+  14.65 +  0.21 ok   plugin.json of the folder a FIFO: doctor ends
+  14.90 +  0.25 ok   a project's settings.json a FIFO: doctor ends, the gap is still reported
+  16.09 +  1.19 ok   a doctor that hangs: ends after its own alarm (1 s), not the test's (12 s)
+  16.09 +  0.00 ok   a doctor that hangs: ends by its own alarm (not 142), exit 1
+  16.09 +  0.00 ok   ... says it timed out, and on what
+  16.09 +  0.00 ok   ... without a stack trace
+  17.16 +  1.07 ok   ... and with --json the answer is JSON with ok false and the error
+  17.17 +  0.00 ok   bin/heavy requires Heavy::Doctor once, inside the doctor branch
+  17.17 +  0.00 131 passed, 0 failed

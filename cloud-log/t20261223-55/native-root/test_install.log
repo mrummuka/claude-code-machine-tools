@@ -1,0 +1,42 @@
+   0.04 +  0.04 ok   --check fails on an empty HOME
+   0.05 +  0.01 ok   an unknown option exits 2
+   0.05 +  0.00 ok   an unknown option installs nothing
+   0.14 +  0.09 ok   install runs from another directory
+   0.14 +  0.00 ok   heavy linked
+   0.14 +  0.00 ok   mine linked
+   0.14 +  0.00 ok   awake linked
+   0.14 +  0.00 ok   heavy-guard linked
+   0.14 +  0.00 ok   repo-sync linked
+   0.15 +  0.00 ok   worktree-new linked
+   0.15 +  0.00 ok   gate-pass linked
+   0.15 +  0.00 ok   hook linked
+   0.15 +  0.00 ok   repo-sync hook linked
+   0.15 +  0.00 ok   merge guard linked
+   0.15 +  0.00 ok   agent implementer.md linked
+   0.16 +  0.00 ok   agent reviewer.md linked
+   0.16 +  0.00 ok   a differing file was backed up, not overwritten
+   0.22 +  0.06 ok   --check passes after install
+   0.28 +  0.06 ok   second install is a no-op
+   0.34 +  0.06 ok   --check notices a missing repo-sync hook link
+   0.45 +  0.11 ok   --check notices a missing merge guard link
+   0.57 +  0.12 ok   --check notices a missing gate-pass link
+   0.69 +  0.12 ok   --check notices a missing worktree-new link
+   0.82 +  0.12 ok   --check notices a missing link
+   0.82 +  0.00 ok   --check does not repair
+   0.88 +  0.07 ok   install restores the link
+   0.95 +  0.07 ok   --check reports a link to elsewhere
+   1.04 +  0.08 ok   a link to a directory is reported, not replaced
+   1.04 +  0.00 ok   nothing was moved into the directory
+   1.12 +  0.08 ok   install prints the plugin commands as a hint
+   1.12 +  0.00 ok   install writes no Claude settings and installs no plugin
+   1.13 +  0.00 ok   install.sh only prints the plugin commands
+   1.20 +  0.08 ok   a HOME with spaces: heavy-guard linked
+   1.26 +  0.06 ok   a HOME with spaces: --check passes
+   1.32 +  0.06 ok   --check notices a missing heavy-guard link
+   1.39 +  0.07 ok   --check reports a heavy-guard link to elsewhere
+   1.47 +  0.08 ok   a differing heavy-guard file is backed up
+   1.60 +  0.14 ok   installed through a symlinked checkout path and a symlinked HOME: --check from the real path passes
+   1.60 +  0.00 ok   the links hold the real path of the checkout
+   1.67 +  0.07 ok   a link written through the symlinked path is the same link
+   1.74 +  0.07 ok   install leaves a link to the same file alone
+   1.74 +  0.00 all tests passed

@@ -1,0 +1,225 @@
+   0.06 +  0.06 ok   an unknown option exits 2
+   0.06 +  0.00 ok   --repo without a path exits 2
+   0.07 +  0.00 ok   --all with --repo exits 2
+   0.37 +  0.31 ok   behind: reported as updated 2 commits
+   0.37 +  0.00 ok   behind: exit 0
+   0.37 +  0.00 ok   behind: HEAD is origin/main
+   0.38 +  0.00 ok   behind: file contents match origin
+   0.38 +  0.00 ok   behind: the summary line counts it
+   0.50 +  0.12 ok   already current: reported current, idempotent
+   0.80 +  0.30 ok   --quiet prints nothing for a current repo
+   0.93 +  0.13 ok   --dry-run with an unfetched origin reads the old refs: current
+   1.04 +  0.11 ok   --dry-run says would update
+   1.04 +  0.00 ok   --dry-run changed no ref, no file
+   1.19 +  0.15 ok   after the dry run the real run updates
+   1.41 +  0.21 ok   dirty: skipped: dirty
+   1.41 +  0.01 ok   dirty: file and HEAD untouched
+   1.41 +  0.00 ok   dirty: the fetch happened (origin/main moved)
+   1.63 +  0.21 ok   staged: skipped: dirty
+   1.63 +  0.00 ok   staged: index and HEAD untouched
+   1.80 +  0.17 ok   ahead (nothing to fetch): skipped: ahead
+   1.96 +  0.16 ok   diverged: skipped: diverged
+   1.96 +  0.00 ok   diverged: HEAD untouched
+   2.18 +  0.22 ok   other branch: skipped: off-default-branch
+   2.19 +  0.01 ok   other branch: still on it, local main not moved
+   2.32 +  0.14 ok   detached HEAD: skipped: off-default-branch
+   2.60 +  0.28 ok   untracked blocker: skipped: blocked-by-untracked naming the path
+   2.60 +  0.00 ok   untracked blocker: file still there, identical bytes
+   2.60 +  0.00 ok   untracked blocker: HEAD untouched, nothing else written
+   2.73 +  0.13 ok   untracked blocker is also found by --dry-run
+   2.99 +  0.25 ok   an ignored file in the way is a blocker too
+   3.19 +  0.20 ok   fixture: a merge is in progress
+   3.29 +  0.10 ok   merge in progress: skipped: op-in-progress
+   3.29 +  0.00 ok   merge in progress: still in progress
+   3.51 +  0.21 ok   bisect in progress: skipped: op-in-progress
+   3.58 +  0.08 ok   no origin: skipped: no-origin
+   3.76 +  0.18 ok   fetch failure: reported as fetch-failed, exit 0
+   3.76 +  0.00 ok   fetch failure: no git error text or URL echoed
+   4.05 +  0.29 ok   no origin/HEAD: falls back to main
+   4.29 +  0.24 ok   default branch master is followed
+   4.54 +  0.25 ok   worktree: the MAIN checkout is the target and is updated
+   4.54 +  0.00 ok   worktree: the linked worktree is untouched
+   4.72 +  0.18 ok   default is --repo . (from a subdirectory of a worktree)
+   4.77 +  0.05 ok   not a repo: reported, exit 0
+   4.81 +  0.04 ok   not a repo, --quiet: silent
+   4.87 +  0.06 ok   a bare repo is skipped
+   5.02 +  0.15 ok   hooksPath outside the repo: a note
+   5.14 +  0.13 ok   hooksPath into the repo's own .githooks: no note
+   5.29 +  0.14 ok   a relative hooksPath: no note
+   5.48 +  0.19 ok   --quiet shows the note under a repo that changed
+   5.60 +  0.12 ok   --quiet hides the note under a current repo
+   6.17 +  0.58 ok   --all: exit 0
+   6.17 +  0.00 ok   --all: r1 updated
+   6.18 +  0.00 ok   --all: a failed fetch is reported and the run continues to r3
+   6.18 +  0.00 ok   --all: worktrees dir, bare repo and plain dir are not listed
+   6.18 +  0.00 ok   --all: summary counts 3 repos
+   6.45 +  0.27 ok   --all --quiet: only the skipped repo and a summary
+   6.74 +  0.29 ok   --all --quiet: all current: no output at all
+   7.03 +  0.30 ok   --all: all current: summary only counts
+  13.89 +  6.86 ok   hang: the fetch is cut at its limit and reported as a timeout
+  13.89 +  0.00 ok   hang: the next repo is still synced
+  13.89 +  0.00 ok   hang: ended about the fetch limit after the helper started, not at the sleep
+  14.61 +  0.71 ok   hang: the blocked helper is gone
+  25.19 + 10.58 ok   overall limit: cut at the limit, exit 0, says so
+  25.91 +  0.72 ok   overall limit: the blocked helper is gone
+  26.17 +  0.26 ok   hook: updates the session's repo and prints one line
+  26.30 +  0.13 ok   hook: silent when current
+  26.36 +  0.06 ok   hook: silent and exit 0 outside a repo
+  26.38 +  0.02 ok   hook: a failing repo-sync gives exit 0 and no noise
+  26.40 +  0.02 ok   hook: no repo-sync anywhere: exit 0, silent
+  26.42 +  0.02 ok   hook: at most 3 lines (the real hook)
+  26.47 +  0.05 ok   hook: silent for off-default-branch, dirty, fetch-failed, no-origin, no-default-branch, in-use, ahead, op-in-progress, out-of-time, symlink, default-branch-in-other-worktree
+  26.48 +  0.01 ok   hook: merge-failed, diverged and updated are shown even when they come after the silent states (3 lines)
+  26.50 +  0.02 ok   #55 hook limit 'abc' (not a positive integer): the default 20 s
+  26.52 +  0.02 ok   #55 hook limit '0' (not a positive integer): the default 20 s
+  26.54 +  0.02 ok   #55 hook limit '00' (not a positive integer): the default 20 s
+  26.55 +  0.02 ok   #55 hook limit '-3' (not a positive integer): the default 20 s
+  26.57 +  0.02 ok   #55 hook limit '' (not a positive integer): the default 20 s
+  26.59 +  0.02 ok   #55 hook limit '1.5' (not a positive integer): the default 20 s
+  26.61 +  0.02 ok   #55 hook limit '99999999999' (not a positive integer): the default 20 s
+  26.63 +  0.02 ok   #55 hook limit 7 is passed on
+  26.65 +  0.02 ok   #59 hook budget: with the 20 s limit the fetch gets 20 - 10 (merge margin) - 1 = 9 s
+  26.67 +  0.02 ok   #59 hook budget: a 30 s limit gives the fetch 19 s
+  26.68 +  0.02 ok   #59 hook budget: never less than 3 s
+  26.70 +  0.02 ok   #59 hook budget: a merge margin of 0 gives the fetch 19 s
+  26.72 +  0.02 ok   #59 hook budget: an invalid merge margin means the default 10
+  26.74 +  0.02 ok   #59 hook budget: the caller's fetch limit cannot outgrow the hook's budget
+  30.47 +  3.73 ok   #59 hook: a hung fetch is cut by the fetch's share (fetch-failed (timeout), not the overall limit), silent, nothing left
+  30.64 +  0.16 ok   #59 hook: with the same budget a fetch that finishes leaves the merge its margin: updated
+  30.85 +  0.22 ok   hook: a main checkout on a feature branch: silent
+  30.95 +  0.10 ok   CLI --quiet still prints off-default-branch
+  31.17 +  0.22 ok   hook: a dirty main checkout: silent
+  31.33 +  0.16 ok   hook: a failed fetch: silent
+  31.58 +  0.25 ok   hook: a blocking untracked file is shown
+  31.81 +  0.23 ok   hook: a diverged main is shown
+  32.06 +  0.24 ok   #45 an ignored file where upstream adds a directory: blocked, marked ignored
+  32.06 +  0.00 ok   #45 ... and the ignored file is still a file with the same bytes
+  32.30 +  0.24 ok   #45 an ignored symlink where upstream adds a directory: blocked
+  32.30 +  0.00 ok   #45 ... the symlink and its target survive
+  32.55 +  0.25 ok   #45 a dangling (untracked) symlink where upstream adds a directory: blocked
+  32.55 +  0.00 ok   #45 ... the dangling symlink survives
+  32.78 +  0.23 ok   #51 a dangling symlink at the added path itself: blocked
+  33.02 +  0.24 ok   #45 a file where a NESTED directory is needed: blocked, naming that component
+  33.02 +  0.00 ok   #45 ... bytes survive
+  33.33 +  0.30 ok   #45 a TRACKED file that upstream turns into a directory is not a blocker
+  33.33 +  0.00 ok   #45 case collision tests skipped (case-sensitive file system)
+  54.30 + 20.97 ok   #46 with too little time left the merge is not started: the tree is fully OLD
+  54.41 +  0.11 ok   #46 ... the repo is not marked dirty afterwards (--dry-run still sees it as behind)
+  61.63 +  7.22 ok   #46 a merge that outlives the hook limit is not killed: the tree ends fully NEW and clean
+  62.15 +  0.51 ok   #46 ... and a later run is simply current
+  63.33 +  1.18 ok   #46 out-of-time is reported by the CLI
+  94.60 + 31.28 ok   #47 hook limit, TERM-ignoring fetch helper: nothing of the fixture remains (10 runs)
+  94.60 +  0.00 ok   #57 ... the helper started in every run (a run without it is a fixture failure)
+  94.60 +  0.00 ok   #47 ... and each run ended at about REPO_SYNC_HOOK_LIMIT, not at the fetch limit
+ 125.29 + 30.69 ok   #47 overall limit, TERM-ignoring fetch helper: nothing of the fixture remains (10 runs)
+ 125.29 +  0.00 ok   #57 ... the helper started in every run
+ 125.29 +  0.00 ok   #55 no registry file is left in TMPDIR after a limit fired
+ 129.28 +  3.99 ok   #56 a signal to repo-sync's process group during a fetch: no process of the fixture remains (5 runs: INT TERM HUP INT TERM)
+ 129.28 +  0.00 ok   #57 ... the helper started in every run
+ 129.28 +  0.00 ok   #55 ... and the registry file is removed after a signal
+ 134.35 +  5.06 ok   #55 a TERM to repo-sync's own process only: it waits for the limit's teardown, nothing of the fixture remains
+ 134.35 +  0.00 ok   #57 ... the helper started
+ 134.35 +  0.00 ok   #55 ... and the registry file is removed
+ 134.39 +  0.04 ok   #55 a registry file older than a day is swept, a recent one is not
+ 135.25 +  0.86 ok   #55 the registry never makes the run kill a group it did not start
+ 136.05 +  0.81 ok   #55 a tombstoned registry entry is never killed
+ 136.88 +  0.83 ok   #55 control: a registered group with a matching start time and no tombstone IS killed at teardown
+ 137.03 +  0.15 ok   #48 core.sshCommand is called exactly as a plain git fetch calls it
+ 137.03 +  0.00 ok   #48 ... the failure is still reported as fetch-failed
+ 137.17 +  0.13 ok   #48 the caller's GIT_SSH_COMMAND is used as it is
+ 137.29 +  0.13 ok   #48 with neither, ssh is run with BatchMode=yes
+ 137.64 +  0.34 ok   #49 a symlink to a repo outside the root is not synced
+ 137.65 +  0.01 ok   #49 an alias of a repo under the root does not sync it twice
+ 137.80 +  0.16 ok   #49 a symlink to a non-repo is ignored silently
+ 138.34 +  0.53 ok   #52 a process (not a shell) with its cwd in the checkout does not block the update
+ 138.86 +  0.53 ok   #52 an orphan (parent 1) with its cwd in the checkout does not block the update either
+ 138.97 +  0.10 ok   fixture: a rebase is stopped on a conflict
+ 139.08 +  0.11 ok   #51 a rebase in progress: skipped: op-in-progress
+ 139.18 +  0.11 ok   fixture: a cherry-pick is stopped on a conflict
+ 139.29 +  0.10 ok   #51 a cherry-pick in progress: skipped: op-in-progress
+ 139.38 +  0.09 ok   fixture: a revert is stopped on a conflict
+ 139.47 +  0.09 ok   #51 a revert in progress: skipped: op-in-progress
+ 139.75 +  0.28 ok   #51 with GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE exported (as a pre-push hook does), the right repo is synced
+ 139.98 +  0.23 ok   #51 a merge git refuses: skipped: merge-failed, the edit and HEAD untouched
+ 140.19 +  0.21 ok   #51 an untracked file at a rename target: blocked
+ 140.42 +  0.23 ok   #51 --dry-run leaves the index byte for byte as it was
+ 140.60 +  0.19 ok   #51 --all: a linked worktree directly under the root is skipped, not synced as itself
+ 140.74 +  0.13 ok   #51 --all: a linked worktree whose main checkout is outside the root: nothing is synced
+ 140.97 +  0.24 ok   hook: the hooksPath note is shown under an updated line
+ 141.30 +  0.32 ok   hook: the note is not shown under a silent repo line (CLI shows both)
+ 150.55 +  9.26 ok   #53 there is no hang guard: a merge that takes longer than the old guard finishes and is reported updated
+ 155.97 +  5.41 ok   #53 INT to repo-sync's group in the middle of the merge: the tree ends fully new, clean, unlocked
+ 155.98 +  0.02 ok   #53 ... and nothing of the fixture is left running
+ 161.40 +  5.41 ok   #53 TERM to repo-sync's group in the middle of the merge: the tree ends fully new, clean, unlocked
+ 161.41 +  0.02 ok   #53 ... and nothing of the fixture is left running
+ 166.82 +  5.41 ok   #53 HUP to repo-sync's group in the middle of the merge: the tree ends fully new, clean, unlocked
+ 166.84 +  0.01 ok   #53 ... and nothing of the fixture is left running
+ 167.05 +  0.22 ok   #53 an invalid REPO_SYNC_MERGE_MARGIN means the default 10 s: no time for the merge, skipped: out-of-time
+ 167.09 +  0.04 ok   #55 REPO_SYNC_TIMEOUT='abc' and FETCH_TIMEOUT='abc' are not positive integers: the defaults (60, 30)
+ 167.12 +  0.04 ok   #55 REPO_SYNC_TIMEOUT='0' and FETCH_TIMEOUT='0' are not positive integers: the defaults (60, 30)
+ 167.17 +  0.04 ok   #55 REPO_SYNC_TIMEOUT='-3' and FETCH_TIMEOUT='-3' are not positive integers: the defaults (60, 30)
+ 167.20 +  0.04 ok   #55 REPO_SYNC_TIMEOUT='' and FETCH_TIMEOUT='' are not positive integers: the defaults (60, 30)
+ 167.25 +  0.05 ok   #55 REPO_SYNC_TIMEOUT='1.5' and FETCH_TIMEOUT='1.5' are not positive integers: the defaults (60, 30)
+ 167.29 +  0.04 ok   #55 REPO_SYNC_TIMEOUT='99999999999' and FETCH_TIMEOUT='99999999999' are not positive integers: the defaults (60, 30)
+ 167.33 +  0.04 ok   #55 the defaults for --all are 120 s overall
+ 167.38 +  0.04 ok   #55 valid values are used, a margin of 0 is allowed, leading zeros are decimal
+ 167.41 +  0.04 ok   #53 REPO_SYNC_MERGE_MARGIN='abc': the default 10
+ 167.45 +  0.03 ok   #53 REPO_SYNC_MERGE_MARGIN='-5': the default 10
+ 167.49 +  0.04 ok   #53 REPO_SYNC_MERGE_MARGIN='1.5': the default 10
+ 167.72 +  0.23 ok   #53 a merge that fails after it started writing (a failing required filter) says the work tree may be half-updated
+ 167.87 +  0.15 ok   #53 a refusal before any change (assume-unchanged file) is plain merge-failed
+ 168.01 +  0.15 ok   #59 ... also with an unrelated untracked file present before and after (the before/after compare includes untracked files on both sides)
+ 168.30 +  0.28 ok   #54 a tracked directory that upstream turns into a file is not a blocker
+ 168.54 +  0.25 ok   #54 ... but an untracked file inside that directory is
+ 168.77 +  0.23 ok   #54 ... and so is an ignored file inside that directory (reported, not left to git's refusal)
+ 168.96 +  0.19 ok   #54 two added files below one blocking file: the blocker is named once
+ 169.19 +  0.23 ok   #54 ignored files named a*, a[1] and :(top)dir are reported as blockers (names are not patterns)
+ 169.19 +  0.01 ok   #54 ... and their bytes survive
+ 169.28 +  0.09 ok   fixture: the checkout is sparse
+ 169.43 +  0.15 ok   #54/#63 an untracked file at an added path OUTSIDE the sparse cone is a blocker too (conservative on purpose), and is kept
+ 169.58 +  0.15 ok   #54 sparse: git does not honour --no-overwrite-ignore there, so an ignored file where upstream adds a directory is a blocker
+ 169.80 +  0.22 ok   #54 --no-overwrite-ignore: an ignored file that appears after the blocker check is refused by git, not deleted
+ 169.92 +  0.12 ok   #55 the fetch helper sees none of REPO_SYNC_INNER, REPO_SYNC_PGFILE, REPO_SYNC_DEADLINE
+ 170.13 +  0.20 ok   #55 a post-merge hook sees none of REPO_SYNC_INNER, REPO_SYNC_PGFILE, REPO_SYNC_DEADLINE
+ 170.32 +  0.20 ok   #55 a C1 control (U+009B, the 8-bit CSI) in a file name does not reach the output
+ 170.54 +  0.21 ok   #55 --all counts only real repos, not symlinks
+ 170.85 +  0.31 ok   #56 --all --quiet: the note under a current repo is not printed because the repo before it printed
+ 171.04 +  0.20 ok   #8 a newline and an ESC in a file name: one line, no control characters
+ 171.08 +  0.04 ok   #8 a plain path with a space is left as it is
+ 171.33 +  0.24 ok   #58 cone: an untracked file in the cone where upstream adds a file is a blocker, content intact
+ 171.57 +  0.24 ok   #58 cone: an untracked file in the cone where upstream adds a directory is a blocker, file intact
+ 171.81 +  0.25 ok   #58 cone: an untracked directory in the cone where upstream adds a file is a blocker, directory intact
+ 172.05 +  0.24 ok   #58 no-cone: an untracked file in the cone where upstream adds a file is a blocker, content intact
+ 172.31 +  0.25 ok   #58/#63 cone: an untracked file OUTSIDE the cone at an added path is a blocker too (conservative on purpose), bytes kept
+ 172.55 +  0.24 ok   #58 cone: a clean update with an added file in the cone still works
+ 172.75 +  0.20 ok   #63 no-cone /in/sub/: an untracked file where upstream adds a directory is a blocker, bytes kept
+ 172.95 +  0.20 ok   #63 no-cone *.txt: an untracked file docs where upstream adds docs/b.txt is a blocker, bytes kept
+ 173.28 +  0.33 ok   #59 the fetch sub process killed alone (TERM): the fetch and its helper are torn down when the run ends
+ 173.61 +  0.33 ok   #59 the fetch sub process killed alone (HUP): the fetch and its helper are torn down when the run ends
+ 173.95 +  0.33 ok   #59 the fetch inner process killed alone (TERM): the fetch and its helper are torn down when the run ends
+ 174.30 +  0.35 ok   #59 the fetch inner process killed alone (HUP): the fetch and its helper are torn down when the run ends
+ 176.87 +  2.57 ok   #64 fixture: the run ended by itself, the fetch started, the ps shim held the fetch limit's start-up and was sent the outer TERM there
+ 176.90 +  0.04 ok   #64 a TERM during the fetch limit's start-up leaves no fetch and no TERM-ignoring helper behind
+ 177.13 +  0.23 ok   #59 a core.fsmonitor hook (run by git status) sees none of REPO_SYNC_INNER, REPO_SYNC_PGFILE, REPO_SYNC_DEADLINE
+ 177.65 +  0.51 ok   #59 fixture: the logging git saw the fetch, the merge, check-ignore and worktree list
+ 177.65 +  0.00 ok   #59 every git call repo-sync makes goes through the one wrapper (its options first)
+ 181.48 +  3.83 ok   #59 fixture: both are blocked by the untracked directories (+1 / +1995 more), bytes kept
+ 181.48 +  0.00 ok   #59 the blocker walk makes as many git calls for 2000 added paths as for 6 (27 / 27)
+ 181.48 +  0.00 ok   #59 ... at most one ls-files call, and no sparse-checkout question
+ 183.02 +  1.53 ok   #59 the limit that fires its alarm exits 124 and registers its group
+ 183.02 +  0.00 ok   #59 ... and writes the D tombstone on that path too
+ 183.06 +  0.04 ok   #59 a normal exit writes the tombstone
+ 183.08 +  0.03 ok   #64 the limited command starts with TERM unblocked: it dies of its own TERM, exit 143
+ 184.63 +  1.55 ok   #60 the registry guard: a registered group 1, 0 or -1 is never signalled (kill stubbed; the stub was active)
+ 184.90 +  0.27 ok   #59 a directory named d* with no untracked file in it is no blocker because of an untracked dx beside it (names are literal)
+ 185.17 +  0.27 ok   #59 a limit that is torn down by a TERM also writes the tombstone (and its group is gone)
+ 185.50 +  0.32 ok   #59 bidi controls (U+202E, U+2066, U+200E, U+061C) in file names do not reach the output
+ 185.74 +  0.25 ok   #59 fixture: the failed merge wrote the new .gitattributes and moved nothing tracked
+ 185.74 +  0.00 ok   #59 ... and it is labelled half-updated
+ 185.97 +  0.22 ok   #59 default branch checked out in a linked worktree: skipped: default-branch-in-other-worktree, nothing moved
+ 186.22 +  0.26 ok   #59 ... printed by the CLI (--quiet too), silent in the real hook
+ 186.46 +  0.24 ok   #59 a linked worktree on another branch does not hold the update back
+ 186.82 +  0.35 ok   #59 2000 added files below a tracked file that became a directory: no blocker
+ 187.12 +  0.30 ok   #59 2000 added files below one untracked file: it is named once
+ 187.12 +  0.00 ok   no stash, no extra branches created in any synced repo
+ 187.12 +  0.00 all tests passed

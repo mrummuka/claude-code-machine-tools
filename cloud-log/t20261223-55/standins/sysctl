@@ -1,0 +1,9 @@
+#!/usr/bin/perl
+# stand-in for macOS sysctl: -n KEY.. or KEY..
+my $n = @ARGV && $ARGV[0] eq '-n' ? shift : 0; my $rc = 0;
+open my $f, '<', '/proc/loadavg'; my @l = split ' ', <$f>;
+my %v = ('vm.loadavg' => "{ $l[0] $l[1] $l[2] }", 'kern.memorystatus_vm_pressure_level' => 1,
+ 'vm.swapusage' => 'total = 2048.00M  used = 1219.44M  free = 828.56M  (encrypted)', 'vm.compressor.swapper.swapouts_total' => 13372566,
+ 'hw.memsize' => 34359738368, 'kern.memorystatus_level' => 75, 'hw.ncpu' => $ENV{STANDIN_NCPU} // 4, 'hw.perflevel0.physicalcpu' => 4);
+for (@ARGV) { if (defined $v{$_}) { print $n ? "$v{$_}\n" : "$_: $v{$_}\n" } else { print STDERR "sysctl: unknown oid '$_'\n"; $rc = 1 } }
+exit $rc;

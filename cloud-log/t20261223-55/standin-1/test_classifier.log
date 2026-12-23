@@ -1,0 +1,60 @@
+   0.26 +  0.26 FAIL adversarial input 'words' parses in under 50 ms (79.7)
+   0.26 +  0.00 FAIL unit_shell.pl: 139 passed, 1 failed (got '1', want '0')
+   0.32 +  0.06 ok   unit_rules.pl: 80 passed, 0 failed
+   0.48 +  0.16 ok   unit_classify.pl: 82 passed, 0 failed
+   3.19 +  2.71 FAIL xargs ten thousand times: returns in under 150 ms (225.093841552734)
+   3.19 +  0.00 FAIL 5000 wildcard untrusted rules over a 2000-command line: returns in under 150 ms (174.284934997559)
+   3.20 +  0.00 FAIL unit_limits.pl: 66 passed, 2 failed (got '1', want '0')
+   4.13 +  0.93 FAIL row 877 took 105 ms (limit 50): a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a ...
+   4.13 +  0.00 FAIL no single row takes more than 50 ms
+   4.13 +  0.00 FAIL the corpus: 11 passed, 1 failed (got '1', want '0')
+   4.18 +  0.04 ok   classify: mvn test is heavy, with width, limit and reason
+   4.23 +  0.05 ok   classify: ls is light
+   4.27 +  0.05 ok   classify: a command under heavy is wrapped
+   4.33 +  0.06 ok   classify: words without -- are the command
+   4.39 +  0.06 ok   classify --json: a JSON object with the verdict, width and findings
+   4.45 +  0.05 ok   classify --json: no internal words, at, declared_limit or quick_at key (the log's and the guard's, not part of the output): mvn test
+   4.49 +  0.05 ok   classify --json: no internal words, at, declared_limit or quick_at key (the log's and the guard's, not part of the output): heavy 5 git -c "a b" status
+   4.56 +  0.07 ok   classify --json: no internal words, at, declared_limit or quick_at key (the log's and the guard's, not part of the output): cd x && npm test | tee log
+   4.61 +  0.05 ok   classify --json: no internal words, at, declared_limit or quick_at key (the log's and the guard's, not part of the output): heavy -w 3 1800 mvn test -T 3
+   4.66 +  0.05 ok   classify --json: no internal words, at, declared_limit or quick_at key (the log's and the guard's, not part of the output): heavy --quick 60 mvn test
+   4.72 +  0.05 ok   classify: the heavy that is running is the wrapper, by its own path
+   4.76 +  0.04 ok   classify: a heavy at another path is not the wrapper
+   4.79 +  0.03 ok   classify: no command is a usage error
+   4.82 +  0.03 ok   classify: an unknown option is a usage error
+   4.82 +  0.00 ok   classify leaves the queue's state directory alone
+   4.88 +  0.06 ok   classify: one command in 53 ms (under 200)
+   4.93 +  0.05 ok   an untrusted repo rule that loosens is ignored
+   4.99 +  0.05 ok   the ignored rule is reported
+   5.02 +  0.04 ok   trust: exit 0
+   5.03 +  0.00 ok   trust: prints the rules it trusts, with their lines
+   5.03 +  0.00 ok   trust: names the file
+   5.03 +  0.00 ok   trust: the path and the content hash are recorded
+   5.08 +  0.05 ok   a trusted repo rule applies
+   5.13 +  0.05 ok   a trusted repo rule applies through a symlink to the directory
+   5.19 +  0.06 ok   an edited repo rules file is untrusted again
+   5.23 +  0.04 ok   trust: a missing file is an error
+   5.32 +  0.09 ok   trust through a symlink records the real path
+   5.35 +  0.03 ok   trust: a rules file with a bad pattern still trusts (exit 0)
+   5.35 +  0.00 ok   trust: warns that a pattern matches every command
+   5.38 +  0.03 ok   trust: two arguments are a usage error
+   5.41 +  0.03 ok   check-rules: a good file passes
+   5.42 +  0.00 ok   check-rules: counts the rules
+   5.45 +  0.04 ok   check-rules: a malformed file fails
+   5.46 +  0.00 ok   check-rules: names each bad line
+   5.49 +  0.04 ok   check-rules: a missing file fails
+   5.53 +  0.04 ok   check-rules: a rules file over 64 KiB fails
+   5.53 +  0.00 ok   check-rules: ... and says it is too large
+   5.58 +  0.05 ok   check-rules: a FIFO fails without blocking
+   5.58 +  0.00 ok   check-rules: ... and says what it is
+   5.63 +  0.04 ok   check-rules: with no arguments it checks the user's file
+   5.63 +  0.00 ok   check-rules: ... and names it
+   5.67 +  0.04 ok   check-rules: the built-in rules pass
+   5.71 +  0.04 ok   check-rules: says that this repository's edited rules file is no longer trusted
+   5.75 +  0.04 ok   check-rules: says that a new repository rules file is untrusted
+   5.89 +  0.14 ok   a job still runs
+   5.95 +  0.06 ok   the probe ran on the queue path (its file exists)
+   5.95 +  0.00 ok   the probe ran on the classify path (its file exists)
+   5.95 +  0.00 ok   a job that runs loads the queue's modules (Fs, Gate, Probe), the job side (Job) and the log with the classifier its records are made with: none of the guard, the CLI, the reports or the doctor
+   5.95 +  0.00 ok   classify loads the classifier
+   5.96 +  0.00 51 passed, 3 failed

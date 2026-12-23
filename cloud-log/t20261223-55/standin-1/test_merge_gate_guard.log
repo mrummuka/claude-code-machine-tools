@@ -1,0 +1,259 @@
+   0.28 +  0.28 ok   a call without the word: measured
+   0.28 +  0.00 ok   a call without the word loads no module
+   0.28 +  0.00 ok   a call without the word starts no git
+   0.38 +  0.09 ok   the right commit: allowed, silently
+   0.43 +  0.06 ok   no --match-head-commit: denied
+   0.43 +  0.00 ok   the message gives the gate
+   0.43 +  0.00 ok   the message gives the merge
+   0.43 +  0.00 ok   the message says two calls
+   0.52 +  0.08 ok   a short sha: denied
+   0.59 +  0.07 ok   a variable: denied
+   0.65 +  0.07 ok   a substitution: denied
+   0.73 +  0.08 ok   a commit with no pass: denied
+   0.81 +  0.08 ok   a commit that is not here: denied
+   0.88 +  0.07 ok   the --match-head-commit=<sha> form: allowed, silently
+   0.96 +  0.09 ok   glued short flags and a body: allowed, silently
+   1.04 +  0.07 ok   no number: allowed, silently
+   1.11 +  0.08 ok   a branch name: allowed, silently
+   1.18 +  0.07 ok   the last --match-head-commit counts: denied
+   1.25 +  0.07 ok   a merge from a worktree elsewhere sees the pass: allowed, silently
+   1.33 +  0.07 ok   from a subdirectory: denied
+   1.39 +  0.07 ok   a GIT_DIR in the hook's environment redirects nothing
+   1.47 +  0.07 ok   bash -c 'gh pr merge 5 --squash': denied
+   1.53 +  0.06 ok   eval 'gh pr merge 5 --squash': denied
+   1.59 +  0.06 ok   echo $(gh pr merge 5 --squash): denied
+   1.65 +  0.06 ok   for n in 1 2; do gh pr merge 5 --squash; done: denied
+   1.71 +  0.06 ok   heavy 600 gh pr merge 5 --squash: denied
+   1.77 +  0.06 ok   heavy -w 1 600 gh pr merge 5 --squash: denied
+   1.84 +  0.07 ok   env FOO=1 gh pr merge 5 --squash: denied
+   1.91 +  0.07 ok   perl -e 'alarm shift; exec @ARGV' 60 gh pr merge 5 --squash: denied
+   1.97 +  0.07 ok   /opt/homebrew/bin/gh pr merge 5: denied
+   2.06 +  0.08 ok   gh pr view 5 && gh pr merge 5 --squash: denied
+   2.12 +  0.06 ok   true; if true; then gh pr merge 5 --squash; fi: denied
+   2.19 +  0.07 ok   after a cd: denied
+   2.27 +  0.08 ok   env -C: denied
+   2.33 +  0.06 ok   echo of a merge: allowed, silently
+   2.39 +  0.05 ok   a commit message: allowed, silently
+   2.44 +  0.05 ok   another merge: allowed, silently
+   2.52 +  0.08 ok   help: allowed, silently
+   2.58 +  0.06 ok   a view that names merge: allowed, silently
+   2.64 +  0.06 ok   from r: cd ../plain && gh pr merge 5: allowed, silently
+   2.71 +  0.07 ok   from r: cd ../plain; gh pr merge 5: allowed, silently
+   2.79 +  0.08 ok   from r: cd ../plain
+   2.79 +  0.00 gh pr merge 5: allowed, silently
+   2.86 +  0.08 ok   from r: cd "../plain" && gh pr merge 5: allowed, silently
+   2.93 +  0.06 ok   from r: cd '/tmp/tmp.fK2Y8hVVYq/gits/plain' && gh pr merge 5: allowed, silently
+   2.99 +  0.07 ok   from r: cd -- ../plain && gh pr merge 5: allowed, silently
+   3.05 +  0.06 ok   from r: cd ../r && cd ../plain && gh pr merge 5: allowed, silently
+   3.12 +  0.07 ok   from r: cd ~/../gits/plain && gh pr merge 5: allowed, silently
+   3.21 +  0.08 ok   from r: cd ../plain && gh pr merge 5 2>&1 | cat &>/dev/null: allowed, silently
+   3.27 +  0.07 ok   from r: cd ../plain && gh pr merge 5 --body "open source" && git add .: allowed, silently
+   3.34 +  0.07 ok   a relative cd is joined to the call's directory: allowed, silently
+   3.39 +  0.05 ok   from plain: a lone & with no cd before it: allowed, silently
+   3.44 +  0.05 ok   from plain: a leading cd into an opted-in clone: denied
+   3.51 +  0.07 ok   from plain: cd "$D" && gh pr merge 5: denied
+   3.51 +  0.00 ok   cd "$D" && gh pr merge 5: asks for -R
+   3.59 +  0.08 ok   from plain: cd ../plain && cd "$D" && gh pr merge 5: denied
+   3.59 +  0.00 ok   cd ../plain && cd "$D" && gh pr merge 5: asks for -R
+   3.66 +  0.07 ok   from plain: cd $(pwd) && gh pr merge 5: denied
+   3.66 +  0.00 ok   cd $(pwd) && gh pr merge 5: asks for -R
+   3.73 +  0.07 ok   from plain: cd - && gh pr merge 5: denied
+   3.73 +  0.00 ok   cd - && gh pr merge 5: asks for -R
+   3.80 +  0.07 ok   from plain: cd ~+ && gh pr merge 5: denied
+   3.80 +  0.00 ok   cd ~+ && gh pr merge 5: asks for -R
+   3.87 +  0.08 ok   from plain: cd "~/../gits/plain"; gh pr merge 5: denied
+   3.87 +  0.00 ok   cd "~/../gits/plain"; gh pr merge 5: asks for -R
+   3.95 +  0.08 ok   from plain: cd ../plai? && gh pr merge 5: denied
+   3.95 +  0.00 ok   cd ../plai? && gh pr merge 5: asks for -R
+   4.07 +  0.12 ok   from plain: cd nowhere; gh pr merge 5: denied
+   4.07 +  0.00 ok   cd nowhere; gh pr merge 5: asks for -R
+   4.16 +  0.09 ok   from plain: true; cd ../r; gh pr merge 5: denied
+   4.16 +  0.00 ok   true; cd ../r; gh pr merge 5: asks for -R
+   4.25 +  0.09 ok   from plain: (cd ../r); gh pr merge 5: denied
+   4.25 +  0.00 ok   (cd ../r); gh pr merge 5: asks for -R
+   4.33 +  0.09 ok   from plain: x=$(cd ../r && git log -1); gh pr merge 5: denied
+   4.33 +  0.00 ok   x=$(cd ../r && git log -1); gh pr merge 5: asks for -R
+   4.42 +  0.09 ok   from plain: pushd ../r; gh pr merge 5: denied
+   4.42 +  0.00 ok   pushd ../r; gh pr merge 5: asks for -R
+   4.51 +  0.09 ok   from plain: popd; gh pr merge 5: denied
+   4.51 +  0.00 ok   popd; gh pr merge 5: asks for -R
+   4.61 +  0.10 ok   from plain: chdir ../r; gh pr merge 5: denied
+   4.61 +  0.00 ok   chdir ../r; gh pr merge 5: asks for -R
+   4.71 +  0.09 ok   from plain: source /tmp/tmp.fK2Y8hVVYq/to-r.sh; gh pr merge 5: denied
+   4.71 +  0.00 ok   source /tmp/tmp.fK2Y8hVVYq/to-r.sh; gh pr merge 5: asks for -R
+   4.80 +  0.10 ok   from plain: . /tmp/tmp.fK2Y8hVVYq/to-r.sh && gh pr merge 5: denied
+   4.80 +  0.00 ok   . /tmp/tmp.fK2Y8hVVYq/to-r.sh && gh pr merge 5: asks for -R
+   4.89 +  0.09 ok   from plain: builtin cd ../r; gh pr merge 5: denied
+   4.90 +  0.00 ok   builtin cd ../r; gh pr merge 5: asks for -R
+   4.99 +  0.10 ok   from plain: if [[ 1 == 1 ]] { cd ../r }; gh pr merge 5: denied
+   4.99 +  0.00 ok   if [[ 1 == 1 ]] { cd ../r }; gh pr merge 5: asks for -R
+   5.08 +  0.08 ok   from plain: - cd ../r; gh pr merge 5: denied
+   5.08 +  0.00 ok   - cd ../r; gh pr merge 5: asks for -R
+   5.16 +  0.08 ok   from plain: env -C ../r gh pr merge 5: denied
+   5.16 +  0.00 ok   env -C ../r gh pr merge 5: asks for -R
+   5.24 +  0.08 ok   from plain: env --chdir=../r gh pr merge 5: denied
+   5.24 +  0.00 ok   env --chdir=../r gh pr merge 5: asks for -R
+   5.34 +  0.09 ok   from plain: gh -C ../r pr merge 5: denied
+   5.34 +  0.00 ok   gh -C ../r pr merge 5: asks for -R
+   5.41 +  0.08 ok   from plain: gh pr merge 5 -C../r: denied
+   5.41 +  0.00 ok   gh pr merge 5 -C../r: asks for -R
+   5.50 +  0.08 ok   from plain: GH_HOST=git.example.org gh pr merge 5: denied
+   5.50 +  0.00 ok   GH_HOST=git.example.org gh pr merge 5: asks for -R
+   5.62 +  0.12 ok   from plain: gh pr merge 5 -b "GH_REPO=o/plain": denied
+   5.62 +  0.00 ok   gh pr merge 5 -b "GH_REPO=o/plain": asks for -R
+   5.72 +  0.11 ok   from plain: cd ../plain && sleep 0 & gh pr merge 5: denied
+   5.72 +  0.00 ok   cd ../plain && sleep 0 & gh pr merge 5: asks for -R
+   5.85 +  0.12 ok   from plain: eval "$X"; gh pr merge 5: denied
+   5.85 +  0.00 ok   eval "$X"; gh pr merge 5: asks for -R
+   5.97 +  0.12 ok   from plain: cd ../plain >/dev/null; gh pr merge 5: denied
+   5.97 +  0.00 ok   cd ../plain >/dev/null; gh pr merge 5: asks for -R
+   6.08 +  0.10 ok   from plain: cd ../plain || exit 1; gh pr merge 5: denied
+   6.08 +  0.00 ok   cd ../plain || exit 1; gh pr merge 5: asks for -R
+   6.15 +  0.07 ok   -R says it, whatever the text does: allowed, silently
+   6.30 +  0.15 FAIL lines zsh really merged in r (got '0', want '31')
+   6.37 +  0.08 ok   -R o/r from an unrelated directory: denied
+   6.46 +  0.09 ok   -Ro/r from an unrelated directory: denied
+   6.56 +  0.10 ok   -R=o/r from an unrelated directory: denied
+   6.67 +  0.11 ok   --repo o/r from an unrelated directory: denied
+   6.75 +  0.08 ok   --repo=O/R from an unrelated directory: denied
+   6.85 +  0.10 ok   -sR o/r from an unrelated directory: denied
+   6.92 +  0.07 ok   -R github.com/o/r from an unrelated directory: denied
+   6.99 +  0.07 ok   -R https://github.com/o/r from an unrelated directory: denied
+   7.06 +  0.06 ok   -R git@github.com:o/r.git from an unrelated directory: denied
+   7.12 +  0.06 ok   gh -R before pr: denied
+   7.19 +  0.07 ok   a pull request URL: denied
+   7.28 +  0.10 ok   a URL beats the directory: denied
+   7.39 +  0.11 ok   GH_REPO in the hook's environment: denied
+   7.48 +  0.09 ok   an empty GH_REPO is none
+   7.56 +  0.09 ok   GH_REPO=o/r gh pr merge 5: denied
+   7.65 +  0.09 ok   env GH_REPO=o/r gh pr merge 5: denied
+   7.73 +  0.08 ok   export GH_REPO=o/r; gh pr merge 5: denied
+   7.84 +  0.11 ok   GH_REPO=o/r; export GH_REPO; gh pr merge 5: denied
+   7.90 +  0.07 ok   GH_REPO=o/r heavy 600 gh pr merge 5: denied
+   8.00 +  0.09 ok   GH_REPO=o/r bash -c 'gh pr merge 5': denied
+   8.07 +  0.08 ok   export GH_REPO=o/r && bash -c 'gh pr merge 5': denied
+   8.17 +  0.09 ok   gh pr merge 5 # GH_REPO=o/plain: denied
+   8.25 +  0.08 ok   (export GH_REPO=o/plain); gh pr merge 5: denied
+   8.36 +  0.11 ok   export GH_REPO=o/plain; unset GH_REPO; gh pr merge 5: denied
+   8.48 +  0.12 ok   export GH_REPO=o/plain; env -u GH_REPO gh pr merge 5: denied
+   8.56 +  0.08 ok   the session's GH_REPO, then unset GH_REPO; gh pr merge 5: denied
+   8.68 +  0.12 ok   the session's GH_REPO, then env -u GH_REPO gh pr merge 5: denied
+   8.77 +  0.09 ok   GH_REPO to a variable: denied
+   8.77 +  0.00 ok   ... asks for -R
+   8.85 +  0.09 ok   -R with the right commit from an unrelated directory: allowed, silently
+   8.92 +  0.07 ok   -R of a repository that is not opted in: allowed, silently
+   9.02 +  0.10 ok   a repository that is no literal: -R "$REPO": denied
+   9.02 +  0.00 ok   -R "$REPO": asks for a literal
+   9.14 +  0.12 ok   a repository that is no literal: -R o/$n: denied
+   9.14 +  0.00 ok   -R o/$n: asks for a literal
+   9.26 +  0.12 ok   a repository that is no literal: --repo=$(cat x): denied
+   9.26 +  0.00 ok   --repo=$(cat x): asks for a literal
+   9.34 +  0.08 ok   a repository that is no literal: -R nonsense: denied
+   9.34 +  0.00 ok   -R nonsense: asks for a literal
+   9.48 +  0.13 ok   a directory that is a variable: denied
+   9.55 +  0.08 ok   a directory that does not exist: denied
+   9.55 +  0.00 ok   ... and asks for a literal
+   9.63 +  0.08 ok   a variable directory with -R and the right commit: allowed, silently
+   9.71 +  0.07 ok   --auto, with the right commit: denied
+   9.71 +  0.00 ok   --auto: says why
+   9.78 +  0.07 ok   --auto=false: allowed, silently
+   9.85 +  0.07 ok   --disable-auto: allowed, silently
+   9.97 +  0.12 ok   two merges, both right: allowed, silently
+  10.09 +  0.13 ok   two merges, the second is not right: denied
+  10.19 +  0.10 ok   two merges, the first is not right: denied
+  10.30 +  0.11 ok   two merges, one of a repository that is not opted in: allowed, silently
+  10.36 +  0.06 ok   gate-pass run and the merge in one call: denied
+  10.36 +  0.00 ok   one call: says two
+  10.52 +  0.16 ok   gate-pass run by its path, then the merge: denied
+  10.58 +  0.07 ok   a repository that is not opted in: allowed, silently
+  10.66 +  0.07 ok   ... also with a commit: allowed, silently
+  10.72 +  0.06 ok   the file only on the local branch: allowed, silently
+  10.81 +  0.09 ok   the file only in the pull request's commit: denied
+  10.89 +  0.09 ok   a commit that deletes the file: denied
+  10.97 +  0.07 ok   the file not in the current checkout, but on origin: denied
+  11.03 +  0.06 ok   origin/HEAD unset: origin/main is read: denied
+  11.10 +  0.07 ok   no clone of the repository: allowed
+  11.10 +  0.00 ok   no clone: with a message
+  11.10 +  0.00 ok   no clone: names it
+  11.16 +  0.06 ok   no clone root: allowed
+  11.23 +  0.07 ok   gh api -X PUT repos/o/r/pulls/5/merge: denied
+  11.29 +  0.07 ok   gh api --method=PUT /repos/O/R/pulls/5/merge: denied
+  11.36 +  0.06 ok   gh api repos/{owner}/{repo}/pulls/5/merge -XPUT: denied
+  11.44 +  0.08 ok   gh api https://api.github.com/repos/o/r/pulls/5/merge -X put -f sha=e2e1f75b6a433ea94add93e546b2e75b11e92598: denied
+  11.50 +  0.07 ok   gh api -X PUT repos/o/r/pulls/$N/merge: denied
+  11.56 +  0.06 ok   gh api: asking whether it is merged: allowed, silently
+  11.62 +  0.06 ok   gh api: a repository that is not opted in: allowed, silently
+  11.68 +  0.06 ok   gh api: another endpoint: allowed, silently
+  11.77 +  0.08 ok   gh api, a variable repository: gh api -X PUT repos/o/$r/pulls/5/merge: denied
+  11.77 +  0.00 ok   gh api -X PUT repos/o/$r/pulls/5/merge: asks for a literal
+  11.86 +  0.09 ok   gh api, a variable repository: gh api -X PUT "repos/$REPO/pulls/5/merge": denied
+  11.86 +  0.00 ok   gh api -X PUT "repos/$REPO/pulls/5/merge": asks for a literal
+  11.93 +  0.08 ok   gh api, a variable repository: gh api -X PUT "repos/$(cat x)/pulls/5/merge": denied
+  11.93 +  0.00 ok   gh api -X PUT "repos/$(cat x)/pulls/5/merge": asks for a literal
+  12.03 +  0.10 ok   gh api, a variable repository: gh api -X PUT repos/${REPO}/pulls/$N/merge: denied
+  12.03 +  0.00 ok   gh api -X PUT repos/${REPO}/pulls/$N/merge: asks for a literal
+  12.12 +  0.09 ok   graphql mergePullRequest: denied
+  12.12 +  0.00 ok   graphql: says to use gh pr merge
+  12.21 +  0.09 ok   graphql mergePullRequest after a cd: denied
+  12.30 +  0.10 ok   graphql that names the repository: denied
+  12.39 +  0.09 ok   graphql mergePullRequest names no repository: denied from any directory: denied
+  12.45 +  0.06 ok   a graphql query that merges nothing: allowed, silently
+  12.51 +  0.06 ok   another endpoint that only names the mutation: allowed, silently
+  12.62 +  0.11 ok   bash -c with a variable: denied
+  12.62 +  0.00 ok   cannot be read: says so
+  12.70 +  0.08 ok   eval with a variable: denied
+  12.78 +  0.08 ok   an unbalanced quote: denied
+  12.85 +  0.07 ok   naming an opted-in repository from elsewhere: denied
+  12.95 +  0.10 ok   the same from a clone that is not opted in: denied
+  13.00 +  0.05 ok   a git merge that cannot be read: allowed, silently
+  13.04 +  0.04 ok   eval and a git merge, no gh: allowed, silently
+  13.09 +  0.05 ok   eval beside a word that only starts with merge: allowed, silently
+  13.17 +  0.08 ok   gh and the word merge beside what cannot be read: denied
+  13.26 +  0.08 ok   a command name that is a variable: denied
+  13.33 +  0.07 ok   ... that is the only gh in the line: denied
+  13.41 +  0.08 ok   a shell that reads its script from a pipe: denied
+  13.49 +  0.07 ok   ... also from a clone that is not opted in: denied
+  13.55 +  0.06 ok   from plain, stays allowed: gh pr merge 5: allowed, silently
+  13.62 +  0.07 ok   from plain, stays allowed: gh pr merge 5 --squash: allowed, silently
+  13.69 +  0.07 ok   from plain, stays allowed: cd ../plain && gh pr merge 5: allowed, silently
+  13.75 +  0.06 ok   from plain, stays allowed: gh pr merge 5 -R o/plain: allowed, silently
+  13.81 +  0.07 ok   from plain, stays allowed: git merge origin/main: allowed, silently
+  13.89 +  0.07 ok   from plain, stays allowed: git commit -qm "then gh pr merge 5": allowed, silently
+  13.95 +  0.06 ok   from plain, stays allowed: grep -rn "gh pr merge" .: allowed, silently
+  14.00 +  0.05 ok   from plain, stays allowed: gh pr view 5 --json mergeable: allowed, silently
+  14.08 +  0.08 ok   nothing opted in: cd - && gh pr merge 5
+  14.16 +  0.08 ok   nothing opted in: popd; gh pr merge 5
+  14.22 +  0.06 ok   nothing opted in: git worktree add ../new && cd ../new && gh pr merge 5
+  14.28 +  0.06 ok   nothing opted in: cd "$D" && gh pr merge 5
+  14.34 +  0.06 ok   nothing opted in: gh pr merge 5 -R $REPO
+  14.41 +  0.07 ok   nothing opted in: gh api -X PUT repos/$REPO/pulls/5/merge
+  14.48 +  0.07 ok   nothing opted in: bash -c "gh pr merge $PR"
+  14.54 +  0.07 ok   nothing opted in: $GH pr merge 5
+  14.60 +  0.06 ok   nothing opted in: gh api graphql -f query="mutation { mergePullRequest }"
+  14.67 +  0.07 ok   nothing opted in: GH_REPO=o/x gh pr merge 5
+  14.72 +  0.05 ok   nothing opted in: true; cd /tmp; gh pr merge 5
+  14.79 +  0.06 ok   the current clone opted in: a variable repository is denied
+  14.87 +  0.08 ok   opted in only in the commit: a variable repository is denied
+  14.92 +  0.05 ok   the current clone opted in: an unknown directory is denied
+  14.94 +  0.02 ok   broken JSON: allowed
+  14.96 +  0.02 ok   no command: allowed
+  14.99 +  0.03 ok   a crash before a merge is recognised: allowed
+  15.05 +  0.06 ok   a crash after a merge is recognised: denied
+  15.05 +  0.00 ok   a crash: says so
+  15.10 +  0.05 ok   git exits 69: denied
+  15.11 +  0.00 ok   git exits 69: says so
+  20.16 +  5.05 ok   git hangs: denied
+  20.16 +  0.00 ok   git hangs: cut at its own limit
+  20.25 +  0.09 ok   a broken global gitconfig: denied
+  20.25 +  0.00 ok   ... as not checked
+  20.31 +  0.06 ok   ... also from a subdirectory
+  20.39 +  0.08 ok   ... a directory that is no repository stays allowed
+  20.39 +  0.00 ok   ... with its note
+  20.45 +  0.06 ok   dubious ownership: denied
+  20.53 +  0.08 ok   an unreadable .git/config here: denied
+  20.60 +  0.07 ok   an unreadable .git/config of a clone looked for: denied
+  20.60 +  0.00 ok   ... says which
+  20.74 +  0.14 ok   three merges that name no repository ask what one asks
+  20.74 +  0.00 ok   ... which is something
+  20.81 +  0.07 ok   no gate-pass beside it: denied
+  20.81 +  0.00 256 passed, 1 failed

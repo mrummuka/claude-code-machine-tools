@@ -1,0 +1,230 @@
+   0.31 +  0.31 FAIL healthy: exit 0 (got '1/', want '0/')
+   0.31 +  0.00 ok   healthy: the guard is ON
+   0.31 +  0.00 FAIL healthy: nothing needs attention (no 'nothing needs attention' in: heavy doctor: the guard is ON (observe mode)
+   0.31 +  0.00   [ok]    install    all 7 links point into this checkout
+   0.31 +  0.00   [ok]    plugin     heavy-guard@machine-tools 0.1.0 is installed and enabled (user scope); a session started before this has not loaded it
+   0.31 +  0.00   [ok]    guard      mode observe (default; no guard.conf)
+   0.31 +  0.00   [ok]    log        decisions: 1 file, 80 B, last write 9 min ago; calls: 1 file, 116 B, last write 9 min ago
+   0.31 +  0.00   [ok]    heartbeat  1 session with shell calls since 24 h ago, every one has guard records
+   0.31 +  0.00   [warn]  probes     failing: load (the load gate is off), pressure (the pressure gate is off), memory (the memory gate is off), swap (the swap gate is off), thermal (the thermal gate is off), power (the battery policy is off), lowpower (low power mode is ignored); none reads, the machine is treated as busy; holding new jobs now: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+   0.31 +  0.00             load ?; memory in use ? (kernel free level ?, ? available); swap ?, swap-outs no rate (it needs two readings; the snapshot of a running heavy has one)
+   0.31 +  0.00             thermal ?; power ?, low power mode ?
+   0.31 +  0.00 needs attention: 1 of 6 checks)
+   0.31 +  0.00 FAIL healthy: the probes line reads the snapshot (no '[ok]    probes     load, memory pressure, memory, swap, thermal, power and low power mode all read; no gate is holding new jobs' in: heavy doctor: the guard is ON (observe mode)
+   0.31 +  0.00   [ok]    install    all 7 links point into this checkout
+   0.31 +  0.00   [ok]    plugin     heavy-guard@machine-tools 0.1.0 is installed and enabled (user scope); a session started before this has not loaded it
+   0.31 +  0.00   [ok]    guard      mode observe (default; no guard.conf)
+   0.31 +  0.00   [ok]    log        decisions: 1 file, 80 B, last write 9 min ago; calls: 1 file, 116 B, last write 9 min ago
+   0.31 +  0.00   [ok]    heartbeat  1 session with shell calls since 24 h ago, every one has guard records
+   0.31 +  0.00   [warn]  probes     failing: load (the load gate is off), pressure (the pressure gate is off), memory (the memory gate is off), swap (the swap gate is off), thermal (the thermal gate is off), power (the battery policy is off), lowpower (low power mode is ignored); none reads, the machine is treated as busy; holding new jobs now: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+   0.31 +  0.00             load ?; memory in use ? (kernel free level ?, ? available); swap ?, swap-outs no rate (it needs two readings; the snapshot of a running heavy has one)
+   0.31 +  0.00             thermal ?; power ?, low power mode ?
+   0.31 +  0.00 needs attention: 1 of 6 checks)
+   0.31 +  0.00 FAIL golden healthy differs
+   0.32 +  0.00 7,10c7,10
+   0.32 +  0.00 <   [warn]  probes     failing: load (the load gate is off), pressure (the pressure gate is off), memory (the memory gate is off), swap (the swap gate is off), thermal (the thermal gate is off), power (the battery policy is off), lowpower (low power mode is ignored); none reads, the machine is treated as busy; holding new jobs now: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+   0.32 +  0.00 <             load ?; memory in use ? (kernel free level ?, ? available); swap ?, swap-outs no rate (it needs two readings; the snapshot of a running heavy has one)
+   0.32 +  0.00 <             thermal ?; power ?, low power mode ?
+   0.32 +  0.00 < needs attention: 1 of 6 checks
+   0.32 +  0.00 ---
+   0.32 +  0.00 >   [ok]    probes     load, memory pressure, memory, swap, thermal, power and low power mode all read; no gate is holding new jobs
+   0.32 +  0.00 >             load 1.0 1.0 1.0; memory in use 50.0% (kernel free level 50%, 0.0 GB available); swap 0.01 GB, swap-outs 0 a second
+   0.32 +  0.00 >             thermal nominal (0); power ac 80%, low power mode off
+   0.32 +  0.00 > nothing needs attention
+   0.39 +  0.07 FAIL healthy --json: valid, ok true, guard_on true, 6 checks (got 'bad,on,6,install', want 'ok,on,6,install')
+   0.39 +  0.00 FAIL healthy --json: exit 0 (got '1', want '0')
+   0.76 +  0.38 ok   guard not linked: exit 1
+   0.77 +  0.00 ok   guard not linked: fail, and what it means
+   0.77 +  0.00 ok   guard not linked: the verdict is OFF, not ON
+   0.85 +  0.08 ok   guard not linked: --json guard_on is false
+   1.09 +  0.24 ok   heavy-guard a dangling link: the verdict is OFF too
+   1.31 +  0.23 FAIL golden guard_missing differs
+   1.32 +  0.00 8,11c8,11
+   1.32 +  0.00 <   [warn]  probes     failing: load (the load gate is off), pressure (the pressure gate is off), memory (the memory gate is off), swap (the swap gate is off), thermal (the thermal gate is off), power (the battery policy is off), lowpower (low power mode is ignored); none reads, the machine is treated as busy; holding new jobs now: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+   1.32 +  0.00 <             load ?; memory in use ? (kernel free level ?, ? available); swap ?, swap-outs no rate (it needs two readings; the snapshot of a running heavy has one)
+   1.32 +  0.00 <             thermal ?; power ?, low power mode ?
+   1.32 +  0.00 < needs attention: 2 of 6 checks
+   1.32 +  0.00 ---
+   1.32 +  0.00 >   [ok]    probes     load, memory pressure, memory, swap, thermal, power and low power mode all read; no gate is holding new jobs
+   1.32 +  0.00 >             load 1.0 1.0 1.0; memory in use 50.0% (kernel free level 50%, 0.0 GB available); swap 0.01 GB, swap-outs 0 a second
+   1.32 +  0.00 >             thermal nominal (0); power ac 80%, low power mode off
+   1.32 +  0.00 > needs attention: 1 of 6 checks
+   1.52 +  0.20 ok   mine not linked: attention (warn), exit 1
+   1.52 +  0.00 ok   mine not linked: a warn
+   1.73 +  0.21 ok   a dangling link: shown as broken, with where it points
+   1.79 +  0.06 ok   a link to another file: shown with where it points
+   2.12 +  0.32 ok   a linked tool that is not executable: shown
+   2.12 +  0.00 ok   a linked tool that is not executable: exit 1
+   2.37 +  0.25 FAIL plugin not installed: exit 0 (it is opt-in), the guard is OFF (got '1/1', want '0/1')
+   2.37 +  0.00 ok   plugin not installed: says how, as information
+   2.38 +  0.01 FAIL golden plugin_missing differs
+   2.38 +  0.00 7,10c7,10
+   2.38 +  0.00 <   [warn]  probes     failing: load (the load gate is off), pressure (the pressure gate is off), memory (the memory gate is off), swap (the swap gate is off), thermal (the thermal gate is off), power (the battery policy is off), lowpower (low power mode is ignored); none reads, the machine is treated as busy; holding new jobs now: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+   2.38 +  0.00 <             load ?; memory in use ? (kernel free level ?, ? available); swap ?, swap-outs no rate (it needs two readings; the snapshot of a running heavy has one)
+   2.38 +  0.00 <             thermal ?; power ?, low power mode ?
+   2.38 +  0.00 < needs attention: 1 of 6 checks
+   2.38 +  0.00 ---
+   2.38 +  0.00 >   [ok]    probes     load, memory pressure, memory, swap, thermal, power and low power mode all read; no gate is holding new jobs
+   2.38 +  0.00 >             load 1.0 1.0 1.0; memory in use 50.0% (kernel free level 50%, 0.0 GB available); swap 0.01 GB, swap-outs 0 a second
+   2.38 +  0.00 >             thermal nominal (0); power ac 80%, low power mode off
+   2.38 +  0.00 > nothing needs attention
+   2.57 +  0.19 ok   plugin disabled: exit 1
+   2.57 +  0.00 ok   plugin disabled: how to enable
+   2.57 +  0.00 FAIL golden plugin_disabled differs
+   2.58 +  0.00 7,10c7,10
+   2.58 +  0.00 <   [warn]  probes     failing: load (the load gate is off), pressure (the pressure gate is off), memory (the memory gate is off), swap (the swap gate is off), thermal (the thermal gate is off), power (the battery policy is off), lowpower (low power mode is ignored); none reads, the machine is treated as busy; holding new jobs now: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+   2.58 +  0.00 <             load ?; memory in use ? (kernel free level ?, ? available); swap ?, swap-outs no rate (it needs two readings; the snapshot of a running heavy has one)
+   2.58 +  0.00 <             thermal ?; power ?, low power mode ?
+   2.58 +  0.00 < needs attention: 2 of 6 checks
+   2.58 +  0.00 ---
+   2.58 +  0.00 >   [ok]    probes     load, memory pressure, memory, swap, thermal, power and low power mode all read; no gate is holding new jobs
+   2.58 +  0.00 >             load 1.0 1.0 1.0; memory in use 50.0% (kernel free level 50%, 0.0 GB available); swap 0.01 GB, swap-outs 0 a second
+   2.58 +  0.00 >             thermal nominal (0); power ac 80%, low power mode off
+   2.58 +  0.00 > needs attention: 1 of 6 checks
+   2.81 +  0.23 ok   plugin at another version than the checkout: exit 1, the verdict stays ON (the hooks are wiring only)
+   2.88 +  0.07 ok   stale plugin: --json guard_on is true
+   2.93 +  0.05 ok   stale plugin: says what differs and that it may not matter
+   2.93 +  0.00 ok   stale plugin: the check that settles it
+   3.23 +  0.30 ok   a plugin read from a folder (readFromFolder): that folder's version is the one compared
+   3.41 +  0.19 ok   plugin hook script not executable: exit 1
+   3.41 +  0.00 ok   plugin hook script not executable: a fail
+   3.64 +  0.23 FAIL unreadable plugins file: unknown, with the reason, and no attention (got '1', want '0')
+   3.64 +  0.00 ok   unreadable plugins file: the reason
+   3.86 +  0.22 ok   a plugins file of another shape: unknown, with the version
+   4.11 +  0.25 ok   no Claude configuration directory: unknown
+   4.11 +  0.00 ok   no Claude configuration directory: the other checks still run
+   4.34 +  0.23 ok   installed but no enabled flag: unknown, not a guess
+   4.54 +  0.20 ok   mode off: exit 1
+   4.54 +  0.00 ok   mode off: the verdict
+   4.54 +  0.00 ok   mode off: when it was switched
+   4.54 +  0.00 ok   mode off: the heartbeat is not checked
+   4.54 +  0.00 FAIL golden mode_off differs
+   4.54 +  0.00 7,10c7,10
+   4.54 +  0.00 <   [warn]  probes     failing: load (the load gate is off), pressure (the pressure gate is off), memory (the memory gate is off), swap (the swap gate is off), thermal (the thermal gate is off), power (the battery policy is off), lowpower (low power mode is ignored); none reads, the machine is treated as busy; holding new jobs now: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+   4.54 +  0.00 <             load ?; memory in use ? (kernel free level ?, ? available); swap ?, swap-outs no rate (it needs two readings; the snapshot of a running heavy has one)
+   4.54 +  0.00 <             thermal ?; power ?, low power mode ?
+   4.54 +  0.00 < needs attention: 2 of 6 checks
+   4.54 +  0.00 ---
+   4.54 +  0.00 >   [ok]    probes     load, memory pressure, memory, swap, thermal, power and low power mode all read; no gate is holding new jobs
+   4.54 +  0.00 >             load 1.0 1.0 1.0; memory in use 50.0% (kernel free level 50%, 0.0 GB available); swap 0.01 GB, swap-outs 0 a second
+   4.54 +  0.00 >             thermal nominal (0); power ac 80%, low power mode off
+   4.54 +  0.00 > needs attention: 1 of 6 checks
+   4.73 +  0.19 ok   mode off with no record of the switch: said
+   4.95 +  0.22 ok   a mode the guard does not know: exit 1
+   4.95 +  0.00 ok   a mode the guard does not know: treated as observe, said
+   5.15 +  0.21 ok   HEAVY_GUARD_MODE set: exit 1
+   5.15 +  0.00 ok   HEAVY_GUARD_MODE set: said, with what it overrides
+   5.15 +  0.00 FAIL golden env_override differs
+   5.16 +  0.00 7,10c7,10
+   5.16 +  0.00 <   [warn]  probes     failing: load (the load gate is off), pressure (the pressure gate is off), memory (the memory gate is off), swap (the swap gate is off), thermal (the thermal gate is off), power (the battery policy is off), lowpower (low power mode is ignored); none reads, the machine is treated as busy; holding new jobs now: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+   5.16 +  0.00 <             load ?; memory in use ? (kernel free level ?, ? available); swap ?, swap-outs no rate (it needs two readings; the snapshot of a running heavy has one)
+   5.16 +  0.00 <             thermal ?; power ?, low power mode ?
+   5.16 +  0.00 < needs attention: 2 of 6 checks
+   5.16 +  0.00 ---
+   5.16 +  0.00 >   [ok]    probes     load, memory pressure, memory, swap, thermal, power and low power mode all read; no gate is holding new jobs
+   5.16 +  0.00 >             load 1.0 1.0 1.0; memory in use 50.0% (kernel free level 50%, 0.0 GB available); swap 0.01 GB, swap-outs 0 a second
+   5.16 +  0.00 >             thermal nominal (0); power ac 80%, low power mode off
+   5.16 +  0.00 > needs attention: 1 of 6 checks
+   5.37 +  0.21 ok   HEAVY_LIB set: exit 1
+   5.37 +  0.00 ok   HEAVY_LIB set: said
+   5.57 +  0.21 ok   log unwritable: exit 1
+   5.57 +  0.00 ok   log unwritable: a fail, records are dropped
+   5.57 +  0.00 ok   log unwritable: why
+   5.58 +  0.00 FAIL golden log_unwritable differs
+   5.58 +  0.00 7,10c7,10
+   5.58 +  0.00 <   [warn]  probes     failing: load (the load gate is off), pressure (the pressure gate is off), memory (the memory gate is off), swap (the swap gate is off), thermal (the thermal gate is off), power (the battery policy is off), lowpower (low power mode is ignored); none reads, the machine is treated as busy; holding new jobs now: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+   5.58 +  0.00 <             load ?; memory in use ? (kernel free level ?, ? available); swap ?, swap-outs no rate (it needs two readings; the snapshot of a running heavy has one)
+   5.58 +  0.00 <             thermal ?; power ?, low power mode ?
+   5.58 +  0.00 < needs attention: 2 of 6 checks
+   5.58 +  0.00 ---
+   5.58 +  0.00 >   [ok]    probes     load, memory pressure, memory, swap, thermal, power and low power mode all read; no gate is holding new jobs
+   5.58 +  0.00 >             load 1.0 1.0 1.0; memory in use 50.0% (kernel free level 50%, 0.0 GB available); swap 0.01 GB, swap-outs 0 a second
+   5.58 +  0.00 >             thermal nominal (0); power ac 80%, low power mode off
+   5.58 +  0.00 > needs attention: 1 of 6 checks
+   5.77 +  0.19 ok   log permissions: the state directory
+   5.77 +  0.00 ok   log permissions: a file
+   5.98 +  0.22 ok   guard errors: exit 1
+   5.98 +  0.00 ok   guard errors: count, last time and stage
+   5.98 +  0.00 ok   guard errors: the text of an error is not repeated
+   6.18 +  0.19 FAIL a guard error older than 3 days: not counted (got '1', want '0')
+   6.37 +  0.19 ok   a damaged log line: said
+   6.58 +  0.21 ok   no state directory yet: information
+   6.76 +  0.18 FAIL no state directory and no sessions: exit 0 (got '1', want '0')
+   6.94 +  0.18 ok   log generations are counted
+   7.17 +  0.23 ok   heartbeat gap: exit 1
+   7.17 +  0.00 ok   heartbeat gap: counts
+   7.17 +  0.00 ok   heartbeat gap: the session, its calls and where
+   7.17 +  0.00 ok   heartbeat gap: the cause, from the working directory's settings
+   7.18 +  0.00 FAIL golden heartbeat_gap differs
+   7.18 +  0.00 8,11c8,11
+   7.18 +  0.00 <   [warn]  probes     failing: load (the load gate is off), pressure (the pressure gate is off), memory (the memory gate is off), swap (the swap gate is off), thermal (the thermal gate is off), power (the battery policy is off), lowpower (low power mode is ignored); none reads, the machine is treated as busy; holding new jobs now: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+   7.18 +  0.00 <             load ?; memory in use ? (kernel free level ?, ? available); swap ?, swap-outs no rate (it needs two readings; the snapshot of a running heavy has one)
+   7.18 +  0.00 <             thermal ?; power ?, low power mode ?
+   7.18 +  0.00 < needs attention: 2 of 6 checks
+   7.18 +  0.00 ---
+   7.18 +  0.00 >   [ok]    probes     load, memory pressure, memory, swap, thermal, power and low power mode all read; no gate is holding new jobs
+   7.18 +  0.00 >             load 1.0 1.0 1.0; memory in use 50.0% (kernel free level 50%, 0.0 GB available); swap 0.01 GB, swap-outs 0 a second
+   7.18 +  0.00 >             thermal nominal (0); power ac 80%, low power mode off
+   7.18 +  0.00 > needs attention: 1 of 6 checks
+   7.26 +  0.09 ok   heartbeat --json: the silent session and its cause
+   7.50 +  0.24 ok   heartbeat gap: a project that disables the plugin is named
+   7.75 +  0.25 ok   heartbeat gap: a parent directory's settings count
+   7.99 +  0.24 ok   heartbeat gap with no settings cause: says so
+   8.24 +  0.25 FAIL a session that began before the plugin was installed: not a gap (got '1', want '0')
+   8.24 +  0.00 ok   a session that began before the plugin was installed: said
+   8.46 +  0.22 ok   heartbeat gap: the user settings' disableAllHooks is named
+   8.69 +  0.23 FAIL a session with only a call.start record is heard (got '1', want '0')
+   8.93 +  0.24 FAIL calls from before the plugin was installed are not counted, even when the transcript has no start time (got '1', want '0')
+   9.15 +  0.22 FAIL shell calls older than the window: not a gap (got '1', want '0')
+   9.34 +  0.19 ok   heavy's own job records without guard records: a gap, with that source
+   9.56 +  0.22 FAIL a session with only a guard.pass record is heard (got '1', want '0')
+   9.77 +  0.21 FAIL a transcript that is not JSON: skipped without failing (got '1', want '0')
+  10.01 +  0.24 FAIL --since 30m: older calls are outside the window (got '1', want '0')
+  10.05 +  0.04 ok   --since with a bad value: exit 2
+  10.09 +  0.04 ok   an unknown argument: exit 2
+  10.31 +  0.22 FAIL a session the guard has heard from in an older generation is heard (got '1', want '0')
+  10.52 +  0.22 FAIL a pre-install session that ran heavy jobs after the install is not a gap (got '1', want '0')
+  10.52 +  0.00 ok   ... and the count line says so, consistently
+  10.75 +  0.22 ok   HEAVY_GUARD_MODE=off in the environment: the verdict names the environment, not guard.conf
+  10.75 +  0.00 ok   ... and does not blame guard.conf
+  10.94 +  0.19 ok   HEAVY_GUARD_BIN set: exit 1
+  10.94 +  0.00 ok   HEAVY_GUARD_BIN set: said, the hook runs another guard
+  11.27 +  0.33 ok   install.sh from a symlinked checkout path and a symlinked HOME: --check passes
+  11.27 +  0.00 ok   ... and doctor agrees: every link points into this checkout
+  11.32 +  0.05 ok   a link written through a symlinked path to the same file is the same link
+  11.38 +  0.06 ok   ... and install.sh --check agrees
+  11.71 +  0.33 ok   a cwd with escape sequences and a newline: no control character in the report
+  11.71 +  0.00 ok   ... shown escaped
+  11.72 +  0.01 ok   ... the report is the same number of lines as without it
+  11.72 +  0.00 ok   ... and --json parses, with no raw control character in a string
+  11.74 +  0.02 ok   ... and in --json the working directory is the escaped text too
+  11.96 +  0.22 ok   a name from Claude Code's files with an escape sequence: no control character in the report
+  12.16 +  0.20 ok   a heavy-jobs gap in ~/proj: the settings file there is named
+  12.36 +  0.20 ok   a mode line the guard cannot read: exit 1
+  12.36 +  0.00 ok   ... said, and that it is treated as observe
+  12.57 +  0.21 ok   --json: state_dir is ~-relative when under HOME
+  12.79 +  0.22 ok   --json: a state_dir under HOME is shown as ~/...
+  13.58 +  0.80 ok   unit_transcript.pl (the transcript scan gives what a full decode gives, and is fast): 12 passed, 0 failed
+  13.96 +  0.38 FAIL doctor changes nothing in the fixture (no file made, none touched, none rewritten) (got '48e887198d44a20c7be5c048bd6d89d45cda1e01', want 'e9ba96e95ad61f46949550f709b4849e12de7cf0')
+  13.96 +  0.00 ok   no file was made in the fixture's home outside its own tree
+  14.22 +  0.26 ok   no command text in the report
+  14.23 +  0.00 ok   no command text in --json
+  14.23 +  0.00 ok   no token in the report
+  14.23 +  0.00 ok   no token in --json
+  14.23 +  0.00 ok   no home path of the fixture is spelled out (it is ~)
+  14.23 +  0.00 ok   paths in the report are the state directory, the checkout, the Claude directory's files or ~/ ones
+  14.44 +  0.21 ok   guard.conf a FIFO: doctor ends (not 142), exit 1
+  14.44 +  0.00 ok   guard.conf a FIFO: said, treated as observe
+  14.63 +  0.19 FAIL installed_plugins.json a FIFO: doctor ends, exit 0 (unknown is not attention) (got '1', want '0')
+  14.63 +  0.00 ok   installed_plugins.json a FIFO: unknown, with the reason
+  14.84 +  0.21 ok   settings.json a FIFO: doctor ends
+  14.84 +  0.00 ok   settings.json a FIFO: unknown, not a guess
+  15.06 +  0.22 ok   plugin.json of the folder a FIFO: doctor ends
+  15.29 +  0.24 ok   a project's settings.json a FIFO: doctor ends, the gap is still reported
+  16.48 +  1.19 ok   a doctor that hangs: ends after its own alarm (1 s), not the test's (12 s)
+  16.48 +  0.00 ok   a doctor that hangs: ends by its own alarm (not 142), exit 1
+  16.48 +  0.00 ok   ... says it timed out, and on what
+  16.48 +  0.00 ok   ... without a stack trace
+  17.55 +  1.06 ok   ... and with --json the answer is JSON with ok false and the error
+  17.55 +  0.00 ok   bin/heavy requires Heavy::Doctor once, inside the doctor branch
+  17.55 +  0.00 103 passed, 28 failed

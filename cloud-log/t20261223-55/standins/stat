@@ -1,0 +1,6 @@
+#!/bin/bash
+# stand-in: BSD `stat -f %Lp FILE`, everything else to GNU stat
+if [ "$1" = -f ] && [ "$2" = %Lp ]; then shift 2; exec "$STANDIN/real-stat" -c %a "$@"; fi
+if [ "$1" = -f ] && [ "$2" = '%N %m %z %Lp' ]; then shift 2; exec "$STANDIN/real-stat" -c '%n %Y %s %a' "$@"; fi
+if [ "$1" = -f ]; then echo "stand-in stat: unhandled $*" >&2; fi
+exec "$STANDIN/real-stat" "$@"

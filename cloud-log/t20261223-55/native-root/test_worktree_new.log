@@ -1,0 +1,127 @@
+   0.01 +  0.01 ok   no argument exits 2
+   0.02 +  0.01 ok   an unknown option exits 2
+   0.02 +  0.01 ok   one argument exits 2
+   0.03 +  0.01 ok   four arguments exit 2
+   0.03 +  0.01 ok   --link with two directories exits 2
+   0.27 +  0.23 ok   link: exit 0
+   0.27 +  0.00 ok   .venv is a link to the main checkout's .venv
+   0.27 +  0.00 ok   node_modules is a link to the main checkout's
+   0.28 +  0.01 ok   one decision line per directory, each says linked (and a note: the repo does not ignore a link)
+   0.28 +  0.00 ok   .env is not linked
+   0.41 +  0.12 ok   the main checkout, .git included, is byte-unchanged
+   0.42 +  0.02 ok   a second run keeps both and exits 0
+   0.43 +  0.00 ok   the second run left the links as they were
+   0.44 +  0.02 ok   no directory: the current one
+   0.46 +  0.02 ok   a subdirectory of the worktree: its work tree is the target
+   0.47 +  0.01 ok   a caller's GIT_DIR / GIT_WORK_TREE does not redirect it
+   0.52 +  0.05 ok   differing requirements.txt: .venv not linked, the line names the file
+   0.52 +  0.00 ok   a differing .venv manifest does not hold node_modules back; exit 0
+   0.53 +  0.00 ok   it is one line for the .venv decision
+   0.57 +  0.05 ok   differing package-lock.json: node_modules not linked, names the file and npm ci
+   0.62 +  0.05 ok   differing package.json: node_modules not linked
+   0.67 +  0.05 ok   a requirements*.txt only the worktree has counts as differing
+   0.72 +  0.05 ok   a requirements*.txt only the main checkout has counts as differing
+   0.78 +  0.06 ok   a uv.lock the main checkout lacks: differing, the command is uv sync
+   0.83 +  0.05 ok   a pyproject.toml the main checkout lacks: differing
+   0.87 +  0.05 ok   a pnpm-lock.yaml the main checkout lacks: differing, the command is pnpm
+   0.92 +  0.05 ok   a yarn.lock the main checkout lacks: differing, the command is yarn
+   0.98 +  0.05 ok   a poetry.lock the main checkout lacks: .venv not linked, names it and the command (poetry install)
+   1.03 +  0.05 ok   a Pipfile.lock the main checkout lacks: .venv not linked, names it and the command (pipenv sync)
+   1.08 +  0.05 ok   a .python-version the main checkout lacks: .venv not linked, names it and the command (python3 -m venv)
+   1.12 +  0.05 ok   a bun.lock the main checkout lacks: node_modules not linked, names it and the command (bun install)
+   1.17 +  0.05 ok   a bun.lockb the main checkout lacks: node_modules not linked, names it and the command (bun install)
+   1.23 +  0.05 ok   a npm-shrinkwrap.json the main checkout lacks: node_modules not linked, names it and the command (npm ci)
+   1.28 +  0.05 ok   a .nvmrc the main checkout lacks: node_modules not linked, names it and the command (npm ci)
+   1.32 +  0.05 ok   the main checkout's uncommitted edit makes the manifests differ
+   1.39 +  0.06 ok   the worktree's uncommitted edit makes the manifests differ
+   1.45 +  0.06 ok   the same extra manifest on both sides: linked
+   1.55 +  0.11 ok   an editable .pth line into the main checkout: .venv not linked, names the file, gives the build command, exit 0
+   1.55 +  0.00 ok   an editable .venv does not hold node_modules back
+   1.66 +  0.10 ok   a .pth with comments, an import line, a path elsewhere and a path inside .venv itself: linked
+   1.76 +  0.11 ok   an __editable__ finder mapping into the main checkout: not linked, names it
+   1.88 +  0.11 ok   a direct_url.json with editable true and a url in the main checkout: not linked
+   1.99 +  0.11 ok   direct_url.json: not editable, editable elsewhere, a download: linked
+   2.10 +  0.11 ok   a percent-encoded url (a path with a space) is decoded before it is compared
+   2.21 +  0.11 ok   node_modules/lib -> ../packages/lib (a workspace link into the main checkout): not linked, names the link, gives the build command, exit 0
+   2.21 +  0.00 ok   a workspace link does not hold .venv back
+   2.32 +  0.11 ok   a scoped package link (node_modules/@s/lib) is found too
+   2.43 +  0.11 ok   links inside node_modules, dangling ones and ones leading outside the main checkout do not count: linked
+   2.53 +  0.10 ok   an absolute link into the main checkout is found
+   2.57 +  0.03 ok   an existing .venv is kept, with its content, and nothing is linked into it
+   2.57 +  0.00 ok   a dangling node_modules link is kept, not replaced
+   2.61 +  0.04 ok   a file named node_modules is kept
+   2.82 +  0.21 ok   no .venv in main: not linked, says so, exit 0, nothing created
+   2.82 +  0.00 ok   a dangling node_modules link in main counts as none
+   2.95 +  0.13 ok   the main checkout is byte-unchanged
+   3.07 +  0.12 FAIL an unwritable worktree: exit 1, not linked, says which
+   3.08 +  0.01 ok   after the cause is gone, the same run links and exits 0
+   3.10 +  0.02 ok   the main checkout itself: nothing linked into it, exit 0, says so
+   3.12 +  0.01 ok   a directory outside any repository: exit 1
+   3.13 +  0.01 ok   a missing directory: exit 1
+   3.17 +  0.05 ok   a worktree of a bare repository (no main checkout): exit 1, says so
+   3.28 +  0.11 ok   a '.venv/' pattern does not match a link: a note, once for each link, saying why
+   3.39 +  0.11 ok   a repo with no .gitignore at all: the note says so
+   3.44 +  0.05 ok   a '.venv' pattern ignores the link: no note
+   3.69 +  0.25 ok   new: exit 0
+   3.70 +  0.00 ok   new: the worktree is at worktrees/<repo>/<name>
+   3.70 +  0.01 ok   new: a NEW branch <name>, from origin's main fetched just now
+   3.70 +  0.00 ok   new: the branch tracks nothing (a plain push cannot go to main)
+   3.70 +  0.00 ok   new: the dependency directories are linked
+   3.70 +  0.00 ok   new: .env is not linked
+   3.73 +  0.02 ok   new: the main checkout's files, untracked ones included, are unchanged
+   3.73 +  0.00 ok   new: git lists the worktree
+   3.92 +  0.18 ok   new: the default ref is origin's default branch (trunk), not a fixed name
+   4.07 +  0.15 ok   new: no origin/HEAD: falls back to origin/main
+   4.11 +  0.04 FAIL new: an explicit ref (a tag) is the base
+   4.20 +  0.09 ok   new: an explicit commit is the base
+   4.29 +  0.09 ok   new: <repo> as a path to the main checkout uses the repo's name for the layout
+   4.36 +  0.07 ok   new: a checkout outside WORKTREE_GITS by path: worktree under WORKTREE_GITS/worktrees/<its name>
+   4.45 +  0.09 ok   new: <repo> as a path inside a linked worktree resolves to the main checkout
+   4.56 +  0.11 ok   an existing branch: exit 1, names the branch, no worktree, the branch unchanged
+   4.59 +  0.02 ok   an existing EMPTY directory is not reused: exit 1, no branch
+   4.61 +  0.02 ok   an existing directory with files: exit 1, files untouched, no branch
+   4.63 +  0.02 ok   a dangling link at the path: exit 1, link kept, no branch
+   4.69 +  0.06 ok   an unknown ref: exit 1, says so, nothing created
+   4.73 +  0.04 ok   a ref that looks like an option: refused, nothing created
+   4.74 +  0.01 ok   an unknown repo: exit 1, says so
+   4.77 +  0.03 ok   the name 'a/b' is refused with exit 2, nothing created
+   4.81 +  0.04 ok   the name '-x' is refused with exit 2, nothing created
+   4.84 +  0.04 ok   the name '..' is refused with exit 2, nothing created
+   4.88 +  0.03 ok   the name '.hid' is refused with exit 2, nothing created
+   4.91 +  0.03 ok   the name 'sp ace' is refused with exit 2, nothing created
+   4.95 +  0.03 ok   the name 'a..b' is refused with exit 2, nothing created
+   4.98 +  0.03 ok   the name 'x.lock' is refused with exit 2, nothing created
+   5.01 +  0.03 ok   the name '~t' is refused with exit 2, nothing created
+   5.02 +  0.01 ok   an empty name is refused with exit 2
+   5.12 +  0.10 ok   a registered but deleted worktree path: exit 1, says to run git worktree prune
+   5.12 +  0.00 ok   ...and no branch was left behind, no worktree record changed
+   5.22 +  0.10 ok   after git worktree prune the same call works
+   5.24 +  0.01 ok   the name 'HEAD' is refused with exit 2 before any network call
+   5.25 +  0.01 ok   the name 'a.' is refused with exit 2 before any network call
+   5.26 +  0.01 ok   the name 'a.b.lock' is refused with exit 2 before any network call
+   5.27 +  0.01 ok   the name 'x@{y' is refused with exit 2 before any network call
+   5.29 +  0.02 ok   a caller's CDPATH does not redirect it
+   5.44 +  0.15 ok   GIT_CONFIG_COUNT/KEY/VALUE do not redirect origin
+   5.55 +  0.11 ok   GIT_CONFIG_PARAMETERS does not redirect origin
+   5.71 +  0.16 ok   new: a dangling origin/HEAD falls back to origin/main
+   5.79 +  0.08 ok   a failed fetch: exit 1, says so, nothing created
+   5.87 +  0.08 ok   no origin remote: exit 1, says so, nothing created
+   6.09 +  0.22 ok   a dirty main checkout: the worktree is made from origin, the dirt stays in main
+   6.24 +  0.15 ok   main checkout on another branch: still from origin's default branch
+   6.39 +  0.15 ok   WORKTREE_GITS with a space: made and linked
+   6.54 +  0.15 ok   a caller's GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE do not redirect mode 1
+   6.66 +  0.12 ok   HOME is not where it looks for the repo when WORKTREE_GITS is set
+   6.80 +  0.14 ok   without WORKTREE_GITS: $HOME/gits is the default
+  12.94 +  6.14 ok   hang: the helper started (a fixture failure, not a pass)
+  12.94 +  0.00 ok   hang: cut at the limit: exit 1, says timeout, nothing created
+  12.95 +  0.01 ok   hang: the blocked helper is gone
+  12.99 +  0.04 ok   TERM: the fetch helper started
+  14.95 +  1.96 ok   TERM: the tool ended on the signal, not at its limit
+  14.96 +  0.01 ok   TERM: the fetch helper is gone and nothing was created
+  14.99 +  0.03 ok   INT: the fetch helper started
+  16.95 +  1.96 ok   INT: the tool ended on the signal, not at its limit
+  16.95 +  0.01 ok   INT: the fetch helper is gone and nothing was created
+  16.99 +  0.04 ok   HUP: the fetch helper started
+  18.95 +  1.96 ok   HUP: the tool ended on the signal, not at its limit
+  18.96 +  0.01 ok   HUP: the fetch helper is gone and nothing was created
+  18.96 +  0.00 SOME TESTS FAILED

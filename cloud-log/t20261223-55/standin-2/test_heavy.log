@@ -1,0 +1,236 @@
+   0.17 +  0.17 ok   basic: exit status passes through
+   1.23 +  1.06 ok   basic: the time limit fires as 142
+   1.31 +  0.09 ok   basic: a signal death is 128 + signal
+   1.39 +  0.08 ok   basic: a missing command is 127
+   1.48 +  0.09 ok   basic: the job keeps the default SIGPIPE (heavy ignores it for itself only)
+   1.51 +  0.03 ok   basic: no command is a usage error
+   1.55 +  0.03 ok   basic: a zero limit is a usage error
+   1.63 +  0.08 ok   basic: the job runs at nice 10
+   3.78 +  2.16 ok   basic: jobs without -w run two at a time
+   3.90 +  0.12 ok   nested heavy with every unit held does not wait or deadlock
+   5.00 +  1.10 ok   nested heavy keeps its own time limit (142)
+   5.12 +  0.11 ok   nested heavy passes the exit status through
+   5.12 +  0.00 ok   a plain call outside any heavy job is not marked as held
+   5.21 +  0.09 ok   the job sees HEAVY_HELD
+   5.29 +  0.08 ok   a non-numeric HEAVY_HELD is ignored (normal path)
+   5.33 +  0.03 ok   usage error: heavy -w 0 5 true
+   5.35 +  0.03 ok   usage error: heavy -w x 5 true
+   5.38 +  0.03 ok   usage error: heavy -w
+   5.41 +  0.03 ok   usage error: heavy --width
+   5.44 +  0.03 ok   usage error: heavy -w 2
+   5.46 +  0.03 ok   usage error: heavy -w 2 5
+   5.49 +  0.03 ok   usage error: heavy --width=0 5 true
+   5.60 +  0.11 ok   accepted: heavy -w 2 5 true
+   5.69 +  0.09 ok   accepted: heavy -w2 5 true
+   5.79 +  0.10 ok   accepted: heavy --width 2 5 true
+   5.88 +  0.09 ok   accepted: heavy --width=2 5 true
+   5.97 +  0.09 ok   accepted: heavy -w 6 5 true
+   6.08 +  0.11 ok   -w above HEAVY_UNITS is capped, not refused
+   6.08 +  0.00 ok   the cap is announced
+   6.12 +  0.04 ok   -w 0 is a usage error
+   8.53 +  2.41 ok   a capped job takes every unit
+  10.24 +  1.71 ok   HEAVY_UNITS=0 is refused
+  11.32 +  1.08 ok   the default is one unit per performance core (4)
+  12.40 +  1.08 ok   the default width is half the units
+  13.49 +  1.10 ok   units follow the performance cores (7 reported)
+  14.59 +  1.09 ok   no performance cores reported: half the cores
+  15.68 +  1.09 ok   a one-core machine still gets one unit
+  16.77 +  1.09 ok   the load is read in the C locale
+  16.77 +  0.00 ok   the swap figure is read in the C locale
+  18.90 +  2.14 ok   a load of 4.95 holds a job back under a decimal-comma locale
+  19.03 +  0.12 ok   HEAVY_SYSCTL is not passed on to the job
+  19.14 +  0.11 ok   a job starts with the counting sysctl stub
+  19.14 +  0.00 ok   a job start makes 3 sysctl calls: the cpu count, one batch, one swap re-read
+  19.14 +  0.00 ok   load, pressure, swap and memory size come in one call
+  20.23 +  1.09 ok   --status makes 2 sysctl calls: the cpu count and one batch
+  20.34 +  0.11 ok   a failed pressure probe: the job still runs
+  20.34 +  0.00 ok   a failed pressure probe is reported
+  22.44 +  2.10 ok   a gate that waits for a second polls many times
+  22.44 +  0.00 ok   a failed probe is reported once per run, not once per poll
+  22.55 +  0.11 ok   a failed memory probe: the job still runs
+  22.55 +  0.00 ok   a failed memory probe is reported
+  22.66 +  0.10 ok   a failed swap probe: the job still runs
+  22.66 +  0.00 ok   a failed swap probe is reported
+  22.76 +  0.10 ok   with the load probe failed, the load gate is off
+  22.76 +  0.00 ok   a failed load probe is reported
+  24.96 +  2.20 ok   with no load, pressure and memory probe, the job waits and gives up (75)
+  24.96 +  0.00 ok   and says why
+  26.04 +  1.08 ok   --status names a failed probe in its first line
+  27.12 +  1.08 FAIL --status with every probe working has no such line (got '1', want '0')
+  29.59 +  2.47 ok   six 1-unit jobs run at once
+  33.96 +  4.37 ok   a seventh 1-unit job waits
+  36.19 +  2.23 ok   4 + 2 units run together
+  38.35 +  2.15 ok   4 + 3 units never overlap
+  41.64 +  3.29 ok   a job without -w takes 3 units
+  45.20 +  3.56 ok   a narrow job does not jump a waiting wide one
+  56.69 + 11.48 ok   the whole line starts in arrival order
+  57.58 +  0.89 ok   narrow jobs that fit pass a waiting wide one
+  58.66 +  1.08 ok   status says how often a job was passed
+  60.77 +  2.11 ok   the fourth has to wait: a job is passed 3 times
+  61.13 +  0.36 ok   the passed job runs when its units are free
+  63.47 +  2.34 ok   a job with a long limit does not pass
+  65.58 +  2.11 ok   a job that does not fit does not pass
+  67.70 +  2.13 ok   a job does not pass while the machine is busy
+  70.42 +  2.72 ok   nobody passes an urgent job
+  73.98 +  3.56 ok   no pass when a job ahead fits as well
+  80.32 +  6.33 ok   a passed job outwaits the job that passed it
+  85.26 +  4.94 ok   ... and then runs
+  91.55 +  6.29 ok   the longer wait ends too
+  93.05 +  1.50 ok   the passing job takes only its own units
+  93.06 +  0.00 ok   every job it passed counts the pass
+  95.53 +  2.47 ok   the killed waiter had its ticket in line
+  95.53 +  0.00 ok   a dead waiter's ticket is removed
+  95.54 +  0.01 ok   a waiter killed with -9 does not block the line
+  95.56 +  0.02 ok   usage error: heavy --urgent x
+  95.59 +  0.02 ok   usage error: heavy --urgent 0
+  95.62 +  0.03 ok   usage error: heavy --urgent 13h
+  95.64 +  0.03 ok   usage error: heavy --urgent 721m
+  95.67 +  0.03 ok   usage error: heavy --urgent 2h extra
+  95.70 +  0.03 ok   usage error: heavy --urgent=
+  95.72 +  0.03 ok   usage error: heavy --urgent -1
+  95.75 +  0.03 ok   --urgent without a Claude session is refused
+  95.78 +  0.03 ok   --urgent with a session id that is not a plain name is refused
+  95.80 +  0.02 ok   accepted: heavy --urgent
+  95.83 +  0.03 ok   accepted: heavy --urgent 12h
+  95.85 +  0.02 ok   accepted: heavy --urgent 90m
+  95.88 +  0.03 ok   accepted: heavy --urgent=30s
+  95.91 +  0.03 ok   accepted: heavy --urgent 45
+  97.02 +  1.11 ok   status lists an urgent session
+  97.06 +  0.04 ok   --urgent off
+  98.13 +  1.07 ok   --urgent off ends the flag
+ 100.73 +  2.60 ok   a flag ends by itself
+ 100.73 +  0.00 ok   another session leaves an expired flag's file alone
+ 100.83 +  0.10 ok   its own session removes an expired flag's file
+ 103.81 +  2.98 ok   status marks the urgent waiter first in line
+ 103.82 +  0.01 ok   an urgent session's job goes ahead of earlier normal ones
+ 103.82 +  0.00 ok   a normal session's waiters keep their order behind it
+ 107.00 +  3.18 ok   a job already waiting moves up when its session is flagged
+ 109.16 +  2.16 ok   an urgent job still waits for the load gate
+ 111.69 +  2.53 ok   waiting past HEAVY_MAX_WAIT is 75
+ 112.82 +  1.13 ok   TERM is passed to the job: 143
+ 112.94 +  0.13 ok   the units are free after a TERM
+ 113.67 +  0.73 ok   a holder killed with -9 leaves no stale unit
+ 116.88 +  3.21 ok   a timeout with a child still running is 142
+ 116.89 +  0.00 ok   a timeout stops what the job started
+ 118.96 +  2.07 ok   a timeout with a child ignoring TERM is 142
+ 118.96 +  0.00 ok   a child ignoring TERM gets KILL after HEAVY_GRACE
+ 119.49 +  0.53 ok   TERM to heavy with a child running is 143
+ 119.50 +  0.00 ok   TERM to heavy stops what the job started
+ 119.58 +  0.08 ok   a job that ends on its own keeps its status
+ 122.58 +  3.01 ok   a job in the terminal's foreground can read the terminal
+ 124.67 +  2.08 ok   status counts the units in use
+ 124.67 +  0.00 ok   status groups a job's units into one line
+ 124.67 +  0.00 ok   status names the queue head
+ 128.95 +  4.28 ok   a command with a newline is one line in the unit file
+ 128.96 +  0.00 ok   a command with a newline is one line in the ticket
+ 128.96 +  0.00 ok   status shows control characters escaped
+ 128.96 +  0.00 ok   status shows the queued command escaped
+ 128.96 +  0.00 FAIL no status line starts inside a command (got '2', want '0')
+ 128.96 +  0.00 ok   a status line for the job holds the whole command
+ 131.14 +  2.18 ok   while a job runs, every state directory and file is private
+ 131.14 +  0.00 ok   the check saw a lease and a measure file
+ 131.14 +  0.00 ok   after a job, state is private
+ 131.15 +  0.00 ok   the state directory itself is 0700
+ 131.24 +  0.09 ok   a job still gets the caller's umask
+ 131.35 +  0.11 ok   a nested job still gets the caller's umask
+ 131.47 +  0.13 ok   an existing state directory is tightened on the first run
+ 131.48 +  0.00 ok   an existing urgent flag is tightened, not removed
+ 131.48 +  0.00 ok   an existing unit file is tightened
+ 137.63 +  6.14 ok   a job over its width, warn only, keeps its exit status
+ 137.63 +  0.01 ok   warn only does not slow the job (3 busy loops used 17.9 CPU s in 6 s)
+ 137.63 +  0.00 ok   the overrun is reported, with numbers
+ 137.64 +  0.00 ok   the overrun is reported once
+ 143.80 +  6.16 ok   a throttled job keeps its exit status
+ 143.80 +  0.00 ok   throttling is announced
+ 143.80 +  0.00 ok   a throttled job says so when it ends
+ 143.81 +  0.00 ok   a job that was only warned about does not claim it was throttled
+ 143.81 +  0.01 ok   throttling brings the tree's CPU down (free 17.9 CPU s, throttled 8.3 CPU s)
+ 150.90 +  7.09 ok   status shows measured against declared, and the throttle
+ 150.90 +  0.01 ok   the measured CPU of the throttled tree is near its width (1.0 of 1)
+ 155.06 +  4.15 ok   a job within its width: exit status
+ 155.06 +  0.00 ok   a job within its width: no output at all
+ 158.13 +  3.07 ok   an idle job: exit status
+ 158.13 +  0.00 ok   an idle job: no output at all
+ 159.43 +  1.30 ok   HEAVY_ENFORCE=kill ends an overrunning job with 76
+ 159.43 +  0.00 ok   kill mode says it is stopping the job
+ 159.93 +  0.50 ok   kill mode leaves none of the job's processes
+ 163.04 +  3.10 ok   HEAVY_ENFORCE=off: exit status
+ 163.04 +  0.00 ok   HEAVY_ENFORCE=off: no output
+ 163.06 +  0.02 ok   an unknown HEAVY_ENFORCE is refused
+ 166.29 +  3.23 ok   a throttled job still ends at its time limit (142)
+ 166.79 +  0.50 ok   a throttled job's processes are gone after the time limit
+ 172.95 +  6.16 ok   a throttled job with workers outside its group keeps its exit status
+ 172.96 +  0.01 ok   throttling reaches workers outside the process group (free 17.9 CPU s, throttled 8.5 CPU s)
+ 178.72 +  5.76 ok   a job whose workers run from /usr/bin outside its group: exit status
+ 178.72 +  0.00 ok   the CPU of workers run from /usr/bin outside the group is counted
+ 184.82 +  6.10 ok   a job whose outside workers are kept: exit status
+ 184.82 +  0.00 ok   its kept outside workers are not counted against its width: no report
+ 184.82 +  0.00 ok   its kept outside workers run unthrottled (17.9 CPU s in 6 s)
+ 184.88 +  0.05 ok   the throttle signals a process with the start time the sampler saw, not one with another, nor an absent one
+ 190.98 +  6.11 ok   a job whose helper cannot be forked keeps its exit status
+ 190.99 +  0.00 ok   the missing helper is reported
+ 190.99 +  0.00 ok   the overrun is still reported
+ 190.99 +  0.00 ok   the job was not throttled without its helper
+ 190.99 +  0.00 ok   it ran unthrottled (17.8 CPU s in 6 s)
+ 191.09 +  0.10 ok   the test hook is not passed on to the job
+ 195.33 +  4.23 ok   after heavy dies with -9, none of its throttled tree stays stopped
+ 199.53 +  4.20 ok   after heavy and its group are killed together, none of the tree stays stopped
+ 199.65 +  0.12 ok   a nested -w above the outer job's width is capped, not refused
+ 199.65 +  0.00 ok   the nested cap is announced
+ 201.79 +  2.14 ok   two nested -w 1 jobs inside a -w 1 job run one at a time
+ 204.93 +  3.14 ok   three nested -w 1 jobs inside a -w 2 job run two at a time
+ 206.04 +  1.11 heavy: waiting for 1 of the 1 unit of the job this runs in (other nested jobs hold the rest)
+ 206.04 +  0.00 heavy: waiting for 1 of the 1 unit of the job this runs in (other nested jobs hold the rest)
+ 209.19 +  3.16 ok   four nested 1 s jobs under a width of 1 run back to back, not at the poll interval
+ 211.24 +  2.05 ok   a waiting wide nested job is served before a later narrow one
+ 211.39 +  0.15 ok   a heavy inside a heavy inside a heavy does not deadlock
+ 211.49 +  0.11 ok   the outer job holds a lease while it runs
+ 211.50 +  0.00 ok   no lease files are left after the job
+ 211.58 +  0.08 ok   a heavy call after the stale lease
+ 211.58 +  0.00 ok   a stale lease is cleared
+ 211.68 +  0.10 ok   a stale HEAVY_LEASE queues like any job, and runs when the machine has room
+ 211.68 +  0.00 ok   a stale HEAVY_LEASE is reported
+ 214.32 +  2.64 ok   HEAVY_HELD alone (no lease) queues like any job
+ 214.33 +  0.00 ok   the forged mark is reported with its reason
+ 216.44 +  2.12 ok   another job's live lease, from outside that job, queues like any job
+ 216.44 +  0.00 ok   the borrowed lease is reported with its reason
+ 219.12 +  2.68 ok   a shell naming heavy in its command line, with HEAVY_HELD set to itself, queues (75)
+ 219.12 +  0.00 ok   and is reported
+ 219.29 +  0.17 ok   a nested call from a session of its own, below the job's process, is accepted
+ 220.87 +  1.57 ok   a nested call whose parents are gone, still in the job's process group, is accepted
+ 221.00 +  0.13 ok   a nested call under an outer heavy with no lease (an older heavy) runs
+ 221.00 +  0.00 ok   and says it took the legacy path
+ 222.33 +  1.34 ok   a job that detaches a child and ends normally keeps its status
+ 222.64 +  0.30 ok   a child that left the process group is stopped when the job ends
+ 222.64 +  0.00 ok   the sweep reports what it stopped
+ 223.84 +  1.20 ok   a timeout with a detached child is 142
+ 224.14 +  0.30 ok   a timeout also stops a child that left the process group
+ 224.76 +  0.62 ok   the HEAVY_JOB marker finds a detached child before any sample saw it
+ 225.35 +  0.59 ok   a process matching HEAVY_KEEP is left alone when only the marker ties it to the job
+ 225.35 +  0.00 ok   nothing is reported for a process that was kept
+ 225.37 +  0.02 ok   an invalid HEAVY_KEEP is refused
+ 226.96 +  1.59 ok   a remembered process matching HEAVY_KEEP survives the sweep
+ 226.96 +  0.00 ok   nothing is reported for it
+ 228.59 +  1.63 ok   a detached worker run from /usr/bin is swept, system path or not
+ 228.59 +  0.00 ok   and reported
+ 230.21 +  1.62 ok   an unanchored HEAVY_KEEP does not match the job's environment (sample 30)
+ 231.86 +  1.64 ok   an unanchored HEAVY_KEEP does not match the job's environment (sample 0.4)
+ 233.49 +  1.64 FAIL a kept process's child was swept
+ 235.72 +  2.23 ok   a shared daemon that started after the last sample, below a swept process, survives
+ 237.32 +  1.60 ok   a shared daemon (perl org.gradle.launcher.daemon.bootstrap.GradleDaemon) survives the sweep by default
+ 238.92 +  1.60 ok   a shared daemon (ssh: /tmp/cm-x [mux] ) survives the sweep by default
+ 240.52 +  1.60 ok   a shared daemon (krunkit ) survives the sweep by default
+ 242.11 +  1.59 ok   a shared daemon (vfkit ) survives the sweep by default
+ 243.69 +  1.58 ok   a shared daemon (limactl ) survives the sweep by default
+ 245.29 +  1.60 ok   a shared daemon (qemu-system-aarch64 ) survives the sweep by default
+ 246.89 +  1.60 ok   a detached process that is no known daemon is still swept
+ 247.46 +  0.57 ok   background work of a job that ends on its own is stopped
+ 247.52 +  0.06 ok   HEAVY_SWEEP=off leaves the job's leftovers alone
+ 247.61 +  0.08 ok   a job with no leftovers says nothing
+ 251.68 +  4.07 ok   status flags a job over its width
+ 251.68 +  0.00 ok   status names the over-width jobs when the load is high
+ 251.79 +  0.12 ok   a measure file of a dead job is removed by the next heavy
+ 251.79 +  0.00 ok   a measure file of a live process is left alone
+ 251.80 +  0.00 ok   a finished job leaves no measure file
+ 251.80 +  0.00 ok   the jobs above were logged in the test's own state directory
+ 251.80 +  0.00 230 passed, 3 failed

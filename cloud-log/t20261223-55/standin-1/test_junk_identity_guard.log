@@ -1,0 +1,37 @@
+   0.09 +  0.09 PASS a command that is not a push passes silently
+   0.13 +  0.04 PASS a push with nothing new passes silently
+   0.17 +  0.04 PASS a real author passes
+   0.22 +  0.05 PASS noreply and dotted-domain emails pass
+   0.27 +  0.05 PASS a t@t author blocks the push (exit 2)
+   0.28 +  0.01 PASS the message names the commit, the email and the cause
+   0.33 +  0.05 PASS a t@t author alone blocks too
+   0.39 +  0.05 PASS a t@t committer alone blocks too
+   0.44 +  0.05 PASS any dotless domain is junk (root@localhost)
+   0.51 +  0.07 PASS a junk commit that is already on the remote is not re-flagged
+   0.57 +  0.05 PASS junk on an unrelated local branch does not block pushing main
+   0.60 +  0.03 PASS pushing that branch by name is blocked
+   0.63 +  0.03 PASS a src:dst refspec is checked on its source
+   0.66 +  0.03 PASS --all checks every local branch
+   0.70 +  0.04 PASS git -C <dir> push is understood from another cwd
+   0.73 +  0.03 PASS a double-quoted -C directory
+   0.77 +  0.04 PASS a single-quoted cd directory
+   0.81 +  0.04 PASS a double-quoted cd directory
+   0.86 +  0.06 PASS a directory with a space (quoted) is followed
+   0.89 +  0.03 PASS a quoted -C directory with a space
+   0.93 +  0.03 PASS a relative cd is joined to the hook's cwd
+   0.96 +  0.04 PASS a ~ cd is expanded
+   1.00 +  0.04 PASS a cd AFTER the push does not move the check
+   1.04 +  0.04 PASS a -C on another git command does not move the check
+   1.07 +  0.04 PASS an unresolvable directory falls back to the hook's cwd, never a silent pass
+   1.11 +  0.03 PASS a ref in quotes and a subshell is still checked
+   1.13 +  0.02 PASS git pushed (not push) is not a push
+   1.17 +  0.04 PASS a glob refspec neither errors nor crashes
+   1.21 +  0.04 PASS a cd before the push is followed (hook cwd elsewhere)
+   1.24 +  0.03 PASS outside a git repo it passes silently
+   1.29 +  0.05 PASS JUNK_EMAIL_RE overrides the pattern
+   1.34 +  0.05 PASS after a push, junk now on the branch is reported (exit 2)
+   1.34 +  0.00 PASS the after-push message says the hook of the push that ran did it, and what to clean
+   1.39 +  0.04 PASS the before-push message is the blocking one, not the after-push one
+   1.41 +  0.02 PASS after a non-push command: silent
+   1.43 +  0.02 PASS an empty command passes
+   1.43 +  0.01 PASS without jq the hook exits 1 and says the push was not checked

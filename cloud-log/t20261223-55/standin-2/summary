@@ -1,0 +1,4 @@
+test_doctor rc=0 sec=17.3 ok=131 fail=0 last=[131 passed, 0 failed]
+test_log rc=1 sec=56.7 ok=158 fail=2 last=[158 passed, 2 failed]
+test_job rc=0 sec=97.7 ok=156 fail=0 last=[156 passed, 0 failed]
+test_heavy rc=1 sec=251.9 ok=230 fail=3 last=[230 passed, 3 failed]

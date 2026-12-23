@@ -1,0 +1,13 @@
+   2.02 +  2.02 ok   planted orphans 5771 (A) and 5778 (B)
+   2.02 +  0.00 ok   A is an orphan (ppid 1)
+   2.03 +  0.00 ok   the default pattern keeps system paths and apps
+   2.03 +  0.00 ok   the default pattern does not keep /usr/local
+   2.04 +  0.01 FAIL own orphan missing
+   2.04 +  0.00 ok   does not list B as its own
+   2.04 +  0.00 FAIL B not reported under other sessions
+   5.06 +  3.01 FAIL --kill left A running
+   5.06 +  0.00 ok   --kill left B alone
+  10.08 +  5.02 FAIL kept process not listed under kept
+  10.08 +  0.00 ok   --kill left the kept process alone
+  10.09 +  0.01 ok   exits 2 outside a Claude Code shell
+  10.09 +  0.00 SOME TESTS FAILED

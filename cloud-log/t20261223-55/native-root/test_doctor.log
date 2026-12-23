@@ -1,0 +1,162 @@
+   0.24 +  0.24 FAIL healthy: exit 0 (got '0/Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.', want '0/')
+   0.24 +  0.00 ok   healthy: the guard is ON
+   0.24 +  0.00 ok   healthy: nothing needs attention
+   0.24 +  0.00 ok   healthy: the probes line reads the snapshot
+   0.24 +  0.00 ok   golden healthy
+   0.30 +  0.06 ok   healthy --json: valid, ok true, guard_on true, 6 checks
+   0.30 +  0.00 ok   healthy --json: exit 0
+   0.51 +  0.21 ok   guard not linked: exit 1
+   0.51 +  0.00 ok   guard not linked: fail, and what it means
+   0.51 +  0.00 ok   guard not linked: the verdict is OFF, not ON
+   0.57 +  0.06 ok   guard not linked: --json guard_on is false
+   0.77 +  0.20 ok   heavy-guard a dangling link: the verdict is OFF too
+   0.99 +  0.22 ok   golden guard_missing
+   1.21 +  0.22 ok   mine not linked: attention (warn), exit 1
+   1.21 +  0.00 ok   mine not linked: a warn
+   1.42 +  0.21 ok   a dangling link: shown as broken, with where it points
+   1.48 +  0.06 ok   a link to another file: shown with where it points
+   1.77 +  0.29 ok   a linked tool that is not executable: shown
+   1.77 +  0.00 ok   a linked tool that is not executable: exit 1
+   1.98 +  0.21 ok   plugin not installed: exit 0 (it is opt-in), the guard is OFF
+   1.98 +  0.00 ok   plugin not installed: says how, as information
+   1.98 +  0.00 ok   golden plugin_missing
+   2.19 +  0.20 ok   plugin disabled: exit 1
+   2.19 +  0.00 ok   plugin disabled: how to enable
+   2.19 +  0.00 ok   golden plugin_disabled
+   2.40 +  0.21 ok   plugin at another version than the checkout: exit 1, the verdict stays ON (the hooks are wiring only)
+   2.47 +  0.07 ok   stale plugin: --json guard_on is true
+   2.52 +  0.04 ok   stale plugin: says what differs and that it may not matter
+   2.52 +  0.00 ok   stale plugin: the check that settles it
+   2.71 +  0.20 ok   a plugin read from a folder (readFromFolder): that folder's version is the one compared
+   2.92 +  0.21 ok   plugin hook script not executable: exit 1
+   2.92 +  0.00 ok   plugin hook script not executable: a fail
+   3.12 +  0.21 ok   unreadable plugins file: unknown, with the reason, and no attention
+   3.12 +  0.00 ok   unreadable plugins file: the reason
+   3.32 +  0.20 ok   a plugins file of another shape: unknown, with the version
+   3.52 +  0.20 ok   no Claude configuration directory: unknown
+   3.52 +  0.00 ok   no Claude configuration directory: the other checks still run
+   3.75 +  0.22 ok   installed but no enabled flag: unknown, not a guess
+   3.96 +  0.21 ok   mode off: exit 1
+   3.96 +  0.00 ok   mode off: the verdict
+   3.96 +  0.00 ok   mode off: when it was switched
+   3.96 +  0.00 ok   mode off: the heartbeat is not checked
+   3.96 +  0.01 ok   golden mode_off
+   4.16 +  0.20 ok   mode off with no record of the switch: said
+   4.36 +  0.20 ok   a mode the guard does not know: exit 1
+   4.36 +  0.00 ok   a mode the guard does not know: treated as observe, said
+   4.55 +  0.20 ok   HEAVY_GUARD_MODE set: exit 1
+   4.55 +  0.00 ok   HEAVY_GUARD_MODE set: said, with what it overrides
+   4.56 +  0.01 FAIL golden env_override differs
+   4.56 +  0.00 1d0
+   4.56 +  0.00 < Name "Config::Config" used only once: possible typo at <ROOT>/bin/heavy line 1036.
+   4.78 +  0.21 ok   HEAVY_LIB set: exit 1
+   4.78 +  0.00 ok   HEAVY_LIB set: said
+   4.97 +  0.20 FAIL log unwritable: exit 1 (got '0', want '1')
+   4.97 +  0.00 FAIL log unwritable: a fail, records are dropped (no '[fail]  log' in: heavy doctor: the guard is ON (observe mode)
+   4.97 +  0.00   [ok]    install    all 7 links point into this checkout
+   4.97 +  0.00   [ok]    plugin     heavy-guard@machine-tools 0.1.0 is installed and enabled (user scope); a session started before this has not loaded it
+   4.97 +  0.00   [ok]    guard      mode observe (default; no guard.conf)
+   4.97 +  0.00   [ok]    log        decisions: 1 file, 80 B, last write 9 min ago; calls: 1 file, 116 B, last write 9 min ago; the state directory is mode 0500, should be 0700
+   4.97 +  0.00   [ok]    heartbeat  1 session with shell calls since 24 h ago, every one has guard records
+   4.97 +  0.00   [ok]    probes     load, memory pressure, memory, swap, thermal, power and low power mode all read; no gate is holding new jobs
+   4.97 +  0.00             load 1.0 1.0 1.0; memory in use 50.0% (kernel free level 50%, 0.0 GB available); swap 0.01 GB, swap-outs 0 a second
+   4.97 +  0.00             thermal nominal (0); power ac 80%, low power mode off
+   4.97 +  0.00 nothing needs attention)
+   4.97 +  0.00 FAIL log unwritable: why (no 'the state directory is not writable' in: heavy doctor: the guard is ON (observe mode)
+   4.97 +  0.00   [ok]    install    all 7 links point into this checkout
+   4.97 +  0.00   [ok]    plugin     heavy-guard@machine-tools 0.1.0 is installed and enabled (user scope); a session started before this has not loaded it
+   4.97 +  0.00   [ok]    guard      mode observe (default; no guard.conf)
+   4.97 +  0.00   [ok]    log        decisions: 1 file, 80 B, last write 9 min ago; calls: 1 file, 116 B, last write 9 min ago; the state directory is mode 0500, should be 0700
+   4.97 +  0.00   [ok]    heartbeat  1 session with shell calls since 24 h ago, every one has guard records
+   4.97 +  0.00   [ok]    probes     load, memory pressure, memory, swap, thermal, power and low power mode all read; no gate is holding new jobs
+   4.97 +  0.00             load 1.0 1.0 1.0; memory in use 50.0% (kernel free level 50%, 0.0 GB available); swap 0.01 GB, swap-outs 0 a second
+   4.97 +  0.00             thermal nominal (0); power ac 80%, low power mode off
+   4.97 +  0.00 nothing needs attention)
+   4.98 +  0.00 FAIL golden log_unwritable differs
+   4.98 +  0.00 5c5
+   4.98 +  0.00 <   [ok]    log        decisions: 1 file, 80 B, last write 9 min ago; calls: 1 file, 116 B, last write 9 min ago; the state directory is mode 0500, should be 0700
+   4.98 +  0.00 ---
+   4.98 +  0.00 >   [fail]  log        decisions: 1 file, 80 B, last write 9 min ago; calls: 1 file, 116 B, last write 9 min ago; the state directory is mode 0500, should be 0700; the state directory is not writable: log records are dropped
+   4.98 +  0.00 10c10
+   4.98 +  0.00 < nothing needs attention
+   4.98 +  0.00 ---
+   4.98 +  0.00 > needs attention: 1 of 6 checks
+   5.19 +  0.21 ok   log permissions: the state directory
+   5.19 +  0.00 ok   log permissions: a file
+   5.42 +  0.23 ok   guard errors: exit 1
+   5.42 +  0.00 ok   guard errors: count, last time and stage
+   5.42 +  0.00 ok   guard errors: the text of an error is not repeated
+   5.62 +  0.21 ok   a guard error older than 3 days: not counted
+   5.84 +  0.21 ok   a damaged log line: said
+   6.04 +  0.21 ok   no state directory yet: information
+   6.24 +  0.20 ok   no state directory and no sessions: exit 0
+   6.46 +  0.22 ok   log generations are counted
+   6.73 +  0.26 ok   heartbeat gap: exit 1
+   6.73 +  0.00 ok   heartbeat gap: counts
+   6.73 +  0.00 ok   heartbeat gap: the session, its calls and where
+   6.73 +  0.00 ok   heartbeat gap: the cause, from the working directory's settings
+   6.73 +  0.01 ok   golden heartbeat_gap
+   6.80 +  0.07 ok   heartbeat --json: the silent session and its cause
+   7.03 +  0.22 ok   heartbeat gap: a project that disables the plugin is named
+   7.25 +  0.23 ok   heartbeat gap: a parent directory's settings count
+   7.50 +  0.25 ok   heartbeat gap with no settings cause: says so
+   7.72 +  0.22 ok   a session that began before the plugin was installed: not a gap
+   7.72 +  0.00 ok   a session that began before the plugin was installed: said
+   7.93 +  0.21 ok   heartbeat gap: the user settings' disableAllHooks is named
+   8.15 +  0.21 ok   a session with only a call.start record is heard
+   8.36 +  0.21 ok   calls from before the plugin was installed are not counted, even when the transcript has no start time
+   8.58 +  0.22 ok   shell calls older than the window: not a gap
+   8.79 +  0.21 ok   heavy's own job records without guard records: a gap, with that source
+   9.02 +  0.23 ok   a session with only a guard.pass record is heard
+   9.21 +  0.19 ok   a transcript that is not JSON: skipped without failing
+   9.42 +  0.21 ok   --since 30m: older calls are outside the window
+   9.45 +  0.03 ok   --since with a bad value: exit 2
+   9.48 +  0.03 ok   an unknown argument: exit 2
+   9.68 +  0.20 ok   a session the guard has heard from in an older generation is heard
+   9.90 +  0.21 ok   a pre-install session that ran heavy jobs after the install is not a gap
+   9.90 +  0.00 ok   ... and the count line says so, consistently
+  10.11 +  0.21 ok   HEAVY_GUARD_MODE=off in the environment: the verdict names the environment, not guard.conf
+  10.11 +  0.00 ok   ... and does not blame guard.conf
+  10.29 +  0.18 ok   HEAVY_GUARD_BIN set: exit 1
+  10.29 +  0.00 ok   HEAVY_GUARD_BIN set: said, the hook runs another guard
+  10.62 +  0.32 ok   install.sh from a symlinked checkout path and a symlinked HOME: --check passes
+  10.62 +  0.00 ok   ... and doctor agrees: every link points into this checkout
+  10.66 +  0.05 ok   a link written through a symlinked path to the same file is the same link
+  10.72 +  0.06 ok   ... and install.sh --check agrees
+  10.98 +  0.26 ok   a cwd with escape sequences and a newline: no control character in the report
+  10.98 +  0.00 ok   ... shown escaped
+  10.98 +  0.00 ok   ... the report is the same number of lines as without it
+  10.99 +  0.00 ok   ... and --json parses, with no raw control character in a string
+  11.00 +  0.01 ok   ... and in --json the working directory is the escaped text too
+  11.19 +  0.19 ok   a name from Claude Code's files with an escape sequence: no control character in the report
+  11.39 +  0.20 ok   a heavy-jobs gap in ~/proj: the settings file there is named
+  11.57 +  0.18 ok   a mode line the guard cannot read: exit 1
+  11.57 +  0.00 ok   ... said, and that it is treated as observe
+  11.78 +  0.20 ok   --json: state_dir is ~-relative when under HOME
+  11.98 +  0.21 malformed JSON string, neither array, object, number, string or atom, at character offset 0 (before "Name "Config::Config...") at -e line 1.
+  11.98 +  0.00 FAIL --json: a state_dir under HOME is shown as ~/... (got '', want '~/.local/state/heavy ~/.local/state/heavy')
+  12.68 +  0.69 ok   unit_transcript.pl (the transcript scan gives what a full decode gives, and is fast): 12 passed, 0 failed
+  13.05 +  0.38 ok   doctor changes nothing in the fixture (no file made, none touched, none rewritten)
+  13.05 +  0.00 ok   no file was made in the fixture's home outside its own tree
+  13.33 +  0.28 ok   no command text in the report
+  13.34 +  0.00 ok   no command text in --json
+  13.34 +  0.00 ok   no token in the report
+  13.34 +  0.00 ok   no token in --json
+  13.34 +  0.00 ok   no home path of the fixture is spelled out (it is ~)
+  13.34 +  0.00 ok   paths in the report are the state directory, the checkout, the Claude directory's files or ~/ ones
+  13.53 +  0.19 ok   guard.conf a FIFO: doctor ends (not 142), exit 1
+  13.53 +  0.00 ok   guard.conf a FIFO: said, treated as observe
+  13.73 +  0.19 ok   installed_plugins.json a FIFO: doctor ends, exit 0 (unknown is not attention)
+  13.73 +  0.00 ok   installed_plugins.json a FIFO: unknown, with the reason
+  13.92 +  0.19 ok   settings.json a FIFO: doctor ends
+  13.92 +  0.00 ok   settings.json a FIFO: unknown, not a guess
+  14.12 +  0.20 ok   plugin.json of the folder a FIFO: doctor ends
+  14.34 +  0.22 ok   a project's settings.json a FIFO: doctor ends, the gap is still reported
+  15.53 +  1.19 ok   a doctor that hangs: ends after its own alarm (1 s), not the test's (12 s)
+  15.53 +  0.00 ok   a doctor that hangs: ends by its own alarm (not 142), exit 1
+  15.53 +  0.00 ok   ... says it timed out, and on what
+  15.53 +  0.00 FAIL ... without a stack trace (' line ' is in:   [ok]    install    all 7 links point into this checkoutName "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+  15.53 +  0.00 heavy doctor: timed out after 1 s while reading /tmp/heavy-doctor.9H2s5y/hang/claude/plugins/installed_plugins.json)
+  16.59 +  1.06 ok   ... and with --json the answer is JSON with ok false and the error
+  16.59 +  0.00 ok   bin/heavy requires Heavy::Doctor once, inside the doctor branch
+  16.59 +  0.00 123 passed, 8 failed

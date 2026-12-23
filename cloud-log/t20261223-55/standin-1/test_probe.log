@@ -1,0 +1,184 @@
+  12.01 + 12.01 ok   unit_probe.pl: 298 passed, 0 failed
+  12.05 +  0.04 ok   unit_gate.pl: 214 passed, 0 failed
+  12.69 +  0.64 ok   a job starts with the stubs
+  12.69 +  0.00 ok   a cold start: sysctl for the cpu count, the batch, and one more reading of the swap-out counter (the stubs do not cache)
+  12.69 +  0.00 ok   ... vm_stat once
+  12.70 +  0.00 ok   ... notifyutil once
+  12.70 +  0.00 ok   ... pmset twice (the battery and the settings)
+  12.70 +  0.00 ok   the batch is one sysctl call with every key
+  12.70 +  0.00 ok   the second reading asks for the counter alone
+  12.70 +  0.00 ok   the snapshot cache is 0600
+  12.71 +  0.00 ok   the state directory is 0700
+  12.72 +  0.02 ok   a calm start writes no gate or probe record, only the job's own three
+  13.84 +  1.11 ok   a cold start waits HEAVY_SWAP_SAMPLE (1 s) between its two readings of the counter
+  13.96 +  0.12 ok   ... and HEAVY_SWAP_SAMPLE=0 does not
+  14.66 +  0.70 ok   a start inside the cache's 5 s
+  14.66 +  0.00 ok   ... runs no probe at all: not the batch, not a second reading (sysctl only reads the cpu count)
+  20.88 +  6.22 ok   a start after the 5 s reads the batch again and, with a baseline in the cache, takes no second reading
+  20.88 +  0.00 ok   ... and no pmset: the power state is good for 60 s
+  21.01 +  0.13 ok   the first start has no rate and runs
+  23.13 +  2.12 ok   600 swap-outs in 10 s (60 a second) hold a job (75)
+  23.13 +  0.00 ok   ... naming the rate
+  25.23 +  2.10 ok   10 a second is not yet calm (the gate lets go below 10): still held
+  25.34 +  0.11 ok   half a swap-out a second: calm, the job runs
+  25.45 +  0.11 ok   and stays calm
+  25.58 +  0.13 ok   HEAVY_MAX_SWAPOUT raises the limit
+  25.70 +  0.11 ok   nominal: the job runs
+  25.81 +  0.11 ok   moderate: the job runs
+  27.90 +  2.09 ok   heavy: the job waits and gives up (75)
+  27.90 +  0.00 ok   ... saying why
+  30.03 +  2.13 ok   back to moderate: still held, the calm period is counting
+  30.03 +  0.00 ok   ... saying for how long
+  32.21 +  2.18 ok   70 s later: still held
+  34.42 +  2.21 ok   119 s after it came down: still held
+  34.52 +  0.10 ok   121 s after: the job runs
+  36.62 +  2.10 ok   level 4 holds again
+  36.74 +  0.12 ok   HEAVY_MAX_THERMAL=5 opens the gate
+  38.85 +  2.11 ok   HEAVY_MAX_THERMAL=4 holds at 4
+  40.99 +  2.14 ok   an urgent session does not pass the thermal gate
+  41.08 +  0.09 ok   on AC a -w 4 job gets 4
+  41.19 +  0.10 ok   on battery (halve) a -w 4 job is capped to 2
+  41.19 +  0.00 ok   ... and told so
+  41.30 +  0.11 ok   on battery a -w 1 job keeps 1
+  41.40 +  0.11 ok   on battery a job without -w takes 2 (half of 4 is the default width already)
+  41.50 +  0.10 ok   low power mode on AC also halves: -w 4 gets 2
+  43.61 +  2.11 ok   below 20% on battery no job starts (75)
+  43.61 +  0.00 ok   ... the reason is the charge
+  43.70 +  0.09 ok   at 20% on battery a job runs
+  43.81 +  0.10 ok   charging at 15% is not on battery: the job runs, at full width
+  43.91 +  0.10 ok   HEAVY_ON_BATTERY=ignore runs at 5% on battery at full width
+  46.02 +  2.11 ok   HEAVY_ON_BATTERY=wait holds every job on battery, even at 69%
+  46.02 +  0.00 ok   ... and says it is the policy
+  48.14 +  2.11 ok   HEAVY_MIN_BATTERY=80 holds at 69%
+  48.17 +  0.03 ok   a bad HEAVY_ON_BATTERY is refused
+  50.17 +  2.01 ok   while on battery at 10% the queued job has not started
+  50.43 +  0.26 ok   the queued job ends 0 once AC is back
+  50.43 +  0.00 ok   ... and started
+  50.43 +  0.00 ok   ... after saying it waited for the battery
+  52.51 +  2.08 ok   a job already running is not stopped when the battery runs down
+  55.85 +  3.34 ok   on a capped machine a job that would start is not passed
+  59.10 +  3.26 ok   on battery two 2-unit jobs do not overlap
+  60.18 +  1.07 ok   on AC two 2-unit jobs run together
+  62.29 +  2.11 ok   a held job gives up (75)
+  62.30 +  0.01 ok   the first hold is one gate.busy record
+  62.32 +  0.01 ok   ... naming the gate
+  62.33 +  0.02 ok   ... and the reason
+  62.35 +  0.01 ok   ... with the thermal state
+  62.39 +  0.04 ok   ... the power state
+  62.44 +  0.05 ok   ... the other probe values
+  62.45 +  0.01 ok   ... and the units a job may take (half of 4 on battery)
+  62.47 +  0.01 ok   nothing else is written but the job's own records (queued, wait, giveup)
+  64.60 +  2.13 ok   a second hold, with the machine still busy, adds no gate record: one per change (only the job's own)
+  64.69 +  0.10 ok   the machine is calm again, a job runs
+  64.71 +  0.02 ok   ... and the change is one gate.calm record
+  64.72 +  0.01 ok   ... carrying what held it
+  64.73 +  0.01 ok   ... and the gate
+  64.74 +  0.01 ok   ... and the power state
+  64.75 +  0.00 ok   the gate state file is 0600
+  64.75 +  0.00 ok   no gate or probe record holds a command or its shape
+  64.75 +  0.00 ok   no record holds a command's text
+  65.37 +  0.62 ok   a sysctl without the swap-out counter: the job runs
+  65.37 +  0.00 ok   ... and says nothing
+  65.38 +  0.01 ok   ... and no probe.error record
+  65.49 +  0.11 ok   the counter missing from both: one line, the swap gate is off
+  68.80 +  3.31 ok   a job held by the load for 2 s gives up (75)
+  68.80 +  0.00 ok   ... the waiting line was printed on several polls
+  68.80 +  0.00 ok   ... but the failing thermal probe is said once
+  68.82 +  0.01 ok   ... and logged once
+  72.14 +  3.33 ok   a held job whose gate state cannot be written gives up (75)
+  72.16 +  0.01 ok   ... and logs gate.busy once, not at every poll
+  72.78 +  0.62 ok   a thermal probe that prints nothing: the job runs
+  72.78 +  0.00 ok   ... one line says the gate is off
+  72.82 +  0.03 ok   ... and one probe.error record
+  72.94 +  0.13 ok   the same failure again within the hour: no second record
+  73.06 +  0.12 ok   a battery probe that prints nonsense: the job runs
+  73.06 +  0.00 ok   ... one line says so
+  73.17 +  0.11 ok   a settings probe that prints nothing: the job runs
+  73.18 +  0.00 ok   ... one line says so
+  74.81 +  1.63 ok   a probe that hangs is cut off at its limit and the job runs
+  74.81 +  0.00 ok   ... and reported
+  74.81 +  0.00 ok   ... within a few seconds
+  74.81 +  0.00 ok   ... and the hung probe is not left running
+  74.93 +  0.12 ok   a probe binary that is not there: the job runs
+  74.94 +  0.00 ok   ... both pmset probes are reported
+  77.12 +  2.19 ok   with no sysctl at all the job waits and gives up (75)
+  77.13 +  0.00 ok   ... saying no probe works
+  78.20 +  1.08 ok   --status shows the thermal state
+  78.20 +  0.00 ok   ... the power state
+  78.20 +  0.00 ok   ... the swap-out rate and its limit
+  78.20 +  0.00 ok   ... the three memory figures
+  78.20 +  0.00 ok   ... with the kernel's own level
+  78.20 +  0.00 ok   ... and the room that is left
+  78.20 +  0.00 ok   ... the gate that holds (the swap-outs are named before the thermal state)
+  78.20 +  0.00 ok   ... the usable units
+  79.28 +  1.08 ok   a calm machine: no gate holds
+  79.28 +  0.00 ok   ... and no units note
+  79.29 +  0.01 ok   the first line is still the load
+  80.36 +  1.07 ok   a failed probe is named in the first line
+  82.65 +  2.29 ok   the holder has its unit
+  84.96 +  2.31 ok   the wide job is in the line
+  87.20 +  2.24 ok   the job behind it is in the line
+  88.27 +  1.07 ok   a waiting job wider than the usable units says what it would start with
+  88.27 +  0.00 ok   ... one that fits has no note
+  89.35 +  1.08 ok   ... and on AC nothing is capped
+  90.42 +  1.07 ok   ... nor while the battery holds every job
+  90.59 +  0.17 ok   the wide job does start
+  90.59 +  0.00 ok   ... with the units its line said
+  90.63 +  0.04 ok   and the one behind it
+  90.65 +  0.02 ok   an uncapped job is over above the factor itself
+  90.66 +  0.02 ok   a capped job gets half the headroom
+  90.68 +  0.01 ok   ... and half of a wider one
+  90.70 +  0.02 ok   ... never under the point where a throttled job is let go
+  90.72 +  0.02 ok   ... and never more than an uncapped job
+  91.80 +  1.08 ok   the measured job holds its units
+  93.94 +  2.15 ok   --status calls a capped job over its own limit
+  95.01 +  1.07 ok   ... shows an uncapped one at the same figure
+  95.01 +  0.00 ok   ... and does not call it over
+ 100.17 +  5.15 ok   a capped job that runs over ends with its own status
+ 100.17 +  0.00 ok   a 3-wide job capped to 2 units is held to the 2
+ 100.17 +  0.00 ok   ... throttled, not only told
+ 100.17 +  0.00 ok   ... and told how to fit
+ 100.17 +  0.00 ok   ... with the capped limit written for --status
+ 105.29 +  5.12 ok   a job that got the 2 units it asked for runs
+ 105.29 +  0.00 ok   ... and keeps the ordinary margin
+ 105.29 +  0.00 ok   ... written as such
+ 105.39 +  0.09 ok   a capped job is told the width it got
+ 105.49 +  0.11 ok   ... a job nested in it its own share
+ 105.58 +  0.09 ok   an uncapped job is told its width too
+ 105.68 +  0.10 ok   a job does not inherit the probe stubs
+ 105.80 +  0.12 ok   a --quick run lists HEAVY_NOTIFYUTIL as an override
+ 105.80 +  0.00 ok   a --quick run lists HEAVY_PMSET as an override
+ 105.80 +  0.00 ok   a --quick run lists HEAVY_PROBE_TTL as an override
+ 105.80 +  0.00 ok   a --quick run lists HEAVY_SYSCTL as an override
+ 105.80 +  0.00 ok   a --quick run lists HEAVY_VM_STAT as an override
+ 105.80 +  0.00 ok   ... names only, never a value
+ 106.90 +  1.09 ok   the live probes all work on this OS (no probe named as failing)
+ 106.90 +  0.00 ok   ... thermal pressure is read
+ 106.90 +  0.00 ok   ... the power source is read
+ 106.90 +  0.00 ok   ... memory is read
+ 106.97 +  0.08 ok   doctor: a probes line with every probe available
+ 106.97 +  0.00 ok   ... the thermal level and the power state
+ 106.97 +  0.00 ok   ... the cross-check against NSProcessInfo agrees
+ 106.97 +  0.00 ok   ... no probe failing
+ 106.98 +  0.00 ok   doctor changes nothing: no probe snapshot, no gate state, no log
+ 107.05 +  0.07 ok   doctor honours a sysctl stub: a load of 99 above HEAVY_MAX_LOAD=50 is held
+ 107.05 +  0.00 ok   ... and shows the stubbed load
+ 107.13 +  0.08 ok   doctor: a stubbed memory pressure of 4 is held
+ 107.13 +  0.00 ok   ... and a load of 99 under HEAVY_MAX_LOAD=1000 is not
+ 107.18 +  0.06 ok   doctor's load limit without HEAVY_MAX_LOAD is 46% of the cores, as heavy's (1.8)
+ 107.24 +  0.06 ok   ... and a load under it holds nothing
+ 107.30 +  0.06 ok   doctor: failing probes are named, with what is off
+ 107.30 +  0.00 ok   ... a warning
+ 107.37 +  0.06 ok   ... and exit status 1
+ 107.44 +  0.07 ok   doctor: the gates that hold now are listed
+ 107.44 +  0.00 ok   ... a gate that holds is not a fault
+ 107.50 +  0.06 ok   doctor: serious thermal state in NSProcessInfo while notifyutil says nominal is a mismatch
+ 107.50 +  0.00 ok   ... a warning
+ 107.56 +  0.06 ok   doctor: no answer from osascript is said, and is not a fault
+ 107.56 +  0.00 ok   ... not a warning
+ 107.61 +  0.05 ok   doctor with an injected snapshot: its values, and no cross-check (there is no machine behind it)
+ 107.61 +  0.00 ok   ... no cross-check
+ 107.68 +  0.06 ok   doctor --json has the probes check
+ 107.68 +  0.00 ok   ... with the figures
+ 107.68 +  0.00 
+ 107.68 +  0.00 182 passed, 0 failed

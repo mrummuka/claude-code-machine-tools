@@ -1,0 +1,2 @@
+#!/bin/sh
+exec cat /mnt/s/fx-real_notifyutil_0.txt

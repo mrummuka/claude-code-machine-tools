@@ -1,0 +1,2 @@
+#!/bin/sh
+case "$*" in "-g batt") cat /mnt/s/fx-pmset_batt_ac_0.txt;; "-g therm") cat /mnt/s/fx-real_pmset_therm.txt;; *) cat /mnt/s/fx-real_pmset_g.txt;; esac

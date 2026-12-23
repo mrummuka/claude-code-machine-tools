@@ -1,0 +1,15 @@
+   0.07 +  0.07 ok   Amphetamine answers: indefinite session reported
+   0.07 +  0.00 ok   started with duration 0
+   0.08 +  0.00 ok   display kept awake by default
+   0.08 +  0.00 ok   no caffeinate when Amphetamine works
+   0.11 +  0.03 ok   --display-sleep-ok passes through
+   1.15 +  1.04 ok   a finite session falls back to caffeinate -dims
+   1.15 +  0.00 ok   fallback pid tracked and alive
+   1.19 +  0.04 ok   second start does not start a second caffeinate
+   1.70 +  0.51 FAIL --off left caffeinate running
+   2.72 +  1.02 ok   silent Amphetamine reported
+   2.73 +  0.00 ok   silent Amphetamine: fallback running
+   2.74 +  0.01 ok   --status sees the fallback
+   2.77 +  0.03 ok   --status exits 1 when nothing runs
+   2.77 +  0.00 ok   unknown option exits 2
+   2.77 +  0.00 SOME TESTS FAILED

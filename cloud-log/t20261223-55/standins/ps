@@ -1,0 +1,30 @@
+#!/usr/bin/perl
+# stand-in for BSD ps over /proc: -A -o LIST -p LIST -E -ww; prints like macOS (time= with hundredths, lstart= in LC_ALL=C)
+use POSIX ();
+my ($all, @o, @p, $env);
+while (defined(my $a = shift @ARGV)) {
+  $a =~ s/^-// or next;
+  while (length $a) { my $c = substr($a, 0, 1, '');
+    if ($c eq 'A' || $c eq 'a' || $c eq 'x') { $all = 1 } elsif ($c eq 'E') { $env = 1 } elsif ($c eq 'w') {}
+    elsif ($c eq 'o') { push @o, split /,/, length $a ? $a : shift @ARGV; $a = '' }
+    elsif ($c eq 'p') { push @p, split /[, ]+/, length $a ? $a : shift @ARGV; $a = '' } }
+}
+s/=$// for @o;
+my $hz = POSIX::sysconf(POSIX::_SC_CLK_TCK());
+my ($bt); { open my $f, '<', '/proc/stat'; while (<$f>) { $bt = $1 if /^btime (\d+)/ } } my ($up) = do { open my $f, '<', '/proc/uptime'; split ' ', <$f> };
+opendir my $d, '/proc' or die; my @all = sort { $a <=> $b } grep /^\d+$/, readdir $d; my $found = 0;
+my %want = map { $_ => 1 } @p;
+for my $pid (@p && !$all ? grep { $want{$_} } @all : @all) {
+  open my $f, '<', "/proc/$pid/stat" or next; my $l = <$f>; close $f; defined $l or next;
+  my ($comm, $r) = $l =~ /\((.*)\) (.*)/s or next; my @s = split ' ', $r;   # 0 state 1 ppid 2 pgrp 3 sess 5 tpgid 11 utime 12 stime 16 nice 19 start
+  my ($st, $pp, $pg, $sess, $tpg) = @s[0, 1, 2, 3, 5]; my $cpu = ($s[11] + $s[12]) / $hz; my $el = $up - $s[19] / $hz; $el = 0 if $el < 0;
+  my $cmd = do { local $/; open my $c, '<', "/proc/$pid/cmdline"; my $x = <$c> // ''; $x =~ s/\0+\z//; $x =~ tr/\0/ /; $x =~ s/\n/\\012/g; $x };
+  $cmd = $st eq 'Z' ? '(' . $comm . ')' : "($comm)" unless length $cmd;
+  if ($env) { local $/; if (open my $c, '<', "/proc/$pid/environ") { my $x = <$c> // ''; $x =~ s/\0+\z//; $x =~ tr/\0/ /; $x =~ s/\n/\\012/g; $cmd .= " $x" if length $x } }
+  my %v = (pid => $pid, ppid => $pp, pgid => $pg, nice => $s[16], stat => (($st eq 'T' || $st eq 't') ? 'T' : $st eq 'D' ? 'U' : $st) . ($sess == $pid ? 's' : '') . ($tpg == $pg ? '+' : ''),
+    time => sprintf('%d:%05.2f', int($cpu / 60), $cpu - 60 * int($cpu / 60)), lstart => do { my @t = localtime(int($bt + $s[19] / $hz)); POSIX::strftime('%a %b %e %H:%M:%S %Y', @t) },
+    etime => $el >= 86400 ? sprintf('%02d-%02d:%02d:%02d', $el / 86400, $el / 3600 % 24, $el / 60 % 60, $el % 60) : $el >= 3600 ? sprintf('%02d:%02d:%02d', $el / 3600, $el / 60 % 60, $el % 60) : sprintf('%02d:%02d', $el / 60, $el % 60),
+    pcpu => sprintf('%.1f', $el > 0 ? 100 * $cpu / $el : 0), command => $cmd);
+  $found++; my $i = 0; print join(' ', map { my $x = $v{$_} // '?'; ++$i < @o ? sprintf('%5s', $x) : $x } @o), "\n";
+}
+exit($found ? 0 : 1);

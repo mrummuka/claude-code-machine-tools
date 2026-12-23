@@ -1,0 +1,158 @@
+   0.08 +  0.08 ok   no pass yet: check exits 1
+   0.16 +  0.09 ok   run: exit 0
+   0.16 +  0.00 ok   run: the gate ran
+   0.17 +  0.01 ok   run: the tree is recorded
+   0.18 +  0.01 ok   record: the commit
+   0.18 +  0.01 ok   record: the command
+   0.19 +  0.01 ok   record: the seconds
+   0.20 +  0.01 ok   check: exit 0 with a pass
+   0.21 +  0.01 ok   check <commit>: exit 0
+   0.22 +  0.01 ok   check: an unknown commit exits 2
+   0.23 +  0.01 ok   check: an option as the commit exits 2
+   0.24 +  0.01 ok   check: outside a repository exits 2
+   0.25 +  0.01 ok   an unknown subcommand exits 2
+   0.27 +  0.02 ok   run on a passed tree: exit 0
+   0.27 +  0.00 ok   run on a passed tree: the gate is not run again
+   0.27 +  0.00 ok   run on a passed tree says so
+   0.30 +  0.03 ok   a staged change: run refuses
+   0.30 +  0.00 ok   a staged change: the path is named
+   0.30 +  0.00 ok   a staged change: the gate did not run
+   0.31 +  0.00 ok   a staged change: nothing recorded
+   0.34 +  0.03 ok   a changed file: run refuses
+   0.34 +  0.00 ok   a changed file: the path is named
+   0.34 +  0.00 ok   a changed file: the gate did not run
+   0.35 +  0.00 ok   a changed file: nothing recorded
+   0.38 +  0.03 ok   an untracked file: run refuses
+   0.38 +  0.00 ok   an untracked file: the path is named
+   0.38 +  0.00 ok   an untracked file: the gate did not run
+   0.39 +  0.01 ok   an untracked file: nothing recorded
+   0.42 +  0.04 ok   an assume-unchanged file: run refuses
+   0.42 +  0.00 ok   an assume-unchanged file: the path is named
+   0.42 +  0.00 ok   an assume-unchanged file: the gate did not run
+   0.43 +  0.00 ok   an assume-unchanged file: nothing recorded
+   0.47 +  0.04 ok   a skip-worktree file: run refuses
+   0.47 +  0.00 ok   a skip-worktree file: the path is named
+   0.47 +  0.00 ok   a skip-worktree file: the gate did not run
+   0.48 +  0.01 ok   a skip-worktree file: nothing recorded
+   0.51 +  0.04 ok   showUntrackedFiles=no and a new file: run refuses
+   0.51 +  0.00 ok   showUntrackedFiles=no and a new file: the path is named
+   0.52 +  0.00 ok   showUntrackedFiles=no and a new file: the gate did not run
+   0.52 +  0.01 ok   showUntrackedFiles=no and a new file: nothing recorded
+   0.62 +  0.10 ok   an ignored file is allowed
+   0.72 +  0.11 ok   a dirty submodule, ignore=all in .gitmodules: run refuses
+   0.72 +  0.00 ok   a dirty submodule, ignore=all in .gitmodules: the path is named
+   0.73 +  0.00 ok   a dirty submodule, ignore=all in .gitmodules: the gate did not run
+   0.73 +  0.00 ok   a dirty submodule, ignore=all in .gitmodules: nothing recorded
+   0.86 +  0.13 ok   the command is read from HEAD, not from disk
+   0.97 +  0.11 ok   comments, blanks and deploys: lines are not the command
+   1.00 +  0.03 ok   a second command line: exit 2
+   1.00 +  0.01 ok   a second command line: nothing recorded
+   1.03 +  0.02 ok   no command line: exit 2
+   1.05 +  0.03 ok   no .gate-at-merge in HEAD: exit 2
+   1.16 +  0.10 ok   HEAD moved during the run: non-zero
+   1.16 +  0.01 ok   HEAD moved: nothing recorded
+   1.16 +  0.00 ok   HEAD moved: says so
+   1.27 +  0.11 ok   a file changed during the run: non-zero
+   1.28 +  0.01 ok   a file changed: nothing recorded
+   1.28 +  0.00 ok   a file changed: named
+   1.38 +  0.10 ok   a failed gate: its exit code passes through
+   1.38 +  0.01 ok   a failed gate: nothing recorded
+   1.47 +  0.09 ok   a gate that was killed: 128+signal
+   1.48 +  0.01 ok   a gate that was killed: nothing recorded
+   1.58 +  0.10 ok   gate-pass killed: the gate got the signal
+   1.58 +  0.00 ok   gate-pass killed: 128+signal
+   1.58 +  0.01 ok   gate-pass killed: nothing recorded
+   1.69 +  0.10 ok   SIGTERM to gate-pass: a child of the gate gets SIGTERM
+   1.69 +  0.01 ok   SIGTERM: nothing recorded
+   1.79 +  0.10 ok   SIGINT to gate-pass: a child of the gate gets SIGINT
+   1.80 +  0.01 ok   SIGINT: nothing recorded
+   1.90 +  0.10 ok   SIGHUP to gate-pass: a child of the gate gets SIGHUP
+   1.90 +  0.01 ok   SIGHUP: nothing recorded
+   2.01 +  0.11 ok   SIGALRM to gate-pass: a child of the gate gets SIGALRM
+   2.02 +  0.01 ok   SIGALRM: nothing recorded
+   2.11 +  0.10 ok   SIGQUIT to gate-pass: a child of the gate gets SIGTERM
+   2.12 +  0.01 ok   SIGQUIT: nothing recorded
+   2.23 +  0.11 ok   run inside run: refused
+   2.23 +  0.00 ok   run inside run: says why
+   2.42 +  0.19 ok   a run of another clone inside a gate is allowed
+   2.51 +  0.10 ok   exit 75: passes through
+   2.52 +  0.01 ok   exit 75: the record stays
+   2.61 +  0.09 ok   a failure: exit 1
+   2.62 +  0.01 ok   a failure removes an earlier pass of the tree
+   2.72 +  0.10 ok   stdin of the gate is /dev/null
+   2.82 +  0.10 ok   run from a subdirectory: the gate runs at the top
+   2.83 +  0.01 ok   run from a subdirectory: recorded
+   2.84 +  0.01 ok   check from a subdirectory
+   2.89 +  0.04 ok   a 6 day old pass counts
+   2.91 +  0.03 ok   an 8 day old pass does not count
+   2.94 +  0.03 ok   a pass dated in the future does not count
+   2.96 +  0.02 ok   an empty record does not count
+   2.99 +  0.03 FAIL an unreadable record does not count (got '0', want '1')
+   3.10 +  0.11 ok   an old pass: the gate runs again
+   3.22 +  0.12 ok   a pass from worktree A is seen from B
+   3.24 +  0.02 ok   an amended message with the same tree still passes
+   3.40 +  0.16 ok   GIT_DIR of another repository: exit 0
+   3.40 +  0.01 ok   GIT_DIR of another repository: recorded here
+   3.40 +  0.00 ok   GIT_DIR of another repository: no record there
+   3.50 +  0.10 ok   push, a branch, guard live: quick
+   3.50 +  0.00 ok   quick says what to do before the merge
+   3.51 +  0.01 ok   push, deletes only: skip
+   3.51 +  0.00 ok   deletes only: the reason
+   3.54 +  0.03 ok   push, a delete and a branch: quick
+   3.56 +  0.02 ok   push, the default branch: full
+   3.58 +  0.02 ok   push, feature:main: full
+   3.60 +  0.02 ok   push, a tag: full
+   3.62 +  0.02 ok   push, a branch and a tag: full
+   3.64 +  0.02 ok   push, a branch and the default branch: full
+   3.65 +  0.01 ok   push, a blank line: full
+   3.66 +  0.01 ok   push, empty stdin: full
+   3.67 +  0.01 ok   push, a line that cannot be read: full
+   3.68 +  0.02 ok   push, another remote: full
+   3.71 +  0.03 ok   push, no remote named: origin: quick
+   3.73 +  0.02 ok   push, a URL with a credential as the remote: full
+   3.73 +  0.00 ok   the remote is not printed
+   3.75 +  0.02 ok   push, feature:master, which is no branch here: full
+   3.77 +  0.02 ok   push, the default branch by another name: full
+   3.79 +  0.02 ok   push, main beside another default: full
+   3.83 +  0.04 ok   push, matcher '': quick
+   3.87 +  0.03 ok   push, matcher '*': quick
+   3.90 +  0.03 ok   push, matcher 'Bash': quick
+   3.93 +  0.03 ok   push, matcher 'Edit|Bash': quick
+   3.97 +  0.03 ok   push, matcher '.*': quick
+   4.00 +  0.04 ok   push, no matcher: quick
+   4.04 +  0.03 ok   push, matcher 'Edit|Write': full
+   4.07 +  0.03 ok   push, matcher 'BashOutput': full
+   4.10 +  0.03 ok   push, matcher 'Bas': full
+   4.14 +  0.04 ok   push, matcher '(': full
+   4.15 +  0.01 ok   push outside a repository: full, exit 0
+   4.17 +  0.02 ok   push, origin/HEAD unset: full
+   4.21 +  0.04 ok   push, no settings file: full
+   4.21 +  0.00 ok   the reason is the guard
+   4.24 +  0.03 ok   push, settings that are not JSON: full
+   4.27 +  0.03 ok   push, guard not wired: full
+   4.31 +  0.03 ok   push, guard wired after the call only: full
+   4.34 +  0.03 ok   push, all hooks disabled: full
+   4.37 +  0.03 ok   push, guard not executable: full
+   4.41 +  0.04 ok   push, guard link to nothing: full
+   4.45 +  0.04 ok   push: the default paths under HOME
+   4.50 +  0.05 ok   push, a branch named by deploys: on the default branch: full
+   4.53 +  0.03 ok   push, another branch beside it: quick
+   4.56 +  0.03 ok   push, a branch named by deploys: in the pushed commit: full
+   4.59 +  0.03 ok   push, a .gate-at-merge that cannot be read: full
+   4.64 +  0.05 ok   push, deploys: release/* is an error: full
+   4.68 +  0.04 ok   push, deploys: refs/heads/live is an error: full
+   4.73 +  0.04 ok   push, deploys: v? is an error: full
+   4.77 +  0.04 ok   push, deploys: x[1] is an error: full
+   4.84 +  0.07 ok   push, the file deleted in the commit, still on the default branch: quick
+   4.89 +  0.04 ok   push, not opted in at all: full
+   4.91 +  0.02 ok   push, only one of two commits has the file: full
+   4.92 +  0.02 ok   push, the file in the pushed commit only: full
+   5.04 +  0.11 ok   setup: a pass to push
+   5.06 +  0.02 ok   push, the default branch, every commit passed: skip
+   5.07 +  0.02 ok   push, an annotated tag of a passed commit, and a delete: skip
+   5.10 +  0.03 ok   push, one passed and one not, to the default branch: full
+   5.20 +  0.10 ok   README hook: a push of the default branch runs the full gate
+   5.21 +  0.01 ok   README hook: a push with nothing to send runs nothing
+   5.31 +  0.09 ok   README hook as the gate line: passes
+   5.31 +  0.01 ok   README hook as the gate line: the full gate runs
+   5.31 +  0.00 156 passed, 1 failed

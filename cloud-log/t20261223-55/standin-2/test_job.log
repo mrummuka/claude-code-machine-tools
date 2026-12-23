@@ -1,0 +1,157 @@
+   0.14 +  0.14 ok   a plain job runs
+   0.15 +  0.02 ok   the fast path writes job.queued, job.start and job.end, in this order, and nothing else
+   0.17 +  0.02 ok   no gate or probe record on a calm machine
+   0.19 +  0.02 ok   job.queued: the common and command fields, width, limit, rank, overrides
+   0.21 +  0.02 ok   job.start: waited, units, enforce and the power state (and no command)
+   0.23 +  0.02 ok   job.end: the result and the measurements, no peak memory yet
+   0.24 +  0.01 ok   job.queued: width is the default of 2 units
+   0.27 +  0.03 ok   job.queued: limit and rank
+   0.29 +  0.02 ok   job.queued: the command's shape, not its text
+   0.30 +  0.02 ok   job.queued: the names of the variables set, not their values
+   0.31 +  0.00 ok   ... a value (here a temporary path) is nowhere in the log
+   0.40 +  0.09 ok   job.start: units taken, no wait, the enforcement and the power state
+   0.44 +  0.04 ok   job.end: exit status 0, nothing left, nothing throttled
+   0.45 +  0.01 ok   job.end: a job that ended before the first sample was not measured
+   0.52 +  0.07 ok   job.end repeats the command's class and rule
+   0.56 +  0.04 ok   the three records carry one job id
+   0.59 +  0.02 ok   ... and it names the wrapper's pid
+   0.70 +  0.12 ok   ... which is the job's own HEAVY_JOB
+   0.72 +  0.02 ok   no record is longer than 4 KiB and every line is one JSON object
+   0.72 +  0.00 ok   the log is private to its owner
+   0.74 +  0.02 ok   job.queued is dated by the ticket: no later than job.start, within a second of it, and in real time
+   0.84 +  0.10 ok   a job under a test clock
+   0.89 +  0.05 ok   the test clock dates job.queued too (it is written after the start, with the ticket's time)
+   1.01 +  0.11 ok   job.queued carries -w and the limit
+   1.02 +  0.01 ok   job.start says 3 units
+   1.15 +  0.13 ok   a job of a normal session has rank 1
+   1.29 +  0.14 ok   ... and one of a session flagged urgent has rank 0
+   1.39 +  0.10 ok   a quick run
+   1.41 +  0.02 ok   a quick run writes job.quick and none of the queue's events
+   5.69 +  4.28 ok   three jobs on one unit all ended
+   5.71 +  0.02 ok   a waiter's reason is logged
+   5.71 +  0.00 ok   nothing of any command's text is in the log
+   5.72 +  0.00 ok   ... and no record has a cmd field
+  11.02 +  5.30 ok   job.wait: for the line the reason and how long; for the units also the power state
+  11.03 +  0.02 ok   a job that waits through two reasons logs two job.wait records (about 35 polls pass)
+  11.05 +  0.02 ok   the first reason is the line ahead of it
+  11.07 +  0.02 ok   the second is the units
+  11.08 +  0.02 ok   the first job never waited, the second waited on one reason, the third on two
+  11.10 +  0.02 ok   job.start of a job that waited says for how long
+  11.11 +  0.01 ok   every record is intact
+  17.31 +  6.20 ok   a waiter that has waited on one reason logs again every note interval (here 1 s; 60 s by default)
+  17.32 +  0.01 ok   the note interval is 60 s by default
+  17.32 +  0.01 ok   ... a setting is taken
+  17.33 +  0.01 ok   ... a fraction above a second too
+  17.34 +  0.01 ok   ... below a second it is a second
+  17.36 +  0.02 ok   ... nothing, zero or text is the default
+  24.05 +  6.69 ok   a note interval of 2 s over a wait of about 6 s: a few job.wait records
+  26.68 +  2.62 ok   a job that waits too long gives up with 75
+  28.17 +  1.49 ok   the one that gave up wrote job.queued, job.wait and job.giveup, and never started
+  28.19 +  0.02 ok   job.giveup: the common fields, how long, how often passed and why
+  28.21 +  0.02 ok   job.giveup: the reason
+  28.23 +  0.02 ok   job.giveup: waited
+  28.36 +  0.12 ok   a job killed by a signal: heavy's status
+  28.38 +  0.03 ok   job.end: the status and the signal's name
+  28.40 +  0.01 ok   a job killed by a signal other than its time limit's has no job.timeout
+  28.54 +  0.14 ok   ... nor does one that was ended by TERM
+  28.66 +  0.12 ok   an exit status is passed on
+  28.69 +  0.03 ok   job.end: the status and no signal field
+  29.78 +  1.09 ok   a job over its limit: 142
+  29.80 +  0.02 ok   job.timeout comes before job.end
+  29.82 +  0.02 ok   job.timeout: the common fields, the limit and the seconds it ran throttled
+  29.85 +  0.03 ok   job.timeout: limit and throttled time
+  29.89 +  0.04 ok   job.end: 142 and the signal
+  31.10 +  1.21 ok   HEAVY_ENFORCE=kill ends an overrunning job with 76
+  31.12 +  0.01 ok   the overrun and the end are logged
+  31.13 +  0.01 ok   job.overrun: the common fields, the cores, the width, the action
+  31.17 +  0.04 ok   job.overrun: kill, at the width the job declared
+  31.18 +  0.01 ok   job.overrun: more cores than the width
+  31.21 +  0.02 ok   job.end: 76 and why
+  31.22 +  0.01 ok   job.end: it was measured
+  31.24 +  0.02 ok   job.end: the measured cores are there, the tree's cpu is not zero
+  34.35 +  3.11 ok   a job that keeps one core busy for 3 s
+  34.36 +  0.01 ok   job.end: wall, cpu and cores_avg agree with it
+  37.53 +  3.17 ok   job.end's wall is the job's run time, not the time since its ticket (it waited for 2 s)
+  37.55 +  0.02 ok   a job that waited for 2 s ends with the CPU of the job, not of heavy's notes and probes
+  41.66 +  4.11 ok   warn only keeps the status
+  41.71 +  0.05 ok   warn only: one job.overrun, action warn, no throttle
+  48.83 +  7.13 ok   a throttled job keeps its status
+  48.85 +  0.02 ok   an overrun, a throttle that starts and one that ends, in order
+  48.86 +  0.02 ok   job.overrun: throttle
+  48.88 +  0.02 ok   job.throttle: the common fields, the state, the duty, the cores
+  48.90 +  0.02 ok   job.throttle: first on, then off
+  48.91 +  0.02 ok   job.throttle on: the duty is a fraction of the time
+  48.97 +  0.06 ok   job.end: the seconds it was throttled, and the measured cores, p90 included
+  53.07 +  4.11 ok   a job whose helper cannot be forked keeps its status
+  53.11 +  0.03 ok   the missing helper is on stderr and in the log: warn-nohelper, once
+  53.14 +  0.03 ok   ... and the job was not throttled
+  53.15 +  0.02 ok   ... job.start still says what was asked
+  54.23 +  1.08 ok   HEAVY_ENFORCE=off
+  54.26 +  0.02 ok   an unmeasured job: measured false, enforce off in job.start
+  56.34 +  2.08 ok   a job that lived through samples
+  56.37 +  0.03 ok   job.end: measured, with its measured cores and their p90
+  56.38 +  0.00 ok   no probe.error when the sampler works
+  58.47 +  2.09 ok   a job whose sampler's ps fails runs and keeps its status
+  58.50 +  0.03 ok   probe.error: source sampler, once for the job however many samples failed
+  58.52 +  0.02 ok   probe.error: the common fields, the source and the error
+  58.54 +  0.02 ok   job.end: not measured
+  58.63 +  0.09 ok   the test knob is not passed on to the job
+  60.75 +  2.12 ok   a ps that prints nothing is a failure as well
+  62.39 +  1.64 ok   job.end counts what the sweep stopped
+  62.51 +  0.12 ok   a log that cannot be written does not change the job's status
+  62.51 +  0.00 ok   ... nor its output
+  62.51 +  0.00 ok   ... and says so once on stderr, not for each record
+  62.62 +  0.11 ok   ... and not the exit status of a failing job
+  62.71 +  0.09 ok   a log that does not compile: the job runs and keeps its status
+  62.72 +  0.00 ok   ... and its output
+  62.72 +  0.00 ok   ... with exactly one line on stderr, though a job writes three records
+  66.61 +  3.89 ok   a job that waits through several beats with that log
+  66.61 +  0.00 ok   ... still one 'heavy: log:' line (the waiting notes are another matter)
+  66.73 +  0.12 ok   a nested call inside a job
+  66.76 +  0.03 ok   the outer job has its events, the nested call one of its own
+  66.78 +  0.02 ok   held.nested: the common fields, the lease, the pool, the width, the wait
+  66.82 +  0.04 ok   held.nested: the outer job's lease, its width, the nested width
+  66.84 +  0.01 ok   held.nested: how long it waited for the units
+  66.96 +  0.12 ok   a forged mark queues like any job and runs
+  66.97 +  0.02 ok   held.forged, then the job's own events
+  66.99 +  0.02 ok   held.forged: the common fields, the outer pid, the reason
+  67.03 +  0.03 ok   held.forged: the pid it claimed, and why it was not believed
+  67.03 +  0.00 ok   one line on stderr
+  67.85 +  0.82 ok   another job's live lease, from outside that job, queues and runs
+  67.87 +  0.02 ok   held.forged: the reason is that this process is not in the job
+  67.89 +  0.02 ok   held.forged: the pid claimed
+  71.26 +  3.37 ok   a nested call under an older heavy runs
+  71.29 +  0.02 ok   held.legacy: the common fields, the outer pid, the reason
+  71.34 +  0.06 ok   held.legacy: the outer heavy's pid and why the lease did not do
+  71.36 +  0.02 ok   a legacy call writes no job events of its own
+  74.49 +  3.13 ok   a nested call that finds the lease's units taken gives up with 75
+  74.51 +  0.02 ok   held.giveup: the common fields, the lease, the pool, the wait
+  74.57 +  0.07 ok   held.giveup: the outer lease, the one unit, the seconds
+  74.59 +  0.02 ok   a sample of an unthrottled job counts as measured
+  74.61 +  0.02 ok   a sample of a throttled job counts as what it would have used unthrottled: the cores over the share of time it ran
+  74.62 +  0.02 ok   p90 of one sample is the sample
+  74.64 +  0.01 ok   p90 of ten is the ninth, whatever the order
+  74.65 +  0.01 ok   p90 of eleven is the tenth
+  74.67 +  0.02 ok   p90 of twenty is the eighteenth
+  74.68 +  0.01 ok   p90 of none is none
+  76.73 +  2.05 ok   a TERM sent to heavy by its job at its first instruction ends the job (143)
+  76.74 +  0.01 ok   ... and nothing of the job survives
+  78.26 +  1.51 ok   a TERM sent to a nested heavy by its job at its first instruction: nothing of the job survives
+  78.77 +  0.51 ok   the group is held stopped (the leader and its worker)
+  78.89 +  0.12 ok   a TERM to heavy while its tree is stopped ends it within 4 s (heavy continued the tree)
+  78.89 +  0.00 ok   ... the leader that traps TERM ran its trap: only a continued process can
+  79.21 +  0.32 ok   ... and nothing of the tree is left
+  82.79 +  3.58 ok   when the leader of a stopped tree dies, heavy continues the tree (the sweep is off, so nothing else would)
+  83.85 +  1.06 ok   a TERM to heavy reaches a worker of the group when the leader ignores it: the job ends within 3 s
+  85.52 +  1.67 ok   heavy signalled: a worker that ignores TERM does not outlive it (KILL after the grace)
+  85.54 +  0.02 ok   ... the group was ended by the signal's own kill, so the end sweep found nothing left
+  88.32 +  2.78 ok   a leftover that ignores TERM does not outlive the job (KILL after the grace)
+  89.69 +  1.37 ok   a stopped leftover that traps TERM is gone when heavy returns
+  89.70 +  0.00 ok   ... and heavy continued it so that the trap ran: it did not wait out the grace (5 s) to kill it
+  92.07 +  2.38 ok   job.end's cpu has what the sampler saw of a process outside the group that nobody waited for (about 2 s of it)
+  94.81 +  2.74 ok   a heavy that gives up
+  96.18 +  1.37 ok   a heavy that only waits and gives up does not load the job side
+  97.47 +  1.29 ok   twelve heavies at once: every record is one intact line
+  97.53 +  0.06 ok   ... each wrote its three records
+  97.55 +  0.02 ok   ... and each job's records are in order (a job.wait may sit between: they arrive in a line)
+  97.55 +  0.00 156 passed, 0 failed

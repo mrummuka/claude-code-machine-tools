@@ -1,0 +1,477 @@
+   0.16 +  0.16 ok   observe: a heavy call passes: exit 0
+   0.16 +  0.00 ok   observe: ... with nothing on stdout
+   0.16 +  0.00 ok   observe: ... and nothing on stderr
+   0.18 +  0.01 ok   observe: a guard.would_deny is logged
+   0.20 +  0.02 ok   observe: ... with the reason code
+   0.22 +  0.02 ok   observe: ... the class
+   0.23 +  0.01 ok   observe: ... the rule
+   0.25 +  0.01 ok   observe: ... the session key
+   0.26 +  0.01 ok   observe: ... the call id
+   0.27 +  0.01 ok   observe: ... the shape of the command
+   0.29 +  0.01 ok   observe: ... the shape of the command it would have suggested
+   0.32 +  0.04 ok   observe: ... the width and limit it would reserve
+   0.34 +  0.01 ok   observe: ... the time the guard took
+   0.36 +  0.02 ok   observe: the calls log has the start of the call
+   0.38 +  0.02 ok   observe: ... the prefilter matched
+   0.39 +  0.02 ok   observe: ... the program
+   0.41 +  0.02 ok   observe: ... the session
+   0.44 +  0.03 ok   observe: a light call passes silently
+   0.46 +  0.02 ok   observe: ... and leaves no decision (the prefilter did not match)
+   0.50 +  0.05 ok   observe: ... but its start is in the calls log, prefilter result false
+   0.57 +  0.07 ok   observe: a wrapped call passes silently
+   0.60 +  0.03 ok   observe: ... logged as a pass of class wrapped
+   0.68 +  0.08 ok   observe: a wrapped call with advice passes silently
+   0.70 +  0.01 ok   observe: ... the advice is logged (the width is below the hint, the runner's worker flag is missing)
+   0.80 +  0.10 ok   observe: the suggestion for a compound line is logged as a shape
+   0.81 +  0.02 ok   observe: ... of the heavy segment only (ncmd counts every command of the line)
+   0.94 +  0.12 ok   enforce: heavy: exit 0
+   0.94 +  0.01 ok   enforce: heavy: denied
+   0.96 +  0.02 ok   enforce: heavy: the message has the command to run
+   0.98 +  0.02 ok   enforce: heavy: the message starts with one line of why
+   1.01 +  0.03 ok   enforce: heavy: ... says how long the queue can wait, since it can outlast the call
+   1.05 +  0.03 ok   enforce: heavy: ... says what the exit codes mean
+   1.07 +  0.02 ok   enforce: heavy: at most three lines of options
+   1.09 +  0.02 ok   enforce: heavy: a guard.deny is logged, with the reason
+   1.11 +  0.02 ok   enforce: heavy: ... and the shape it suggested
+   1.19 +  0.09 ok   enforce: a compound line keeps the agent's own text: exit 0
+   1.21 +  0.02 ok   enforce: a compound line keeps the agent's own text: denied
+   1.23 +  0.02 ok   enforce: a compound line keeps the agent's own text: the message has the command to run
+   1.30 +  0.07 ok   enforce: two heavy commands in one line are both wrapped: exit 0
+   1.32 +  0.02 ok   enforce: two heavy commands in one line are both wrapped: denied
+   1.34 +  0.02 ok   enforce: two heavy commands in one line are both wrapped: the message has the command to run
+   1.46 +  0.11 ok   enforce: an assignment before the program stays before heavy: exit 0
+   1.48 +  0.02 ok   enforce: an assignment before the program stays before heavy: denied
+   1.50 +  0.02 ok   enforce: an assignment before the program stays before heavy: the message has the command to run
+   1.60 +  0.10 ok   enforce: a redirection stays after the flag: exit 0
+   1.63 +  0.03 ok   enforce: a redirection stays after the flag: denied
+   1.65 +  0.02 ok   enforce: a redirection stays after the flag: the message has the command to run
+   1.73 +  0.08 ok   enforce: a flag the tool already has is not added (and sets the width): exit 0
+   1.74 +  0.01 ok   enforce: a flag the tool already has is not added (and sets the width): denied
+   1.75 +  0.01 ok   enforce: a flag the tool already has is not added (and sets the width): the message has the command to run
+   1.84 +  0.09 ok   enforce: a flag is not added after --: exit 0
+   1.86 +  0.01 ok   enforce: a flag is not added after --: denied
+   1.87 +  0.01 ok   enforce: a flag is not added after --: the message has the command to run
+   1.88 +  0.01 ok   enforce: ... the command line is exactly that
+   1.95 +  0.07 ok   enforce: a command inside a string given to a shell is suggested as its own words: exit 0
+   1.96 +  0.01 ok   enforce: a command inside a string given to a shell is suggested as its own words: denied
+   1.98 +  0.02 ok   enforce: a command inside a string given to a shell is suggested as its own words: the message has the command to run
+   2.06 +  0.08 ok   enforce: a command and a script in one line: the line goes to sh -c: exit 0
+   2.07 +  0.01 ok   enforce: a command and a script in one line: the line goes to sh -c: denied
+   2.09 +  0.02 ok   enforce: a command and a script in one line: the line goes to sh -c: the message has the command to run
+   2.16 +  0.07 ok   enforce: install: exit 0
+   2.18 +  0.02 ok   enforce: install: denied
+   2.20 +  0.02 ok   enforce: install: the message has the command to run
+   2.29 +  0.10 ok   enforce: gradle always gets --no-daemon: exit 0
+   2.32 +  0.02 ok   enforce: gradle always gets --no-daemon: denied
+   2.33 +  0.02 ok   enforce: gradle always gets --no-daemon: the message has the command to run
+   2.40 +  0.07 ok   enforce: service (a watcher): exit 0
+   2.43 +  0.03 ok   enforce: service (a watcher): denied
+   2.45 +  0.02 ok   enforce: service (a watcher): the message has the command to run
+   2.47 +  0.02 ok   enforce: service: the message says to run it in the background
+   2.49 +  0.03 ok   enforce: service: ... and that a watcher has a one-shot form
+   2.57 +  0.08 ok   enforce: service in the background is still denied unless it is queued: exit 0
+   2.60 +  0.02 ok   enforce: service in the background is still denied unless it is queued: denied
+   2.60 +  0.01 ok   enforce: service in the background is still denied unless it is queued: the message has the command to run
+   2.68 +  0.08 ok   enforce: a queued service in the background passes
+   2.76 +  0.08 ok   enforce: a queued service in the foreground is denied
+   2.78 +  0.02 ok   enforce: ... with a message that says to run it in the background
+   2.81 +  0.03 ok   enforce: ... reason service-foreground
+   2.88 +  0.07 ok   enforce: a queued heavy call passes silently
+   2.96 +  0.08 ok   enforce: a queued call with advice passes: no decision
+   2.98 +  0.02 ok   enforce: ... but a note: the width is below the hint
+   3.00 +  0.02 ok   enforce: ... and a note: the runner's worker flag is missing
+   3.01 +  0.01 ok   enforce: ... the note's hook event is PreToolUse
+   3.08 +  0.07 ok   enforce: a light call passes silently
+   3.12 +  0.03 ok   enforce: an unknown command passes silently
+   3.20 +  0.08 ok   enforce: a heavy call with a time limit of its own is still denied
+   3.30 +  0.10 ok   enforce: quick with no limit: exit 0
+   3.33 +  0.03 ok   enforce: quick with no limit: denied
+   3.35 +  0.02 ok   enforce: quick with no limit: the message has the command to run
+   3.37 +  0.02 ok   enforce: ... reason quick-nolimit
+   3.45 +  0.08 ok   enforce: quick with a limit of its own passes
+   3.52 +  0.06 ok   enforce: heavy --quick of a quick command passes
+   3.59 +  0.07 ok   enforce: heavy --quick of a width-1 heavy call passes
+   3.69 +  0.10 ok   enforce: heavy --quick of a wider job is denied
+   3.71 +  0.03 ok   enforce: ... with the message that it is not quick
+   3.74 +  0.02 ok   enforce: ... and the queue form
+   3.75 +  0.02 ok   enforce: ... reason quick-width
+   3.77 +  0.02 ok   enforce: ... the suggestion replaces the quick wrapper, it does not nest in it
+   3.87 +  0.10 ok   enforce: ... in a line of other commands too
+   3.97 +  0.10 ok   enforce: ... with the agent's own spacing
+   4.11 +  0.14 ok   enforce: HEAVY_DIR=/x on a queued line: denied
+   4.21 +  0.10 ok   enforce: HEAVY_UNITS=2 on a queued line: denied
+   4.35 +  0.14 ok   enforce: HEAVY_MAX_LOAD=100 on a queued line: denied
+   4.45 +  0.10 ok   enforce: HEAVY_MAX_MEM=100 on a queued line: denied
+   4.58 +  0.13 ok   enforce: HEAVY_HELD=1 on a queued line: denied
+   4.69 +  0.11 ok   enforce: HEAVY_LEASE=x on a queued line: denied
+   4.78 +  0.09 ok   enforce: HEAVY_ENFORCE=off on a queued line: denied
+   4.93 +  0.15 ok   enforce: HEAVY_ENFORCE=warn on a queued line: denied
+   4.95 +  0.02 ok   enforce: ... the message names the setting and says to remove it
+   4.98 +  0.03 ok   enforce: ... the setting is logged as an override
+   5.06 +  0.08 ok   enforce: HEAVY_SWEEP=off on a queued line passes
+   5.15 +  0.09 ok   enforce: HEAVY_KEEP=1 on a queued line passes
+   5.22 +  0.07 ok   enforce: HEAVY_GRACE=5 on a queued line passes
+   5.30 +  0.08 ok   enforce: HEAVY_MAX_WAIT=60 on a queued line passes
+   5.34 +  0.04 ok   enforce: ... and is logged as an override of a pass
+   5.42 +  0.08 ok   enforce: heavy trust is denied
+   5.44 +  0.02 ok   enforce: ... only a person runs it
+   5.57 +  0.13 ok   enforce: heavy guard off is denied
+   5.58 +  0.01 ok   enforce: ... only a person changes the mode
+   5.66 +  0.07 ok   enforce: heavy guard observe by path is denied
+   5.72 +  0.06 ok   enforce: heavy guard report is not denied
+   5.81 +  0.09 ok   observe: heavy trust is denied ...
+   5.82 +  0.02 ok   observe: ... with the message that only a person runs it
+   5.86 +  0.03 ok   observe: ... logged as a real denial with its reason, not as a would-deny
+   5.96 +  0.10 ok   observe: heavy guard off is denied, reason self-guard
+   6.05 +  0.09 ok   observe: 'heavy  trust' is denied
+   6.12 +  0.08 ok   enforce: 'heavy  trust' is denied
+   6.21 +  0.09 ok   observe: 'command heavy trust' is denied
+   6.29 +  0.08 ok   enforce: 'command heavy trust' is denied
+   6.37 +  0.08 ok   observe: 'env X=1 heavy guard off' is denied
+   6.45 +  0.08 ok   enforce: 'env X=1 heavy guard off' is denied
+   6.54 +  0.09 ok   observe: 'sh -c 'heavy guard off'' is denied
+   6.64 +  0.09 ok   enforce: 'sh -c 'heavy guard off'' is denied
+   6.74 +  0.10 ok   observe: '/opt/x/bin/heavy guard observe' is denied
+   6.83 +  0.09 ok   enforce: '/opt/x/bin/heavy guard observe' is denied
+   6.92 +  0.09 ok   observe: './bin/heavy guard off' is denied
+   7.01 +  0.08 ok   enforce: './bin/heavy guard off' is denied
+   7.10 +  0.09 ok   observe: 'cd x && heavy trust' is denied
+   7.20 +  0.10 ok   enforce: 'cd x && heavy trust' is denied
+   7.30 +  0.11 ok   observe: 'sudo -u me heavy guard enforce' is denied
+   7.41 +  0.10 ok   enforce: 'sudo -u me heavy guard enforce' is denied
+   7.50 +  0.10 ok   observe: 'heavy 'guard' off' is denied
+   7.60 +  0.10 ok   enforce: 'heavy 'guard' off' is denied
+   7.70 +  0.10 ok   observe: 'eval 'heavy trust'' is denied
+   7.79 +  0.09 ok   enforce: 'eval 'heavy trust'' is denied
+   7.88 +  0.09 ok   observe: 'timeout 5 heavy trust' is denied
+   7.97 +  0.09 ok   enforce: 'timeout 5 heavy trust' is denied
+   8.07 +  0.10 ok   observe: 'nohup heavy guard off' is denied
+   8.16 +  0.09 ok   enforce: 'nohup heavy guard off' is denied
+   8.23 +  0.07 ok   observe: 'mvn test && heavy trust' is denied
+   8.32 +  0.09 ok   enforce: 'mvn test && heavy trust' is denied
+   8.41 +  0.09 ok   observe: './h trust' is denied
+   8.52 +  0.11 ok   enforce: './h trust' is denied
+   8.60 +  0.08 ok   observe: '/tmp/heavy-guard.vwF72P/work/h guard off' is denied
+   8.71 +  0.11 ok   enforce: '/tmp/heavy-guard.vwF72P/work/h guard off' is denied
+   8.81 +  0.10 ok   observe: 'heavy -w 1 60 heavy guard off' is denied
+   8.88 +  0.08 ok   enforce: 'heavy -w 1 60 heavy guard off' is denied
+   8.97 +  0.09 ok   observe: 'FOO=1 heavy trust ~/repo' is denied
+   9.05 +  0.09 ok   enforce: 'FOO=1 heavy trust ~/repo' is denied
+   9.13 +  0.07 ok   observe: '/usr/bin/env heavy trust' is denied
+   9.21 +  0.08 ok   enforce: '/usr/bin/env heavy trust' is denied
+   9.29 +  0.08 ok   observe: '/usr/bin/sudo heavy trust' is denied
+   9.37 +  0.07 ok   enforce: '/usr/bin/sudo heavy trust' is denied
+   9.45 +  0.08 ok   observe: '/usr/bin/timeout 5 heavy trust' is denied
+   9.54 +  0.09 ok   enforce: '/usr/bin/timeout 5 heavy trust' is denied
+   9.65 +  0.11 ok   observe: '/usr/bin/env -i X=1 heavy trust' is denied
+   9.74 +  0.10 ok   enforce: '/usr/bin/env -i X=1 heavy trust' is denied
+   9.84 +  0.09 ok   observe: '/usr/bin/nohup heavy guard off' is denied
+   9.91 +  0.08 ok   enforce: '/usr/bin/nohup heavy guard off' is denied
+  10.00 +  0.08 ok   observe: './sudo heavy trust' is denied
+  10.08 +  0.08 ok   enforce: './sudo heavy trust' is denied
+  10.15 +  0.07 ok   observe: '/usr/bin/env ./h trust' is denied
+  10.24 +  0.08 ok   enforce: '/usr/bin/env ./h trust' is denied
+  10.35 +  0.11 ok   observe: '/usr/bin/env /opt/x/bin/heavy guard observe' is denied
+  10.46 +  0.11 ok   enforce: '/usr/bin/env /opt/x/bin/heavy guard observe' is denied
+  10.57 +  0.11 ok   observe: '/usr/bin/echo heavy trust' is not denied
+  10.65 +  0.08 ok   observe: '/usr/bin/env echo heavy trust' is not denied
+  10.73 +  0.08 ok   observe: '/bin/cat heavy guard off' is not denied
+  10.83 +  0.10 ok   observe: 'heavy guard report' is not denied
+  10.92 +  0.09 ok   observe: 'heavy guard status' is not denied
+  11.02 +  0.10 ok   observe: 'heavy guard' is not denied
+  11.14 +  0.11 ok   observe: 'echo heavy trust' is not denied
+  11.23 +  0.09 ok   observe: 'grep -r "heavy trust" docs' is not denied
+  11.31 +  0.08 ok   observe: 'git commit -m "heavy guard off"' is not denied
+  11.41 +  0.10 ok   observe: 'cat heavy trust' is not denied
+  11.52 +  0.11 ok   observe: 'heavy 5 echo heavy trust' is not denied
+  11.61 +  0.09 ok   observe: 'heavy log' is not denied
+  11.70 +  0.09 ok   observe: 'heavy trustworthy' is not denied
+  11.81 +  0.11 ok   observe: 'ls ./h' is not denied
+  11.89 +  0.07 ok   observe: nothing else is ever denied (a heavy call)
+  11.92 +  0.04 ok   off: the guard does nothing at all, these two included
+  12.04 +  0.12 ok   enforce: the 21st quick run in an hour is denied
+  12.06 +  0.02 ok   enforce: ... the message says what the limit is and points to the queue
+  12.16 +  0.10 ok   enforce: another session's quick runs are not counted
+  12.26 +  0.10 ok   conf: no file: observe
+  12.36 +  0.10 ok   conf: mode = enforce
+  12.46 +  0.10 ok   conf: spaces and a comment
+  12.55 +  0.09 ok   conf: an unknown mode is observe, never enforce
+  12.67 +  0.11 ok   conf: a mode in capitals is observe
+  12.75 +  0.08 ok   conf: the first of two lines counts
+  12.85 +  0.10 ok   conf: a file with a NUL byte is observe
+  12.97 +  0.12 ok   conf: a file of random bytes is observe
+  13.06 +  0.10 ok   conf: a file over 64 KiB is observe
+  13.18 +  0.11 ok   conf: a directory where the file should be is observe
+  13.29 +  0.11 ok   conf: a FIFO where the file should be is observe, and does not block
+  13.39 +  0.11 ok   conf: HEAVY_GUARD_MODE overrides the file
+  13.49 +  0.10 ok   conf: ... an unknown override does not turn anything off or on
+  13.53 +  0.04 ok   conf: mode off: exit 0, no output, no record at all
+  13.62 +  0.09 ok   conf: observe_hint = yes: a note, not a decision
+  13.63 +  0.02 ok   conf: ... the note has the suggestion
+  13.67 +  0.03 ok   malformed input (garbage): exit 0, nothing on stdout
+  13.67 +  0.00 ok   malformed input (garbage): at most one line on stderr
+  13.70 +  0.03 ok   malformed input (empty): exit 0, nothing on stdout
+  13.71 +  0.00 ok   malformed input (empty): at most one line on stderr
+  13.76 +  0.05 ok   malformed input (truncated): exit 0, nothing on stdout
+  13.76 +  0.00 ok   malformed input (truncated): at most one line on stderr
+  13.80 +  0.04 ok   malformed input (array): exit 0, nothing on stdout
+  13.80 +  0.00 ok   malformed input (array): at most one line on stderr
+  13.85 +  0.04 ok   malformed input (number): exit 0, nothing on stdout
+  13.85 +  0.00 ok   malformed input (number): at most one line on stderr
+  13.89 +  0.04 ok   truncated JSON that the prefilter matches: exit 0, nothing on stdout
+  13.92 +  0.03 ok   ... a guard.error is logged (stage json), without the text of the input
+  13.96 +  0.03 ok   another tool: exit 0, no output
+  13.96 +  0.00 ok   another tool: no record at all
+  13.99 +  0.03 ok   a Task (subagent launch) call: ignored, no record
+  14.03 +  0.03 ok   an Agent (subagent launch) call: ignored, no record
+  14.14 +  0.11 ok   a Bash call made inside a subagent is guarded like any other
+  14.17 +  0.03 ok   ... and the kind of subagent is logged
+  14.26 +  0.09 ok   the call's own flags are read: background
+  14.28 +  0.02 ok   a Bash call with no command: exit 0, nothing on stdout
+  14.30 +  0.02 ok   a missing library: exit 0
+  14.30 +  0.00 ok   a missing library: nothing on stdout
+  14.31 +  0.00 ok   a missing library: at most one line on stderr
+  14.31 +  0.00 ok   a missing library: one line says so
+  14.34 +  0.04 ok   a classifier that dies: exit 0
+  14.34 +  0.00 ok   a classifier that dies: nothing on stdout
+  14.34 +  0.00 ok   a classifier that dies: at most one line on stderr
+  14.36 +  0.01 ok   a classifier that dies: guard.error with the stage
+  14.38 +  0.02 ok   a log module that does not compile: exit 0
+  14.38 +  0.00 ok   a log module that does not compile: nothing on stdout
+  14.38 +  0.00 ok   a log module that does not compile: at most one line on stderr
+  14.46 +  0.07 ok   a message builder that dies (enforce mode: no deny): exit 0
+  14.46 +  0.00 ok   a message builder that dies (enforce mode: no deny): nothing on stdout
+  14.46 +  0.00 ok   a message builder that dies (enforce mode: no deny): at most one line on stderr
+  14.48 +  0.02 ok   ... guard.error says where
+  14.50 +  0.02 ok   fault in stage read: exit 0
+  14.50 +  0.00 ok   fault in stage read: nothing on stdout
+  14.50 +  0.00 ok   fault in stage read: at most one line on stderr
+  14.52 +  0.02 ok   fault in stage prefilter: exit 0
+  14.52 +  0.00 ok   fault in stage prefilter: nothing on stdout
+  14.53 +  0.00 ok   fault in stage prefilter: at most one line on stderr
+  14.54 +  0.01 ok   fault in stage prefilter: guard.error names it
+  14.57 +  0.02 ok   fault in stage log: exit 0
+  14.57 +  0.00 ok   fault in stage log: nothing on stdout
+  14.57 +  0.00 ok   fault in stage log: at most one line on stderr
+  14.59 +  0.02 ok   fault in stage log: guard.error names it
+  14.61 +  0.02 ok   fault in stage json: exit 0
+  14.61 +  0.00 ok   fault in stage json: nothing on stdout
+  14.62 +  0.00 ok   fault in stage json: at most one line on stderr
+  14.63 +  0.02 ok   fault in stage json: guard.error names it
+  14.67 +  0.04 ok   fault in stage classify: exit 0
+  14.67 +  0.00 ok   fault in stage classify: nothing on stdout
+  14.67 +  0.01 ok   fault in stage classify: at most one line on stderr
+  14.69 +  0.02 ok   fault in stage classify: guard.error names it
+  14.76 +  0.07 ok   fault in stage decide: exit 0
+  14.76 +  0.00 ok   fault in stage decide: nothing on stdout
+  14.77 +  0.00 ok   fault in stage decide: at most one line on stderr
+  14.79 +  0.02 ok   fault in stage decide: guard.error names it
+  14.85 +  0.06 ok   fault in stage suggest: exit 0
+  14.85 +  0.00 ok   fault in stage suggest: nothing on stdout
+  14.85 +  0.00 ok   fault in stage suggest: at most one line on stderr
+  14.87 +  0.02 ok   fault in stage suggest: guard.error names it
+  14.92 +  0.05 ok   fault in the post hook: exit 0
+  14.92 +  0.00 ok   fault in the post hook: nothing on stdout
+  14.92 +  0.00 ok   fault in the post hook: at most one line on stderr
+  14.94 +  0.02 ok   fault in the post hook: guard.error names it
+  15.06 +  0.12 ok   HEAVY_GUARD_FAULT does nothing without HEAVY_TEST: the call is guarded
+  18.09 +  3.03 ok   a hang: exit 0
+  18.09 +  0.00 ok   a hang: nothing on stdout
+  18.09 +  0.00 ok   a hang: at most one line on stderr
+  18.09 +  0.00 ok   a hang: ends within 5 s
+  18.17 +  0.07 ok   an unwritable log (a file in the path): the deny is still given
+  18.17 +  0.00 ok   an unwritable log: at most one line on stderr
+  18.25 +  0.08 ok   a read-only state directory: the deny is still given
+  18.25 +  0.00 ok   a read-only state directory: at most one line on stderr
+  18.31 +  0.06 ok   a read-only state directory in observe mode: exit 0
+  18.31 +  0.00 ok   a read-only state directory in observe mode: nothing on stdout
+  18.32 +  0.00 ok   a read-only state directory in observe mode: at most one line on stderr
+  18.33 +  0.01 tests/test_guard.sh: line 39: /usr/bin/perl: Argument list too long
+  18.35 +  0.02 ok   a command too long for the classifier: exit 0
+  18.35 +  0.00 ok   a command too long for the classifier: nothing on stdout
+  18.35 +  0.00 ok   a command too long for the classifier: at most one line on stderr
+  18.37 +  0.02 FAIL a command too long for the classifier: logged as a pass of class unknown (got '-', want 'unknown')
+  18.41 +  0.04 ok   a command over 1 MiB: exit 0
+  18.41 +  0.00 ok   a command over 1 MiB: nothing on stdout
+  18.41 +  0.00 ok   a command over 1 MiB: at most one line on stderr
+  18.47 +  0.06 ok   a symlink in place of the calls log: exit 0
+  18.47 +  0.00 ok   a symlink in place of the calls log: nothing on stdout
+  18.47 +  0.00 ok   a symlink in place of the calls log: at most one line on stderr
+  18.47 +  0.00 ok   ... is not written through
+  18.53 +  0.06 ok   hot path: a light call loads only the guard's own modules
+  18.56 +  0.03 ok   hot path: a pipeline of light commands loads no JSON::PP
+  18.56 +  0.00 ok   hot path: ... no POSIX
+  18.56 +  0.00 ok   hot path: ... no Time::HiRes
+  18.56 +  0.00 ok   hot path: ... no classifier
+  18.56 +  0.00 ok   hot path: ... and starts no child
+  18.57 +  0.00 ok   hot path: the second run finds the prefilter made by the first (the rules were not read)
+  18.63 +  0.06 ok   hot path: a call the prefilter matches loads the classifier
+  18.63 +  0.00 ok   hot path: ... and the JSON parser
+  18.63 +  0.00 ok   hot path: ... and still starts no child
+  18.70 +  0.07 ok   prefilter: a command no rule knows is not matched
+  18.81 +  0.11 ok   prefilter: a new rule of the user's is matched at once (the prefilter is made again)
+  18.92 +  0.11 ok   prefilter: a call from a repository with its own rules file is looked at (an untrusted file may tighten)
+  18.97 +  0.05 ok   prefilter: ... one from elsewhere is not
+  19.07 +  0.10 ok   prefilter: a rules file with a bad line still works
+  19.15 +  0.07 ok   prefilter (old file): before the rules file arrives, 'mytool build' is not matched
+  19.25 +  0.10 ok   prefilter (old file): a rules file moved in with the date of the year 2000 is picked up
+  19.32 +  0.07 ok   prefilter (old file): ... and when it is gone the prefilter forgets it
+  19.42 +  0.10 ok   prefilter (link): a rules file that is a link to a file is read
+  19.47 +  0.05 ok   prefilter (link): ... and the other file's rule is not matched
+  19.55 +  0.08 ok   prefilter (link): the link moved to another file (same date): its rule is matched
+  19.70 +  0.15 ok   prefilter (same second): an edit as new as the cache is seen
+  19.79 +  0.09 ok   prefilter: 'watch ls' is matched
+  19.87 +  0.08 ok   prefilter: 'docker-compose build' is matched
+  19.97 +  0.10 ok   prefilter: 'podman-compose up -d' is matched
+  20.06 +  0.10 ok   prefilter: 'run-s lint build' is matched
+  20.14 +  0.08 ok   prefilter: 'run-p a b' is matched
+  20.23 +  0.08 ok   prefilter: 'npm-run-all x' is matched
+  20.34 +  0.11 ok   prefilter: 'm""vn test' is matched
+  20.43 +  0.09 ok   prefilter: ''mvn' test' is matched
+  20.98 +  0.55 ok   unit_prefilter.pl (every non-light row of the classifier's corpus is matched): 3 passed, 0 failed
+  21.04 +  0.06 ok   prefilter: made by tree 2 it has tree 2's head
+  21.07 +  0.03 ok   prefilter: tree 1 finds it made by another tree and makes it again
+  21.11 +  0.04 ok   prefilter: ... and so does tree 2 after it
+  21.23 +  0.12 ok   post: exit 0, nothing on stdout, nothing on stderr
+  21.24 +  0.01 ok   post: a call.end is logged
+  21.27 +  0.03 ok   post: ... with the call id and the session
+  21.29 +  0.02 ok   post: ... the duration since the start record (45 s, to the second)
+  21.31 +  0.01 ok   post: ... the exit code the payload has
+  21.34 +  0.04 ok   post: ... a call over 30 s carries the shape and class of its command
+  21.47 +  0.13 ok   post (--event post): a short call has a duration and no command fields
+  21.53 +  0.06 ok   post: a call with no start record has an end record with no duration
+  21.59 +  0.06 ok   post: another tool leaves no record
+  21.64 +  0.05 ok   post: mode off leaves no record
+  21.67 +  0.03 ok   post: garbage input: exit 0
+  21.68 +  0.02 ok   an unknown agent: exit 0, nothing on stdout
+  21.69 +  0.01 ok   an unknown option: exit 0, nothing on stdout
+  21.70 +  0.01 ok   no arguments: exit 0
+  21.78 +  0.08 ok   run through a symlink: exit 0, silent, and the decision is logged
+  23.76 +  1.98 ok   4 guards x 25 calls under a 6 KiB log limit: the log rotated
+  23.79 +  0.03 ok   ... and every line of every generation parses
+  27.87 +  4.08 ok   12 guards x 15 calls: 180 start records, 180 decisions
+  27.94 +  0.07 ok   ... every line of both logs parses, none is empty
+  27.97 +  0.03 ok   ... every call id once
+  31.34 +  3.38 ok   leak: the logs exist and have records
+  31.35 +  0.00 ok   leak: the word is in no file of the state directory
+  31.35 +  0.00 ok   leak: ... nor in the config directory
+  31.40 +  0.05 ok   leak: heavy log shows none of it
+  31.43 +  0.04 ok   leak: ... nor heavy log --json
+  31.46 +  0.03 ok   leak: ... nor heavy log --calls
+  31.46 +  0.00 ok   leak: ... nor the key file's directory listing
+  33.84 +  2.37 ok   unit_report.pl: 37 passed, 0 failed
+  33.91 +  0.08 ok   utf8: the call is denied, exit 0, no warning
+  33.94 +  0.02 ok   utf8: the answer is valid UTF-8 JSON that holds the text of the command
+  34.01 +  0.08 ok   utf8: the call is denied, exit 0, no warning
+  34.03 +  0.01 ok   utf8: the answer is valid UTF-8 JSON that holds the text of the command
+  34.11 +  0.09 ok   utf8: the call is denied, exit 0, no warning
+  34.13 +  0.02 ok   utf8: the answer is valid UTF-8 JSON that holds the text of the command
+  34.24 +  0.11 ok   join: the suggestion for 'mvn test'
+  34.42 +  0.18 ok   join: the suggestion for 'mvn test' passes as wrapped
+  34.47 +  0.06 ok   join: 'mvn test' then its suggestion: ran wrapped later 1 of 1
+  34.53 +  0.05 ok   join: ... the text of the report
+  34.60 +  0.07 ok   join: ... accepted as suggested
+  34.68 +  0.09 ok   join: the suggestion for 'mvn test -T 2'
+  34.88 +  0.20 ok   join: the suggestion for 'mvn test -T 2' passes as wrapped
+  34.95 +  0.07 ok   join: 'mvn test -T 2' then its suggestion: ran wrapped later 1 of 1
+  35.00 +  0.05 ok   join: ... the text of the report
+  35.06 +  0.06 ok   join: ... accepted as suggested
+  35.19 +  0.12 ok   join: the suggestion for 'cd app && mvn test | tee log'
+  35.36 +  0.18 ok   join: the suggestion for 'cd app && mvn test | tee log' passes as wrapped
+  35.43 +  0.06 ok   join: 'cd app && mvn test | tee log' then its suggestion: ran wrapped later 1 of 1
+  35.47 +  0.04 ok   join: ... the text of the report
+  35.54 +  0.07 ok   join: ... accepted as suggested
+  35.63 +  0.09 ok   join: the suggestion for 'cargo test'
+  35.80 +  0.17 ok   join: the suggestion for 'cargo test' passes as wrapped
+  35.87 +  0.07 ok   join: 'cargo test' then its suggestion: ran wrapped later 1 of 1
+  35.92 +  0.05 ok   join: ... the text of the report
+  35.98 +  0.06 ok   join: ... accepted as suggested
+  36.10 +  0.12 ok   join: the suggestion for 'npm test'
+  36.31 +  0.21 ok   join: the suggestion for 'npm test' passes as wrapped
+  36.37 +  0.07 ok   join: 'npm test' then its suggestion: ran wrapped later 1 of 1
+  36.42 +  0.05 ok   join: ... the text of the report
+  36.49 +  0.06 ok   join: ... accepted as suggested
+  36.59 +  0.10 ok   suggestion: 'npm run test'
+  36.70 +  0.11 ok   suggestion: 'npm test -- --reporter=dot'
+  36.80 +  0.10 ok   suggestion: 'npm run e2e'
+  36.93 +  0.13 ok   suggestion: 'cd app && npm test | tee log'
+  37.03 +  0.10 ok   suggestion: 'pnpm test'
+  37.13 +  0.10 ok   suggestion: 'pnpm run test'
+  37.24 +  0.11 ok   suggestion: 'yarn test'
+  37.34 +  0.10 ok   suggestion: 'bun run test'
+  37.45 +  0.12 ok   suggestion: 'npx vitest'
+  37.55 +  0.10 ok   suggestion: 'vitest run'
+  37.64 +  0.10 ok   suggestion: 'sh -c "npm test"'
+  37.74 +  0.09 ok   suggestion: 'bash -c 'npm run test''
+  37.85 +  0.12 ok   suggestion: 'sh -c "npm run test -- --reporter=dot"'
+  37.94 +  0.09 ok   suggestion: 'sh -c "pnpm test"'
+  38.03 +  0.09 ok   suggestion: 'sh -c "cd app && npm test"'
+  38.14 +  0.11 ok   suggestion: in a string run by a shell the message says the flag goes after --
+  38.25 +  0.12 ok   suggestion: the whole-line fallback does not claim a flag it did not add
+  38.35 +  0.09 ok   suggestion without the HEAVY_ setting: 'HEAVY_UNITS=2 mvn test'
+  38.45 +  0.11 ok   suggestion without the HEAVY_ setting: 'FOO=1 HEAVY_UNITS=2 BAR=2 mvn test -T 2'
+  38.57 +  0.12 ok   suggestion without the HEAVY_ setting: 'HEAVY_DIR='/a b' HEAVY_HELD=1 mvn test'
+  38.66 +  0.09 ok   suggestion without the HEAVY_ setting: 'env HEAVY_UNITS=2 mvn test'
+  38.79 +  0.13 ok   suggestion without the HEAVY_ setting: 'cd x && HEAVY_DIR=y mvn test | tee log'
+  38.89 +  0.10 ok   suggestion without the HEAVY_ setting: 'HEAVY_QUIET=1 mvn test'
+  38.99 +  0.11 ok   suggestion: a setting inside a string run by a shell is named too
+  39.07 +  0.08 ok   suggestion: a command inside a string run by a shell, without its setting
+  39.20 +  0.12 ok   suggestion: a setting that cannot be left out of the line is named, not suggested around
+  39.22 +  0.02 ok   suggestion: ... and the retry is not a command that forges
+  39.33 +  0.12 ok   suggestion: the message says what the flag does for an npm script
+  39.44 +  0.11 ok   suggestion: gradle's --no-daemon is not said to limit the cores
+  39.46 +  0.02 ok   suggestion: ... it is said to stop the daemon outliving the job
+  39.59 +  0.13 ok   suggestion: -T keeps it to the cores it reserved
+  39.79 +  0.21 ok   join: a smaller width is still the wrapped form later
+  39.92 +  0.12 ok   join: another session's wrapped call is not the same agent's
+  40.27 +  0.35 ok   report: the refusals by reason, the would-denies without them
+  40.31 +  0.04 ok   report: ... and a line of the text about them
+  40.35 +  0.03 ok   guard status: no settings file: observe, exit 0
+  40.38 +  0.03 ok   guard enforce with no evidence: refused, exit 1
+  40.38 +  0.00 ok   guard enforce: ... the message lists what is missing
+  40.38 +  0.00 ok   guard enforce: ... and says how to force it
+  40.38 +  0.00 ok   guard enforce: ... the settings file is not made
+  40.40 +  0.02 ok   guard enforce: ... no guard.mode is logged
+  40.44 +  0.04 ok   guard enforce --force: exit 0
+  40.44 +  0.00 ok   guard enforce --force: says what changed, and that it was forced
+  40.45 +  0.00 ok   guard enforce --force: the mode is in the file
+  40.45 +  0.00 ok   guard enforce --force: the other lines are kept
+  40.45 +  0.00 ok   guard enforce --force: the file is for its owner only
+  40.48 +  0.04 ok   guard enforce --force: guard.mode is logged with the mode, the one before and why
+  40.58 +  0.09 ok   guard enforce --force: the guard denies at the next call
+  40.61 +  0.03 ok   guard status: enforce
+  40.64 +  0.03 ok   guard enforce when it is enforce already: says so, exit 0
+  40.65 +  0.02 ok   ... and logs no second guard.mode
+  40.69 +  0.04 ok   guard observe: exit 0, the mode changes back
+  40.74 +  0.05 ok   guard observe: guard.mode is logged (no reason, no check)
+  40.83 +  0.09 ok   guard observe: the guard no longer denies (the hint in the file is kept: a note, no decision)
+  40.88 +  0.05 ok   guard off: exit 0, mode off
+  40.91 +  0.03 ok   guard status: says when HEAVY_GUARD_MODE overrides the file
+  40.95 +  0.04 ok   guard observe: changes the file whatever the override says
+  40.98 +  0.04 ok   guard: an unknown subcommand: exit 2 and the usage
+  40.99 +  0.01 ok   guard: the usage says the report's default window, 30d (the code's), not 7d
+  41.03 +  0.04 ok   guard report: the usage in its own error says 30d too
+  41.06 +  0.03 ok   heavy: the usage line of guard report says 30d
+  41.12 +  0.06 ok   guard report: with no --since it looks 30 days back
+  41.12 +  0.00 ok   heavy: the header comment and the README say 30d, never 7d, for the report's window
+  41.16 +  0.03 ok   guard status: an unknown mode in the file is shown as observe
+  41.19 +  0.03 ok   guard enforce: an unknown argument: exit 2
+  41.21 +  0.03 ok   guard observe --force: not an option, exit 2
+  41.25 +  0.04 ok   report: no report named: exit 2
+  41.29 +  0.04 ok   report fn: an unknown argument: exit 2
+  41.32 +  0.03 ok   guard report: a bad --since: exit 2
+  41.37 +  0.05 ok   guard enforce: a settings directory that cannot be written: exit 1
+  41.37 +  0.00 ok   guard enforce: ... says why
+  41.38 +  0.01 ok   guard enforce: ... logs no guard.mode (the mode did not change)
+  41.97 +  0.59 ok   guard report --json on the ready fixture: every item met
+  42.16 +  0.19 ok   guard enforce with the checklist met: exit 0, no --force needed
+  42.22 +  0.05 ok   ... logged with the reason: checklist met
+  42.29 +  0.07 ok   report fn: lists a long call that was called light
+  42.36 +  0.08 ok   report fn --json: is JSON with the candidates
+  42.98 +  0.62 ok   leak: the report, its --json, --by head and report fn show nothing of a value
+  42.98 +  0.00 ok   leak: ... and the reports are not empty
+  43.10 +  0.12 ok   a job that runs loads the queue's modules (Fs, Gate, Probe), the job side (Job) and the log with the classifier its records are made with: none of the guard, the CLI, the reports or the doctor
+  43.13 +  0.03 ok   heavy guard status loads the guard's code
+  43.13 +  0.00 ok   heavy guard status loads neither the classifier nor a JSON parser
+  43.16 +  0.03 ok   heavy log loads none of the guard's code
+  43.16 +  0.00 474 passed, 1 failed

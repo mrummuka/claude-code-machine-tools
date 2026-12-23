@@ -1,0 +1,5 @@
+#!/usr/bin/perl
+# stand-in for `top -l 2 -s 1 -o cpu -n N -stats pid,cpu,mem`: two samples a second apart
+my ($n) = "@ARGV" =~ /-n (\d+)/; $n ||= 5;
+for my $k (1, 2) { sleep 1 if $k == 2; print "Processes: 100 total\n\nPID    %CPU MEM\n"; my $i = 0;
+ for (`$ENV{STANDIN_REALPS} -eo pid=,pcpu=,rss= --sort=-pcpu`) { my ($p, $c, $m) = split; printf "%-6d %s %dM\n", $p, $c, $m / 1024; last if ++$i >= $n } }

@@ -1,0 +1,13 @@
+   2.06 +  2.06 ok   planted orphans 29313 (A) and 29317 (B)
+   2.06 +  0.01 ok   A is an orphan (ppid 1)
+   2.07 +  0.00 ok   the default pattern keeps system paths and apps
+   2.07 +  0.00 ok   the default pattern does not keep /usr/local
+   2.15 +  0.09 ok   lists its own orphan
+   2.16 +  0.00 ok   does not list B as its own
+   2.16 +  0.00 ok   reports B under other sessions
+   5.25 +  3.09 ok   --kill closed A
+   5.25 +  0.00 ok   --kill left B alone
+  10.32 +  5.07 ok   a kept process is listed under kept
+  10.32 +  0.00 ok   --kill left the kept process alone
+  10.33 +  0.01 ok   exits 2 outside a Claude Code shell
+  10.33 +  0.00 all tests passed

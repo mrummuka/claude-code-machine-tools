@@ -1,0 +1,225 @@
+ok   unit_shell.pl: 153 passed, 0 failed
+ok   unit_rules.pl: 79 passed, 0 failed
+ok   unit_classify.pl: 82 passed, 0 failed
+ok   unit_limits.pl: 68 passed, 0 failed
+ok   the corpus: 14 passed, 0 failed
+FAIL classify: mvn test (got 'Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.')
+FAIL classify: ls (got 'Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.')
+FAIL classify: wrapped
+FAIL classify: words without --
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+FAIL classify --json: a JSON object with the verdict, width and findings (got '1', want '0')
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   classify --json: no internal words, at, declared_limit or quick_at key (the log's and the guard's, not part of the output): mvn test
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   classify --json: no internal words, at, declared_limit or quick_at key (the log's and the guard's, not part of the output): heavy 5 git -c "a b" status
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   classify --json: no internal words, at, declared_limit or quick_at key (the log's and the guard's, not part of the output): cd x && npm test | tee log
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   classify --json: no internal words, at, declared_limit or quick_at key (the log's and the guard's, not part of the output): heavy -w 3 1800 mvn test -T 3
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   classify --json: no internal words, at, declared_limit or quick_at key (the log's and the guard's, not part of the output): heavy --quick 60 mvn test
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   classify: the heavy that is running is the wrapper, by its own path
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   classify: a heavy at another path is not the wrapper
+ok   classify: no command is a usage error
+ok   classify: an unknown option is a usage error
+ok   classify leaves the queue's state directory alone
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   classify: one command, start included, in 27953 statements (under 56000)
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   an untrusted repo rule that loosens is ignored
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   the ignored rule is reported
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   trust: exit 0
+ok   trust: prints the rules it trusts, with their lines
+ok   trust: names the file
+ok   trust: the path and the content hash are recorded
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   a trusted repo rule applies
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   a trusted repo rule applies through a symlink to the directory
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   an edited repo rules file is untrusted again
+ok   trust: a missing file is an error
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   trust through a symlink records the real path
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   trust: a rules file with a bad pattern still trusts (exit 0)
+ok   trust: warns that a pattern matches every command
+ok   trust: two arguments are a usage error
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   check-rules: a good file passes
+ok   check-rules: counts the rules
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   check-rules: a malformed file fails
+ok   check-rules: names each bad line
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   check-rules: a missing file fails
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   check-rules: a rules file over 64 KiB fails
+ok   check-rules: ... and says it is too large
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   check-rules: a FIFO fails without blocking
+ok   check-rules: ... and says what it is
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   check-rules: with no arguments it checks the user's file
+ok   check-rules: ... and names it
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   check-rules: the built-in rules pass
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   check-rules: says that this repository's edited rules file is no longer trusted
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   check-rules: says that a new repository rules file is untrusted
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 2 in use (a job without -w takes 1)
+  next in line: pid 27464, 1 unit, waiting since 2026-12-25T04:34:00, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 61s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 2 in use (a job without -w takes 1)
+  next in line: pid 27464, 1 unit, waiting since 2026-12-25T04:34:00, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 121s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 2 in use (a job without -w takes 1)
+  next in line: pid 27464, 1 unit, waiting since 2026-12-25T04:34:00, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 181s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 2 in use (a job without -w takes 1)
+  next in line: pid 27464, 1 unit, waiting since 2026-12-25T04:34:00, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 241s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 2 in use (a job without -w takes 1)
+  next in line: pid 27464, 1 unit, waiting since 2026-12-25T04:34:00, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 301s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 2 in use (a job without -w takes 1)
+  next in line: pid 27464, 1 unit, waiting since 2026-12-25T04:34:00, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 361s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 2 in use (a job without -w takes 1)
+  next in line: pid 27464, 1 unit, waiting since 2026-12-25T04:34:00, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 421s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 2 in use (a job without -w takes 1)
+  next in line: pid 27464, 1 unit, waiting since 2026-12-25T04:34:00, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 481s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 2 in use (a job without -w takes 1)
+  next in line: pid 27464, 1 unit, waiting since 2026-12-25T04:34:00, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 541s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 2 in use (a job without -w takes 1)
+  next in line: pid 27464, 1 unit, waiting since 2026-12-25T04:34:00, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+Terminated

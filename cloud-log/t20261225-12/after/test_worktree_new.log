@@ -1,0 +1,127 @@
+ok   no argument exits 2
+ok   an unknown option exits 2
+ok   one argument exits 2
+ok   four arguments exit 2
+ok   --link with two directories exits 2
+ok   link: exit 0
+ok   .venv is a link to the main checkout's .venv
+ok   node_modules is a link to the main checkout's
+ok   one decision line per directory, each says linked (and a note: the repo does not ignore a link)
+ok   .env is not linked
+ok   the main checkout, .git included, is byte-unchanged
+ok   a second run keeps both and exits 0
+ok   the second run left the links as they were
+ok   no directory: the current one
+ok   a subdirectory of the worktree: its work tree is the target
+ok   a caller's GIT_DIR / GIT_WORK_TREE does not redirect it
+ok   differing requirements.txt: .venv not linked, the line names the file
+ok   a differing .venv manifest does not hold node_modules back; exit 0
+ok   it is one line for the .venv decision
+ok   differing package-lock.json: node_modules not linked, names the file and npm ci
+ok   differing package.json: node_modules not linked
+ok   a requirements*.txt only the worktree has counts as differing
+ok   a requirements*.txt only the main checkout has counts as differing
+ok   a uv.lock the main checkout lacks: differing, the command is uv sync
+ok   a pyproject.toml the main checkout lacks: differing
+ok   a pnpm-lock.yaml the main checkout lacks: differing, the command is pnpm
+ok   a yarn.lock the main checkout lacks: differing, the command is yarn
+ok   a poetry.lock the main checkout lacks: .venv not linked, names it and the command (poetry install)
+ok   a Pipfile.lock the main checkout lacks: .venv not linked, names it and the command (pipenv sync)
+ok   a .python-version the main checkout lacks: .venv not linked, names it and the command (python3 -m venv)
+ok   a bun.lock the main checkout lacks: node_modules not linked, names it and the command (bun install)
+ok   a bun.lockb the main checkout lacks: node_modules not linked, names it and the command (bun install)
+ok   a npm-shrinkwrap.json the main checkout lacks: node_modules not linked, names it and the command (npm ci)
+ok   a .nvmrc the main checkout lacks: node_modules not linked, names it and the command (npm ci)
+ok   the main checkout's uncommitted edit makes the manifests differ
+ok   the worktree's uncommitted edit makes the manifests differ
+ok   the same extra manifest on both sides: linked
+ok   an editable .pth line into the main checkout: .venv not linked, names the file, gives the build command, exit 0
+ok   an editable .venv does not hold node_modules back
+ok   a .pth with comments, an import line, a path elsewhere and a path inside .venv itself: linked
+ok   an __editable__ finder mapping into the main checkout: not linked, names it
+ok   a direct_url.json with editable true and a url in the main checkout: not linked
+ok   direct_url.json: not editable, editable elsewhere, a download: linked
+ok   a percent-encoded url (a path with a space) is decoded before it is compared
+ok   node_modules/lib -> ../packages/lib (a workspace link into the main checkout): not linked, names the link, gives the build command, exit 0
+ok   a workspace link does not hold .venv back
+ok   a scoped package link (node_modules/@s/lib) is found too
+ok   links inside node_modules, dangling ones and ones leading outside the main checkout do not count: linked
+ok   an absolute link into the main checkout is found
+ok   an existing .venv is kept, with its content, and nothing is linked into it
+ok   a dangling node_modules link is kept, not replaced
+ok   a file named node_modules is kept
+ok   no .venv in main: not linked, says so, exit 0, nothing created
+ok   a dangling node_modules link in main counts as none
+ok   the main checkout is byte-unchanged
+FAIL an unwritable worktree: exit 1, not linked, says which
+ok   after the cause is gone, the same run links and exits 0
+ok   the main checkout itself: nothing linked into it, exit 0, says so
+ok   a directory outside any repository: exit 1
+ok   a missing directory: exit 1
+ok   a worktree of a bare repository (no main checkout): exit 1, says so
+ok   a '.venv/' pattern does not match a link: a note, once for each link, saying why
+ok   a repo with no .gitignore at all: the note says so
+ok   a '.venv' pattern ignores the link: no note
+ok   new: exit 0
+ok   new: the worktree is at worktrees/<repo>/<name>
+ok   new: a NEW branch <name>, from origin's main fetched just now
+ok   new: the branch tracks nothing (a plain push cannot go to main)
+ok   new: the dependency directories are linked
+ok   new: .env is not linked
+ok   new: the main checkout's files, untracked ones included, are unchanged
+ok   new: git lists the worktree
+ok   new: the default ref is origin's default branch (trunk), not a fixed name
+ok   new: no origin/HEAD: falls back to origin/main
+FAIL new: an explicit ref (a tag) is the base
+ok   new: an explicit commit is the base
+ok   new: <repo> as a path to the main checkout uses the repo's name for the layout
+ok   new: a checkout outside WORKTREE_GITS by path: worktree under WORKTREE_GITS/worktrees/<its name>
+ok   new: <repo> as a path inside a linked worktree resolves to the main checkout
+ok   an existing branch: exit 1, names the branch, no worktree, the branch unchanged
+ok   an existing EMPTY directory is not reused: exit 1, no branch
+ok   an existing directory with files: exit 1, files untouched, no branch
+ok   a dangling link at the path: exit 1, link kept, no branch
+ok   an unknown ref: exit 1, says so, nothing created
+ok   a ref that looks like an option: refused, nothing created
+ok   an unknown repo: exit 1, says so
+ok   the name 'a/b' is refused with exit 2, nothing created
+ok   the name '-x' is refused with exit 2, nothing created
+ok   the name '..' is refused with exit 2, nothing created
+ok   the name '.hid' is refused with exit 2, nothing created
+ok   the name 'sp ace' is refused with exit 2, nothing created
+ok   the name 'a..b' is refused with exit 2, nothing created
+ok   the name 'x.lock' is refused with exit 2, nothing created
+ok   the name '~t' is refused with exit 2, nothing created
+ok   an empty name is refused with exit 2
+ok   a registered but deleted worktree path: exit 1, says to run git worktree prune
+ok   ...and no branch was left behind, no worktree record changed
+ok   after git worktree prune the same call works
+ok   the name 'HEAD' is refused with exit 2 before any network call
+ok   the name 'a.' is refused with exit 2 before any network call
+ok   the name 'a.b.lock' is refused with exit 2 before any network call
+ok   the name 'x@{y' is refused with exit 2 before any network call
+ok   a caller's CDPATH does not redirect it
+ok   GIT_CONFIG_COUNT/KEY/VALUE do not redirect origin
+ok   GIT_CONFIG_PARAMETERS does not redirect origin
+ok   new: a dangling origin/HEAD falls back to origin/main
+ok   a failed fetch: exit 1, says so, nothing created
+ok   no origin remote: exit 1, says so, nothing created
+ok   a dirty main checkout: the worktree is made from origin, the dirt stays in main
+ok   main checkout on another branch: still from origin's default branch
+ok   WORKTREE_GITS with a space: made and linked
+ok   a caller's GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE do not redirect mode 1
+ok   HOME is not where it looks for the repo when WORKTREE_GITS is set
+ok   without WORKTREE_GITS: $HOME/gits is the default
+ok   hang: the helper started (a fixture failure, not a pass)
+ok   hang: cut at the limit: exit 1, says timeout, nothing created
+ok   hang: the blocked helper is gone
+ok   TERM: the fetch helper started
+ok   TERM: the tool ended on the signal, not at its limit
+ok   TERM: the fetch helper is gone and nothing was created
+ok   INT: the fetch helper started
+ok   INT: the tool ended on the signal, not at its limit
+ok   INT: the fetch helper is gone and nothing was created
+ok   HUP: the fetch helper started
+ok   HUP: the tool ended on the signal, not at its limit
+ok   HUP: the fetch helper is gone and nothing was created
+SOME TESTS FAILED

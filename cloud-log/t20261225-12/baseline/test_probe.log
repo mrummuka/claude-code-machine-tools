@@ -1,0 +1,211 @@
+ok   unit_probe.pl: 297 passed, 0 failed
+ok   unit_gate.pl: 214 passed, 0 failed
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   a job starts with the stubs
+ok   a cold start: sysctl for the cpu count, the batch, and one more reading of the swap-out counter (the stubs do not cache)
+ok   ... vm_stat once
+ok   ... notifyutil once
+ok   ... pmset twice (the battery and the settings)
+ok   the batch is one sysctl call with every key
+ok   the second reading asks for the counter alone
+ok   the snapshot cache is 0600
+ok   the state directory is 0700
+ok   a calm start writes no gate or probe record, only the job's own three
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   a cold start waits HEAVY_SWAP_SAMPLE (1 s) between its two readings of the counter, and for nothing else
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   ... and HEAVY_SWAP_SAMPLE=0 does not
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   a start inside the cache's time
+ok   ... runs no probe at all: not the batch, not a second reading (sysctl only reads the cpu count)
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   a start after it reads the batch again and, with a baseline in the cache, takes no second reading
+ok   ... and no pmset: the power state is good for 60 s
+ok   an uncapped job is over above the factor itself
+ok   a capped job gets half the headroom
+ok   ... and half of a wider one
+ok   ... never under the point where a throttled job is let go
+ok   ... and never more than an uncapped job
+ok   the first start has no rate and runs
+ok   600 swap-outs in 10 s (60 a second) hold a job (75)
+ok   ... naming the rate
+ok   10 a second is not yet calm (the gate lets go below 10): still held
+ok   half a swap-out a second: calm, the job runs
+ok   and stays calm
+ok   HEAVY_MAX_SWAPOUT raises the limit
+ok   nominal: the job runs
+ok   moderate: the job runs
+ok   heavy: the job waits and gives up (75)
+ok   ... saying why
+ok   back to moderate: still held, the calm period is counting
+ok   ... saying for how long
+ok   70 s later: still held
+ok   119 s after it came down: still held
+ok   121 s after: the job runs
+ok   level 4 holds again
+ok   HEAVY_MAX_THERMAL=5 opens the gate
+ok   HEAVY_MAX_THERMAL=4 holds at 4
+ok   an urgent session does not pass the thermal gate
+ok   a held job gives up (75)
+ok   the first hold is one gate.busy record
+ok   ... naming the gate
+ok   ... and the reason
+ok   ... with the thermal state
+ok   ... the power state
+ok   ... the other probe values
+ok   ... and the units a job may take (half of 4 on battery)
+ok   nothing else is written but the job's own records (queued, wait, giveup)
+ok   a second hold, with the machine still busy, adds no gate record: one per change (only the job's own)
+ok   the machine is calm again, a job runs
+ok   ... and the change is one gate.calm record
+ok   ... carrying what held it
+ok   ... and the gate
+ok   ... and the power state
+ok   the gate state file is 0600
+ok   no gate or probe record holds a command or its shape
+ok   no record holds a command's text
+ok   a job held by the load for 2 s gives up (75)
+ok   ... the waiting line was printed on several polls
+ok   ... but the failing thermal probe is said once
+ok   ... and logged once
+ok   a held job whose gate state cannot be written gives up (75)
+ok   ... and logs gate.busy once, not at every poll
+ok   a thermal probe that prints nothing: the job runs
+FAIL ... one line says the gate is off (got 'Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the thermal probe failed; the thermal gate is off for this run', want 'heavy: the thermal probe failed; the thermal gate is off for this run')
+ok   ... and one probe.error record
+ok   the same failure again within the hour: no second record
+ok   a battery probe that prints nonsense: the job runs
+FAIL ... one line says so (got 'Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the power probe failed; the battery policy is off for this run', want 'heavy: the power probe failed; the battery policy is off for this run')
+ok   a settings probe that prints nothing: the job runs
+FAIL ... one line says so (got 'Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the lowpower probe failed; low power mode is ignored for this run', want 'heavy: the lowpower probe failed; low power mode is ignored for this run')
+ok   a probe that hangs is cut off at its limit and the job runs
+ok   ... and reported
+ok   ... and not waited for
+ok   ... and the hung probe is not left running
+ok   a probe binary that is not there: the job runs
+FAIL ... both pmset probes are reported (got 'Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run', want 'heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run')
+ok   with no sysctl at all the job waits and gives up (75)
+ok   ... saying no probe works
+ok   a sysctl without the swap-out counter: the job runs
+FAIL ... and says nothing (got 'Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.', want '')
+ok   ... and no probe.error record
+FAIL the counter missing from both: one line, the swap gate is off (got 'Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the swap probe failed; the swap gate is off for this run', want 'heavy: the swap probe failed; the swap gate is off for this run')
+ok   on AC a -w 4 job gets 4
+ok   on battery (halve) a -w 4 job is capped to 2
+ok   ... and told so
+ok   on battery a -w 1 job keeps 1
+ok   on battery a job without -w takes 2 (half of 4 is the default width already)
+ok   low power mode on AC also halves: -w 4 gets 2
+ok   below 20% on battery no job starts (75)
+ok   ... the reason is the charge
+ok   at 20% on battery a job runs
+ok   charging at 15% is not on battery: the job runs, at full width
+ok   HEAVY_ON_BATTERY=ignore runs at 5% on battery at full width
+ok   HEAVY_ON_BATTERY=wait holds every job on battery, even at 69%
+ok   ... and says it is the policy
+ok   HEAVY_MIN_BATTERY=80 holds at 69%
+ok   a bad HEAVY_ON_BATTERY is refused
+ok   while on battery at 10% the queued job has not started
+ok   the queued job ends 0 once AC is back
+ok   ... and started
+ok   ... after saying it waited for the battery
+ok   a job already running is not stopped when the battery runs down
+ok   on a capped machine a job that would start is not passed
+ok   on battery two 2-unit jobs do not overlap
+ok   on AC two 2-unit jobs run together
+ok   --status shows the thermal state
+ok   ... the power state
+ok   ... the swap-out rate and its limit
+ok   ... the three memory figures
+ok   ... with the kernel's own level
+ok   ... and the room that is left
+ok   ... the gate that holds (the swap-outs are named before the thermal state)
+ok   ... the usable units
+ok   a calm machine: no gate holds
+ok   ... and no units note
+FAIL the first line is still the load (no 'load 1.0 1.0 1.0 on ' in: Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.)
+FAIL a failed probe is named in the first line (got 'Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.', want 'heavy: probes failing: thermal, power; their gates are off')
+ok   the holder has its unit
+ok   the wide job is in the line
+ok   the job behind it is in the line
+ok   a waiting job wider than the usable units says what it would start with
+ok   ... one that fits has no note
+ok   ... and on AC nothing is capped
+ok   ... nor while the battery holds every job
+ok   the wide job does start
+ok   ... with the units its line said
+ok   and the one behind it
+ok   the measured job holds its units
+ok   --status calls a capped job over its own limit
+ok   ... shows an uncapped one at the same figure
+ok   ... and does not call it over
+ok   a capped job that runs over ends with its own status
+ok   a 3-wide job capped to 2 units is held to the 2
+ok   ... throttled, not only told
+ok   ... and told how to fit
+ok   ... with the capped limit written for --status
+ok   a job that got the 2 units it asked for runs
+ok   ... and keeps the ordinary margin
+ok   ... written as such
+ok   a capped job is told the width it got
+ok   ... a job nested in it its own share
+ok   an uncapped job is told its width too
+ok   a job does not inherit the probe stubs
+ok   a --quick run lists HEAVY_NOTIFYUTIL as an override
+ok   a --quick run lists HEAVY_PMSET as an override
+ok   a --quick run lists HEAVY_PROBE_TTL as an override
+ok   a --quick run lists HEAVY_SYSCTL as an override
+ok   a --quick run lists HEAVY_VM_STAT as an override
+ok   ... names only, never a value
+FAIL the live probes all work on this OS (no probe named as failing) (found 'probes failing' in: Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free le)
+ok   ... thermal pressure is read
+ok   ... the power source is read
+ok   ... memory is read
+ok   doctor: a probes line with every probe available
+ok   ... the thermal level and the power state
+ok   ... the cross-check against NSProcessInfo agrees
+ok   ... no probe failing
+ok   doctor changes nothing: no probe snapshot, no gate state, no log
+ok   doctor honours a sysctl stub: a load of 99 above HEAVY_MAX_LOAD=50 is held
+ok   ... and shows the stubbed load
+ok   doctor: a stubbed memory pressure of 4 is held
+ok   ... and a load of 99 under HEAVY_MAX_LOAD=1000 is not
+sysctl: cannot stat /proc/sys/hw/ncpu: No such file or directory
+FAIL doctor's load limit without HEAVY_MAX_LOAD is 46% of the cores, as heavy's (0.0) (no 'holding new jobs now: load 99.00 is above 0.0' in: Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy doctor: the guard is OFF: heavy-guard is not linked: the hook has nothing to run
+  [fail]  install    0 of 7 links point into this checkout; run ./install.sh in it (heavy-guard is not linked: the hook has nothing to run)
+            missing   ~/.local/bin/heavy
+            missing)
+ok   ... and a load under it holds nothing
+ok   doctor: failing probes are named, with what is off
+ok   ... a warning
+ok   ... and exit status 1
+ok   doctor: the gates that hold now are listed
+ok   ... a gate that holds is not a fault
+ok   doctor: serious thermal state in NSProcessInfo while notifyutil says nominal is a mismatch
+ok   ... a warning
+ok   doctor: no answer from osascript is said, and is not a fault
+ok   ... not a warning
+ok   doctor with an injected snapshot: its values, and no cross-check (there is no machine behind it)
+ok   ... no cross-check
+ok   doctor --json has the probes check
+ok   ... with the figures
+
+172 passed, 10 failed

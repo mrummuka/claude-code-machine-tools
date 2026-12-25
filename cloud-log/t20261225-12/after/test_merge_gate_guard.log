@@ -1,0 +1,262 @@
+ok   a call without the word: measured
+ok   a call without the word loads no module
+ok   a call without the word starts no git
+ok   the right commit: allowed, silently
+ok   no --match-head-commit: denied
+ok   the message gives the gate
+ok   the message gives the merge
+ok   the message says two calls
+ok   a short sha: denied
+ok   a variable: denied
+ok   a substitution: denied
+ok   a commit with no pass: denied
+ok   a commit that is not here: denied
+ok   the --match-head-commit=<sha> form: allowed, silently
+ok   glued short flags and a body: allowed, silently
+ok   no number: allowed, silently
+ok   a branch name: allowed, silently
+ok   the last --match-head-commit counts: denied
+ok   a merge from a worktree elsewhere sees the pass: allowed, silently
+ok   from a subdirectory: denied
+ok   a GIT_DIR in the hook's environment redirects nothing
+ok   bash -c 'gh pr merge 5 --squash': denied
+ok   eval 'gh pr merge 5 --squash': denied
+ok   echo $(gh pr merge 5 --squash): denied
+ok   for n in 1 2; do gh pr merge 5 --squash; done: denied
+ok   heavy 600 gh pr merge 5 --squash: denied
+ok   heavy -w 1 600 gh pr merge 5 --squash: denied
+ok   env FOO=1 gh pr merge 5 --squash: denied
+ok   perl -e 'alarm shift; exec @ARGV' 60 gh pr merge 5 --squash: denied
+ok   /opt/homebrew/bin/gh pr merge 5: denied
+ok   gh pr view 5 && gh pr merge 5 --squash: denied
+ok   true; if true; then gh pr merge 5 --squash; fi: denied
+ok   after a cd: denied
+ok   env -C: denied
+ok   echo of a merge: allowed, silently
+ok   a commit message: allowed, silently
+ok   another merge: allowed, silently
+ok   help: allowed, silently
+ok   a view that names merge: allowed, silently
+ok   from r: cd ../plain && gh pr merge 5: allowed, silently
+ok   from r: cd ../plain; gh pr merge 5: allowed, silently
+ok   from r: cd ../plain
+gh pr merge 5: allowed, silently
+ok   from r: cd "../plain" && gh pr merge 5: allowed, silently
+ok   from r: cd '/tmp/tmp.PauWeg3ayr/gits/plain' && gh pr merge 5: allowed, silently
+ok   from r: cd -- ../plain && gh pr merge 5: allowed, silently
+ok   from r: cd ../r && cd ../plain && gh pr merge 5: allowed, silently
+ok   from r: cd ~/../gits/plain && gh pr merge 5: allowed, silently
+ok   from r: cd ../plain && gh pr merge 5 2>&1 | cat &>/dev/null: allowed, silently
+ok   from r: cd ../plain && gh pr merge 5 --body "open source" && git add .: allowed, silently
+ok   a relative cd is joined to the call's directory: allowed, silently
+ok   from plain: a lone & with no cd before it: allowed, silently
+ok   from plain: a leading cd into an opted-in clone: denied
+ok   from plain: cd "$D" && gh pr merge 5: denied
+ok   cd "$D" && gh pr merge 5: asks for -R
+ok   from plain: cd ../plain && cd "$D" && gh pr merge 5: denied
+ok   cd ../plain && cd "$D" && gh pr merge 5: asks for -R
+ok   from plain: cd $(pwd) && gh pr merge 5: denied
+ok   cd $(pwd) && gh pr merge 5: asks for -R
+ok   from plain: cd - && gh pr merge 5: denied
+ok   cd - && gh pr merge 5: asks for -R
+ok   from plain: cd ~+ && gh pr merge 5: denied
+ok   cd ~+ && gh pr merge 5: asks for -R
+ok   from plain: cd "~/../gits/plain"; gh pr merge 5: denied
+ok   cd "~/../gits/plain"; gh pr merge 5: asks for -R
+ok   from plain: cd ../plai? && gh pr merge 5: denied
+ok   cd ../plai? && gh pr merge 5: asks for -R
+ok   from plain: cd nowhere; gh pr merge 5: denied
+ok   cd nowhere; gh pr merge 5: asks for -R
+ok   from plain: true; cd ../r; gh pr merge 5: denied
+ok   true; cd ../r; gh pr merge 5: asks for -R
+ok   from plain: (cd ../r); gh pr merge 5: denied
+ok   (cd ../r); gh pr merge 5: asks for -R
+ok   from plain: x=$(cd ../r && git log -1); gh pr merge 5: denied
+ok   x=$(cd ../r && git log -1); gh pr merge 5: asks for -R
+ok   from plain: pushd ../r; gh pr merge 5: denied
+ok   pushd ../r; gh pr merge 5: asks for -R
+ok   from plain: popd; gh pr merge 5: denied
+ok   popd; gh pr merge 5: asks for -R
+ok   from plain: chdir ../r; gh pr merge 5: denied
+ok   chdir ../r; gh pr merge 5: asks for -R
+ok   from plain: source /tmp/tmp.PauWeg3ayr/to-r.sh; gh pr merge 5: denied
+ok   source /tmp/tmp.PauWeg3ayr/to-r.sh; gh pr merge 5: asks for -R
+ok   from plain: . /tmp/tmp.PauWeg3ayr/to-r.sh && gh pr merge 5: denied
+ok   . /tmp/tmp.PauWeg3ayr/to-r.sh && gh pr merge 5: asks for -R
+ok   from plain: builtin cd ../r; gh pr merge 5: denied
+ok   builtin cd ../r; gh pr merge 5: asks for -R
+ok   from plain: if [[ 1 == 1 ]] { cd ../r }; gh pr merge 5: denied
+ok   if [[ 1 == 1 ]] { cd ../r }; gh pr merge 5: asks for -R
+ok   from plain: - cd ../r; gh pr merge 5: denied
+ok   - cd ../r; gh pr merge 5: asks for -R
+ok   from plain: env -C ../r gh pr merge 5: denied
+ok   env -C ../r gh pr merge 5: asks for -R
+ok   from plain: env --chdir=../r gh pr merge 5: denied
+ok   env --chdir=../r gh pr merge 5: asks for -R
+ok   from plain: gh -C ../r pr merge 5: denied
+ok   gh -C ../r pr merge 5: asks for -R
+ok   from plain: gh pr merge 5 -C../r: denied
+ok   gh pr merge 5 -C../r: asks for -R
+ok   from plain: GH_HOST=git.example.org gh pr merge 5: denied
+ok   GH_HOST=git.example.org gh pr merge 5: asks for -R
+ok   from plain: gh pr merge 5 -b "GH_REPO=o/plain": denied
+ok   gh pr merge 5 -b "GH_REPO=o/plain": asks for -R
+ok   from plain: cd ../plain && sleep 0 & gh pr merge 5: denied
+ok   cd ../plain && sleep 0 & gh pr merge 5: asks for -R
+ok   from plain: eval "$X"; gh pr merge 5: denied
+ok   eval "$X"; gh pr merge 5: asks for -R
+ok   from plain: cd ../plain >/dev/null; gh pr merge 5: denied
+ok   cd ../plain >/dev/null; gh pr merge 5: asks for -R
+ok   from plain: cd ../plain || exit 1; gh pr merge 5: denied
+ok   cd ../plain || exit 1; gh pr merge 5: asks for -R
+ok   -R says it, whatever the text does: allowed, silently
+FAIL lines zsh really merged in r (got '0', want '31')
+ok   -R o/r from an unrelated directory: denied
+ok   -Ro/r from an unrelated directory: denied
+ok   -R=o/r from an unrelated directory: denied
+ok   --repo o/r from an unrelated directory: denied
+ok   --repo=O/R from an unrelated directory: denied
+ok   -sR o/r from an unrelated directory: denied
+ok   -R github.com/o/r from an unrelated directory: denied
+ok   -R https://github.com/o/r from an unrelated directory: denied
+ok   -R git@github.com:o/r.git from an unrelated directory: denied
+ok   gh -R before pr: denied
+ok   a pull request URL: denied
+ok   a URL beats the directory: denied
+ok   GH_REPO in the hook's environment: denied
+ok   an empty GH_REPO is none
+ok   GH_REPO=o/r gh pr merge 5: denied
+ok   env GH_REPO=o/r gh pr merge 5: denied
+ok   export GH_REPO=o/r; gh pr merge 5: denied
+ok   GH_REPO=o/r; export GH_REPO; gh pr merge 5: denied
+ok   GH_REPO=o/r heavy 600 gh pr merge 5: denied
+ok   GH_REPO=o/r bash -c 'gh pr merge 5': denied
+ok   export GH_REPO=o/r && bash -c 'gh pr merge 5': denied
+ok   gh pr merge 5 # GH_REPO=o/plain: denied
+ok   (export GH_REPO=o/plain); gh pr merge 5: denied
+ok   export GH_REPO=o/plain; unset GH_REPO; gh pr merge 5: denied
+ok   export GH_REPO=o/plain; env -u GH_REPO gh pr merge 5: denied
+ok   the session's GH_REPO, then unset GH_REPO; gh pr merge 5: denied
+ok   the session's GH_REPO, then env -u GH_REPO gh pr merge 5: denied
+ok   GH_REPO to a variable: denied
+ok   ... asks for -R
+ok   -R with the right commit from an unrelated directory: allowed, silently
+ok   -R of a repository that is not opted in: allowed, silently
+ok   a repository that is no literal: -R "$REPO": denied
+ok   -R "$REPO": asks for a literal
+ok   a repository that is no literal: -R o/$n: denied
+ok   -R o/$n: asks for a literal
+ok   a repository that is no literal: --repo=$(cat x): denied
+ok   --repo=$(cat x): asks for a literal
+ok   a repository that is no literal: -R nonsense: denied
+ok   -R nonsense: asks for a literal
+ok   a directory that is a variable: denied
+ok   a directory that does not exist: denied
+ok   ... and asks for a literal
+ok   a variable directory with -R and the right commit: allowed, silently
+ok   --auto, with the right commit: denied
+ok   --auto: says why
+ok   --auto=false: allowed, silently
+ok   --disable-auto: allowed, silently
+ok   two merges, both right: allowed, silently
+ok   two merges, the second is not right: denied
+ok   two merges, the first is not right: denied
+ok   two merges, one of a repository that is not opted in: allowed, silently
+ok   gate-pass run and the merge in one call: denied
+ok   one call: says two
+ok   gate-pass run by its path, then the merge: denied
+ok   a repository that is not opted in: allowed, silently
+ok   ... also with a commit: allowed, silently
+ok   the file only on the local branch: allowed, silently
+ok   the file only in the pull request's commit: denied
+ok   a commit that deletes the file: denied
+ok   the file not in the current checkout, but on origin: denied
+ok   origin/HEAD unset: origin/main is read: denied
+ok   no clone of the repository: allowed
+ok   no clone: with a message
+ok   no clone: names it
+ok   no clone root: allowed
+ok   gh api -X PUT repos/o/r/pulls/5/merge: denied
+ok   gh api --method=PUT /repos/O/R/pulls/5/merge: denied
+ok   gh api repos/{owner}/{repo}/pulls/5/merge -XPUT: denied
+ok   gh api https://api.github.com/repos/o/r/pulls/5/merge -X put -f sha=4ba230cf8f23812095051b2436e7f7271480130e: denied
+ok   gh api -X PUT repos/o/r/pulls/$N/merge: denied
+ok   gh api: asking whether it is merged: allowed, silently
+ok   gh api: a repository that is not opted in: allowed, silently
+ok   gh api: another endpoint: allowed, silently
+ok   gh api, a variable repository: gh api -X PUT repos/o/$r/pulls/5/merge: denied
+ok   gh api -X PUT repos/o/$r/pulls/5/merge: asks for a literal
+ok   gh api, a variable repository: gh api -X PUT "repos/$REPO/pulls/5/merge": denied
+ok   gh api -X PUT "repos/$REPO/pulls/5/merge": asks for a literal
+ok   gh api, a variable repository: gh api -X PUT "repos/$(cat x)/pulls/5/merge": denied
+ok   gh api -X PUT "repos/$(cat x)/pulls/5/merge": asks for a literal
+ok   gh api, a variable repository: gh api -X PUT repos/${REPO}/pulls/$N/merge: denied
+ok   gh api -X PUT repos/${REPO}/pulls/$N/merge: asks for a literal
+ok   graphql mergePullRequest: denied
+ok   graphql: says to use gh pr merge
+ok   graphql mergePullRequest after a cd: denied
+ok   graphql that names the repository: denied
+ok   graphql mergePullRequest names no repository: denied from any directory: denied
+ok   a graphql query that merges nothing: allowed, silently
+ok   another endpoint that only names the mutation: allowed, silently
+ok   bash -c with a variable: denied
+ok   cannot be read: says so
+ok   eval with a variable: denied
+ok   an unbalanced quote: denied
+ok   naming an opted-in repository from elsewhere: denied
+ok   the same from a clone that is not opted in: denied
+ok   a git merge that cannot be read: allowed, silently
+ok   eval and a git merge, no gh: allowed, silently
+ok   eval beside a word that only starts with merge: allowed, silently
+ok   gh and the word merge beside what cannot be read: denied
+ok   a command name that is a variable: denied
+ok   ... that is the only gh in the line: denied
+ok   a shell that reads its script from a pipe: denied
+ok   ... also from a clone that is not opted in: denied
+ok   from plain, stays allowed: gh pr merge 5: allowed, silently
+ok   from plain, stays allowed: gh pr merge 5 --squash: allowed, silently
+ok   from plain, stays allowed: cd ../plain && gh pr merge 5: allowed, silently
+ok   from plain, stays allowed: gh pr merge 5 -R o/plain: allowed, silently
+ok   from plain, stays allowed: git merge origin/main: allowed, silently
+ok   from plain, stays allowed: git commit -qm "then gh pr merge 5": allowed, silently
+ok   from plain, stays allowed: grep -rn "gh pr merge" .: allowed, silently
+ok   from plain, stays allowed: gh pr view 5 --json mergeable: allowed, silently
+ok   nothing opted in: cd - && gh pr merge 5
+ok   nothing opted in: popd; gh pr merge 5
+ok   nothing opted in: git worktree add ../new && cd ../new && gh pr merge 5
+ok   nothing opted in: cd "$D" && gh pr merge 5
+ok   nothing opted in: gh pr merge 5 -R $REPO
+ok   nothing opted in: gh api -X PUT repos/$REPO/pulls/5/merge
+ok   nothing opted in: bash -c "gh pr merge $PR"
+ok   nothing opted in: $GH pr merge 5
+ok   nothing opted in: gh api graphql -f query="mutation { mergePullRequest }"
+ok   nothing opted in: GH_REPO=o/x gh pr merge 5
+ok   nothing opted in: true; cd /tmp; gh pr merge 5
+ok   the current clone opted in: a variable repository is denied
+ok   opted in only in the commit: a variable repository is denied
+ok   the current clone opted in: an unknown directory is denied
+ok   broken JSON: allowed
+ok   no command: allowed
+ok   a crash before a merge is recognised: allowed
+ok   a crash after a merge is recognised: denied
+ok   a crash: says so
+ok   git exits 69: denied
+ok   git exits 69: says so
+ok   git hangs: denied
+ok   git hangs: cut at its own limit
+ok   a broken global gitconfig: denied
+ok   ... as not checked
+ok   ... also from a subdirectory
+ok   ... a directory that is no repository stays allowed
+ok   ... with its note
+ok   dubious ownership: denied
+FAIL an unreadable .git/config here: denied (got '0', want '2')
+ok   an unreadable .git/config of a clone looked for: denied
+FAIL ... says which (got 'merge-gate-guard: denied: --match-head-commit with a literal 40-hex commit is needed.
+o/r runs its full gate before the merge (.gate-at-merge). These are two separate calls, in this order:
+  1. gate-pass run     (in a checkout of the pull request's head commit, under /tmp/tmp.PauWeg3ayr/gits/r or a work tree of it)
+  2. gh pr merge 5 -R o/r --squash --match-head-commit <40-hex head: gh pr view 5 -R o/r --json headRefOid -q .headRefOid>', want it to contain 'cannot read')
+ok   three merges that name no repository ask what one asks
+ok   ... which is something
+ok   no gate-pass beside it: denied
+254 passed, 3 failed

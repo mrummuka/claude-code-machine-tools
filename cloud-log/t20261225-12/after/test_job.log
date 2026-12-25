@@ -1,0 +1,441 @@
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   a plain job runs
+ok   the fast path writes job.queued, job.start and job.end, in this order, and nothing else
+ok   no gate or probe record on a calm machine
+ok   job.queued: the common and command fields, width, limit, rank, overrides
+ok   job.start: waited, units, enforce and the power state (and no command)
+ok   job.end: the result and the measurements, no peak memory yet
+ok   job.queued: width is the default of 2 units
+ok   job.queued: limit and rank
+ok   job.queued: the command's shape, not its text
+ok   job.queued: the names of the variables set, not their values
+ok   ... a value (here a temporary path) is nowhere in the log
+ok   job.start: units taken, no wait, the enforcement and the power state
+ok   job.end: exit status 0, nothing left, nothing throttled
+ok   job.end: a job that ended before the first sample was not measured
+ok   job.end repeats the command's class and rule
+ok   the three records carry one job id
+ok   ... and it names the wrapper's pid
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   ... which is the job's own HEAVY_JOB
+ok   no record is longer than 4 KiB and every line is one JSON object
+ok   the log is private to its owner
+ok   job.queued is dated by the ticket: after heavy was called, no later than the job's first instruction and job.start
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   a job under a test clock
+ok   the test clock dates job.queued too (it is written after the start, with the ticket's time)
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   job.queued carries -w and the limit
+ok   job.start says 3 units
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 4 in use (a job without -w takes 2)
+  next in line: pid 17067, 2 units, waiting since 2026-12-25T04:44:29, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 4 in use (a job without -w takes 2)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+ok   a job of a normal session has rank 1
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (urgent) (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 4 in use (a job without -w takes 2)
+  next in line (urgent): pid 13554, 2 units, waiting since 2026-12-25T04:45:00, in <repo>: true
+  urgent until 05:45: session rank-s, set 2026-12-25T04:45:00, in <repo>
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 4 in use (a job without -w takes 2)
+  urgent until 05:45: session rank-s, set 2026-12-25T04:45:00, in <repo>
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+ok   ... and one of a session flagged urgent has rank 0
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   a quick run
+ok   a quick run writes job.quick and none of the queue's events
+ok   the note interval is 60 s by default
+ok   ... a setting is taken
+ok   ... a fraction above a second too
+ok   ... below a second it is a second
+ok   ... nothing, zero or text is the default
+FAIL a job killed by a signal: heavy's status (got '75', want '137')
+FAIL job.end: the status and the signal's name (got '- -', want '137 KILL')
+ok   a job killed by a signal other than its time limit's has no job.timeout
+FAIL ... nor does one that was ended by TERM (got '- 0', want 'TERM 0')
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 4 in use (a job without -w takes 2)
+  next in line: pid 29225, 2 units, waiting since 2026-12-25T04:46:31, in <repo>: sh -c exit 3
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 4 in use (a job without -w takes 2)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL an exit status is passed on (got '75', want '3')
+FAIL job.end: the status and no signal field (got '- 0', want '3 0')
+FAIL a log that cannot be written does not change the job's status (got '75', want '0')
+FAIL ... nor its output (got '', want 'ran')
+ok   ... and says so once on stderr, not for each record
+FAIL ... and not the exit status of a failing job (got '75', want '7')
+FAIL a log that does not compile: the job runs and keeps its status (got '75', want '0')
+FAIL ... and its output (got '', want 'ran')
+FAIL ... with exactly one line on stderr, though a job writes three records (got '36 1', want '1 1')
+FAIL never came: logged job.start 1
+FAIL never came: logged job.wait 4
+FAIL a waiter that has waited on one reason logs again every note interval (here 1 s; 60 s by default) (got '', want '1')
+FAIL never came: logged job.start 1
+FAIL never came: logged job.wait 3
+FAIL with a note interval of 2 s the records are 2 s apart (got '', want '2')
+FAIL never came: logged job.start 1
+ok   a job that waits too long gives up with 75
+ok   the one that gave up wrote job.queued, job.wait and job.giveup, and never started
+ok   job.giveup: the common fields, how long, how often passed and why
+FAIL job.giveup: the reason (no '0 of 1 are free' in: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy)
+ok   job.giveup: waited, the seconds heavy says (1 or more)
+FAIL never came: logged job.start 1
+FAIL job.end's wall is the job's run time, not the time since its ticket (it waited for 2 s) (got '', want 'ok')
+FAIL a job that waited for 2 s ends with the CPU of the job, not of heavy's notes and probes (got '', want 'ok')
+FAIL never came: logged job.start 1
+FAIL a job that waits through several beats with that log (got '75', want '0')
+ok   ... still one 'heavy: log:' line (the waiting notes are another matter)
+FAIL never came: logged job.start 1
+FAIL three jobs on one unit all ended (got '0', want '3')
+ok   a waiter's reason is logged
+ok   nothing of any command's text is in the log
+ok   ... and no record has a cmd field
+ok   job.wait: for the line the reason and how long; for the units also the power state
+ok   a job that waits through two reasons logs two job.wait records (2 s of polls pass)
+ok   the first reason is the line ahead of it
+ok   the second is the units
+ok   the first job never waited, the second waited on one reason, the third on two
+ok   job.start of a job that waited says for how long
+ok   every record is intact
+FAIL a job over its limit: 142 (got '75', want '142')
+FAIL job.timeout comes before job.end (got 'job.queued job.wait job.giveup', want 'job.queued job.start job.timeout job.end')
+FAIL job.timeout: the common fields, the limit and the seconds it ran throttled (got '-', want 'cwd ev job limit pid sess t throttled_s v')
+FAIL job.timeout: limit and throttled time (got '- -', want '1 0')
+FAIL job.end: 142 and the signal (got '- -', want '142 ALRM')
+FAIL HEAVY_ENFORCE=kill ends an overrunning job with 76 (got '75', want '76')
+FAIL the overrun and the end are logged (got 'job.queued job.wait job.giveup', want 'job.queued job.start job.overrun job.end')
+FAIL job.overrun: the common fields, the cores, the width, the action (got '-', want 'action cores cwd ev job pid sess t v width')
+FAIL job.overrun: kill, at the width the job declared (got '- -', want 'kill 1')
+FAIL job.overrun: more cores than the width (got 'no', want 'yes')
+FAIL job.end: 76 and why (got '- -', want '76 width')
+FAIL job.end: it was measured (got '-', want 'true')
+FAIL job.end: the measured cores are there, the tree's cpu is not zero (got '-', want 'argc class cores_avg cores_p90 cpu cwd ev flags h hi job leftovers measured ncmd pid prog rc rule sess shape t throttled_s v wall why')
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 4 in use (a job without -w takes 2)
+  next in line: pid 4550, 1 unit, waiting since 2026-12-25T04:49:33, in <repo>: perl -MTime::HiRes=time -e $t = time; while ((times)[0] + (times)[1] < 1.5) { 1 for 1 .. 20000 } open $f, ">", $ARGV[0]; print $f (times)[0] + (times)[1], " ", time - $t /tmp/heavy-job.3wL0t5/cpu.own
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 4 in use (a job without -w takes 2)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL a job that uses 1.5 s of CPU (got '75', want '0')
+cat: /tmp/heavy-job.3wL0t5/cpu.own: No such file or directory
+FAIL job.end: wall, cpu and cores_avg agree with what the job says of itself (got '', want 'wall cpu cores p90')
+FAIL warn only keeps the status (got '75', want '0')
+FAIL warn only: one job.overrun, action warn, no throttle (got '0 - 0', want '1 warn 0')
+FAIL never came: logged job.throttle 1
+FAIL never came: logged job.throttle 2
+FAIL a throttled job keeps its status (got '75', want '0')
+FAIL an overrun, a throttle that starts and one that ends, in order (got 'job.queued job.wait job.giveup', want 'job.queued job.start job.overrun job.throttle job.throttle job.end')
+FAIL job.overrun: throttle (got '-', want 'throttle')
+FAIL job.throttle: the common fields, the state, the duty, the cores (got '-', want 'cores cwd duty ev job pid sess state t v')
+FAIL job.throttle: first on, then off (got '', want 'on off')
+FAIL job.throttle on: the duty is a fraction of the time (got '', want 'yes')
+FAIL job.end: the seconds it was throttled, and the measured cores, p90 included (got 'no - none', want 'yes true p90')
+FAIL a job whose helper cannot be forked keeps its status (got '75', want '0')
+FAIL the missing helper is on stderr and in the log: warn-nohelper, once (got '0 - 0', want '1 warn-nohelper 1')
+FAIL ... and the job was not throttled (got '0 -', want '0 0')
+FAIL ... job.start still says what was asked (got '-', want 'throttle')
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 4 in use (a job without -w takes 2)
+  next in line: pid 5980, 2 units, waiting since 2026-12-25T04:50:36, in <repo>: sleep 1
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 4 in use (a job without -w takes 2)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL HEAVY_ENFORCE=off (got '75', want '0')
+FAIL an unmeasured job: measured false, enforce off in job.start (got '- -', want 'false off')
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 4 in use (a job without -w takes 2)
+  next in line: pid 5978, 1 unit, waiting since 2026-12-25T04:50:36, in <repo>: sh /tmp/heavy-job.3wL0t5/sampled.sh
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 4 in use (a job without -w takes 2)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL a job that lived through samples (got '75', want '0')
+FAIL job.end: measured, with its measured cores and their p90 (got '- 0', want 'true 1')
+FAIL no probe.error when the sampler works (got '7', want '0')
+FAIL a job whose sampler's ps fails runs and keeps its status (got '75', want '0')
+FAIL probe.error: source sampler, once for the job however many samples failed (got 'lowpower 7', want 'sampler 1')
+FAIL probe.error: the common fields, the source and the error (got 'cwd error ev pid sess source t v', want 'cwd error ev job pid sess source t v')
+FAIL job.end: not measured (got '-', want 'false')
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 4 in use (a job without -w takes 2)
+  next in line: pid 6268, 2 units, waiting since 2026-12-25T04:51:07, in <repo>: sh -c echo ${HEAVY_PS:-unset}
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 4 in use (a job without -w takes 2)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL the test knob is not passed on to the job (got '', want 'unset')
+FAIL a ps that prints nothing is a failure as well (got 'lowpower -', want 'sampler false')
+FAIL job.end counts what the sweep stopped (got '-', want '1')
+cat: /tmp/heavy-job.3wL0t5/lo.pid: No such file or directory
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 4 in use (a job without -w takes 2)
+  next in line: pid 6369, 2 units, waiting since 2026-12-25T04:51:37, in <repo>: sh -c until grep -q job.start "$HEAVY_STATE_DIR/decisions.jsonl" 2>/dev/null; do sleep 0.05; done; "$0" -w 1 10 true <repo>/bin/heavy
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 4 in use (a job without -w takes 2)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL a nested call inside a job (got '75', want '0')
+FAIL the outer job has its events, the nested call one of its own (got 'job.queued job.wait job.giveup', want 'job.queued job.start held.nested job.end')
+FAIL held.nested: the common fields, the lease, the pool, the width, the wait (got '-', want 'cwd ev job lease pid pool sess t v waited width')
+FAIL held.nested: the outer job's lease, its width, the nested width (got '- - -', want '6369.1798174297 2 1')
+FAIL held.nested: how long it waited for the units (got '-', want '0')
+FAIL a forged mark queues like any job and runs (got '75', want '0')
+FAIL held.forged, then the job's own events (got 'held.forged job.queued job.wait job.giveup', want 'held.forged job.queued job.start job.end')
+ok   held.forged: the common fields, the outer pid, the reason
+ok   held.forged: the pid it claimed, and why it was not believed
+ok   one line on stderr
+ok   a sample of an unthrottled job counts as measured
+ok   a sample of a throttled job counts as what it would have used unthrottled: the cores over the share of time it ran
+ok   p90 of one sample is the sample
+ok   p90 of ten is the ninth, whatever the order
+ok   p90 of eleven is the tenth
+ok   p90 of twenty is the eighteenth
+ok   p90 of none is none
+FAIL never came: logged job.start 1
+FAIL another job's live lease, from outside that job, queues and runs (got '75', want '0')
+FAIL held.forged: the reason is that this process is not in the job (got 'no live lease', want 'not in the job')
+ok   held.forged: the pid claimed
+FAIL a nested call under an older heavy runs (got '75', want '0')
+FAIL held.legacy: the common fields, the outer pid, the reason (got '-', want 'cwd ev job outer pid reason sess t v')
+FAIL held.legacy: the outer heavy's pid and why the lease did not do (got '- '-'', want '6610 'no live lease'')
+FAIL a legacy call writes no job events of its own (got 'job.queued job.wait job.giveup', want 'job.queued job.start held.legacy job.end')
+cat: /tmp/heavy-job.3wL0t5/hg.rc: No such file or directory
+FAIL a nested call that finds the lease's units taken gives up with 75 (got '', want '75')
+FAIL held.giveup: the common fields, the lease, the pool, the wait (got '-', want 'cwd ev job lease pid pool sess t v waited')
+FAIL held.giveup: the outer lease, the one unit, the seconds heavy says (1 or more) (got '- - -', want '6605.1798174358 1 ')
+FAIL a TERM sent to heavy by its job at its first instruction ends the job (143) (got '75', want '143')
+ok   ... and nothing of the job survives
+cat: /tmp/heavy-job.3wL0t5/sigfirstn.out: No such file or directory
+FAIL a TERM sent to a nested heavy by its job at its first instruction: nothing of the job survives (got '', want '0')

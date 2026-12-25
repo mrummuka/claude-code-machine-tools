@@ -1,0 +1,301 @@
+ok   unit_log.pl: 147 passed, 0 failed
+ok   unit_shape.pl: 297 passed, 0 failed
+FAIL an unreadable log exits non-zero (got '0', wanted anything else)
+FAIL ... and says which file on stderr (got '', want (?^m:^heavy log: cannot read \S*decisions\.jsonl: ))
+FAIL unit_read.pl: 87 passed, 2 failed (got '1', want '0')
+ok   20 writers x 200 records: every writer reports 200 written
+FAIL 20 writers x 200 records: 4000 lines, every one parses, each record once, none over 4 KiB (got 'lines=4059 bad=59 distinct=4000 dups=0 long=0', want 'lines=4000 bad=0 distinct=4000 dups=0 long=0')
+ok   20 writers x 200 records of exactly 4 KiB: none torn, none lost
+ok   rotation: the log rotated into 3 generations (at most 4)
+FAIL rotation under 12 concurrent writers x 100 records (about 230 KB through a 90 KB maximum): none lost, duplicated or torn (got 'bad=3 distinct=1200 dups=0', want 'bad=0 distinct=1200 dups=0')
+ok   rotation keeps at most 4 files however much is written
+ok   rotation: no generation beyond .3
+ok   rotation with a tiny maximum: no torn line in any generation
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: a job that succeeds exits 0
+ok   quick: one job.quick record
+ok   quick: the record names the session
+ok   quick: the record carries the job id (wrapper pid and epoch)
+ok   quick: the record holds the limit
+ok   quick: ... the exit status
+ok   quick: ... the command's program
+ok   quick: ... its class
+ok   quick: ... the keyed hash
+ok   quick: ... the wall time, no more than the call took
+ok   quick: no misuse record for a run of nothing
+FAIL quick: it says nothing (got 'Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.', want '')
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: the exit status passes through
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: the time limit fires as 142
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: a signal death is 128 + signal
+ok   quick: a missing command is 127
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: the job runs at nice 10
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: the job leads its own process group
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: the job is marked HEAVY_JOB like any job
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: the job gets the caller's umask back
+ok   quick: no limit and no command is a usage error
+ok   quick: no command is a usage error
+ok   quick: a zero limit is a usage error
+ok   quick: -w is refused (a quick run is one core)
+ok   quick: -w before --quick is refused too
+FAIL quick: a bad HEAVY_QUICK_MAX is refused (got '1', want '255')
+FAIL quick: a non-numeric HEAVY_QUICK_MAX is refused (got '1', want '255')
+FAIL the holder never got its unit
+ok   quick: with every unit held it runs at once and exits 0
+ok   quick: ... without waiting for a unit (the holder still runs)
+FAIL quick: ... and says nothing (got 'Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.', want '')
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+FAIL quick: the holder is still the only one in the units (got '0 of 1', want '1 of 1')
+ok   quick: (control) a queued job does wait on a busy machine and gives up with 75
+ok   quick: a busy machine does not stop it
+ok   quick: no unit file is touched
+ok   quick: no ticket is left in the line
+ok   quick: a limit above HEAVY_QUICK_MAX is capped, and the cap fires as 142 (at the asked limit the command would have ended)
+ok   quick: the cap is announced on stderr
+ok   quick: the record holds the limit that applied
+ok   quick: the default cap is 120 seconds
+FAIL quick: a limit of exactly the cap is not announced (got 'Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.', want '')
+ok   quick: a run over the wall limit keeps its exit status
+ok   quick: ... and says this was not quick, naming the width to use
+ok   quick: ... one quick.misuse record
+ok   quick: ... with the reason
+ok   quick: ... and the job.quick record is there too
+ok   quick: the message does not quote the command
+FAIL quick: a run under the wall limit is not misuse (no message) (got 'Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.', want '')
+ok   quick: ... and no record
+ok   quick: a run over the cores limit is misuse too (a run that ended before the first sample, measured by times)
+ok   quick: ... the reason is cores
+ok   quick: ... with the cores it used
+ok   quick: ... and the CPU seconds
+ok   quick: ... also when the sampler measured it
+ok   quick: ... and with HEAVY_ENFORCE=off, which measures nothing
+FAIL quick: a run that only waits is not over the cores limit (got 'Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.', want '')
+FAIL quick: a burst under a second is not misuse, however many cores it used (got 'Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.', want '')
+ok   quick: HEAVY_ENFORCE=kill ends a run that keeps three cores busy with 76 (it is a width-1 job)
+ok   quick: ... the overrun names a width of 1
+ok   quick: ... the record has the exit status
+ok   quick: ... and it is misuse
+ok   quick: a throttled run keeps its exit status
+ok   quick: ... and is throttled like any job
+ok   quick: a run with a background child exits 0
+FAIL quick: a background child outlived the run
+ok   quick: ... and says so
+ok   quick: ... and the record counts it
+ok   quick: HEAVY_KEEP protects a process outside the group, as for any job
+ok   quick: HEAVY_SWEEP=off leaves the leftovers alone
+FAIL quick: inside a genuine job it runs (got '75', want '0')
+FAIL quick: ... without a word (got 'Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+  next in line: pid 16079, 2 units, waiting since 2026-12-25T05:00:30, in <repo>: <repo>/bin/heavy --quick 5 true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND', want '')
+FAIL quick: ... and is logged (got '0', want '1')
+tests/test_log.sh: line 219: /tmp/heavy-log.Rgym9z/turns: No such file or directory
+FAIL quick: two quick runs inside a -w 1 job take turns (the lease charges them one unit each) (got '', want 'start end start end ')
+FAIL quick: ... and run side by side inside a -w 2 job (got '75', want '0')
+FAIL quick: a nested quick run keeps its limit (142) (got '75', want '142')
+FAIL quick: ... and the cap (got '75', want '142')
+ok   quick: a forged HEAVY_HELD does not stop it
+ok   quick: ... it says the mark is not believed
+ok   quick: ... without claiming to queue
+ok   quick: ... and it is logged as an ordinary quick run
+FAIL the holder never got its unit
+ok   quick: a copied lease of a running job does not stop it
+FAIL quick: ... it says it is not in that job (got '1', want '0')
+ok   quick: ... and it did not wait on that job's units (which still runs)
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: a command with secrets in its arguments runs
+ok   quick: ... none of them is in the log
+ok   quick: ... the record has no cmd
+ok   quick: ... but has the shape
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: in redacted mode, no secret is in the log either
+ok   quick: ... and cmd says what ran, redacted
+ok   quick: a wrapped command is one record
+ok   quick: ... no word of its quoted value is in the log file
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: ... nor in the output of heavy log
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: ... nor in heavy log --json
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: ... and its shape is the wrapped command's
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: settings that are not passed on to the job are still listed in overrides
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: quoted values with blanks: five runs are five records
+ok   quick: ... no word of a quoted value is in the log file
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: ... nor in the output of heavy log
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: ... nor in heavy log --json
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: ... the shape of the first is the one without the value
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: a newline in the command is escaped in cmd (still one line per record)
+ok   quick: ... every record is a single line
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   quick: the record names the HEAVY_* settings in force, never their values
+ok   quick: ... (the job's own marks are not among them)
+ok   quick: ... and no value is
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+stat: cannot read file system information for '%Lp': No such file or directory
+FAIL quick: the state directory is 0700 under umask 000 (got '  File: "/tmp/heavy-log.Rgym9z/state.q10"
+    ID: 8ad0c3963c5b365 Namelen: 255     Type: ext2/ext3
+Block size: 4096       Fundamental block size: 4096
+Blocks: Total: 66053021   Free: 63262892   Available: 15266886
+Inodes: Total: 16777216   Free: 16572622', want '700')
+stat: cannot read file system information for '%Lp': No such file or directory
+FAIL quick: decisions.jsonl is 0600 (got '  File: "/tmp/heavy-log.Rgym9z/state.q10/decisions.jsonl"
+    ID: 8ad0c3963c5b365 Namelen: 255     Type: ext2/ext3
+Block size: 4096       Fundamental block size: 4096
+Blocks: Total: 66053021   Free: 63262892   Available: 15266886
+Inodes: Total: 16777216   Free: 16572622', want '600')
+stat: cannot read file system information for '%Lp': No such file or directory
+FAIL quick: the key is 0600 and 32 bytes (got '  File: "/tmp/heavy-log.Rgym9z/state.q10/key"
+    ID: 8ad0c3963c5b365 Namelen: 255     Type: ext2/ext3
+Block size: 4096       Fundamental block size: 4096
+Blocks: Total: 66053021   Free: 63262891   Available: 15266885
+Inodes: Total: 16777216   Free: 16572622 32', want '600 32')
+ok   quick: HEAVY_STATE_DIR keeps it out of the real state directory (the tests never write there)
+ok   quick: an unusable log directory does not change the exit status
+ok   quick: ... one line says so
+ok   quick: a FIFO where the log should be does not block it
+ok   quick: a symlink where the log should be does not stop it
+ok   quick: ... and is not written through
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+  next in line: pid 16980, 3 units, waiting since 2026-12-25T05:03:34, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+ok   a job that runs loads the log writer and the shape of its command, but no JSON::PP
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   heavy --status loads no log code (no Heavy::Log, no JSON::PP, no Digest::SHA)
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   a quick run loads Heavy::Log
+ok   the log writer loads no JSON::PP
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: three runs are three job.quick lines and one quick.misuse
+ok   log: a line shows the session, the shape and class/rule
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: --ev quick.misuse
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: --ev misuse (the part after the dot)
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: -n 2 shows the last two
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: --session
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: --session of another session
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: --mine without a Claude session
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: --mine in the session
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: --since 1h
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: --since a date in the future
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: --cmd finds the runs of that command by hash
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: --cmd of another command finds none
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: --cmd normalises the text
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: --class light
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: --json is one JSON object a line
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: --summary counts
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: --summary --json
+ok   log: an unknown option is a usage error
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: it leaves the queue's state directory alone
+ok   log: the usage line in bin/heavy lists every option heavy log takes
+ok   log: a torn line is skipped
+FAIL log: ... and counted on stderr (got 'Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+1 damaged line skipped', want '1 damaged line skipped')
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+1 damaged line skipped
+ok   log: the rotated generations are read (.1 now holds what the file did)
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: ... in order, the newest file last
+ok   log: no log yet is not an error
+ok   log: ... it says so
+ok   log: --cmd does not make the key
+ok   log: ... nor the state directory
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+ok   log: it loads no queue code and no classifier for a plain listing
+133 passed, 27 failed

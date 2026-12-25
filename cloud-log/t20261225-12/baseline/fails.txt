@@ -1,0 +1,178 @@
+test_awake: --off left caffeinate running
+test_classifier: classify --json: a JSON object with the verdict, width and findings
+test_classifier: classify: ls
+test_classifier: classify: mvn test
+test_classifier: classify: words without --
+test_classifier: classify: wrapped
+test_doctor: --json: a state_dir under HOME is shown as ~/...
+test_doctor: ... without a stack trace
+test_doctor: doctor changes nothing in the fixture
+test_doctor: golden env_override differs
+test_doctor: golden log_unwritable differs
+test_doctor: healthy: exit 0
+test_doctor: log unwritable: a fail, records are dropped
+test_doctor: log unwritable: exit 1
+test_doctor: log unwritable: why
+test_gate_pass: an unreadable record does not count
+test_guard: a command too long for the classifier: logged as a pass of class unknown
+test_guard: a job that runs loads the queue's modules (Fs, Gate, Probe), the job side (Job) and the log with the classifier its records are made with: none of the guard, the CLI, the reports or the doctor
+test_guard: guard enforce: ... logs no guard.mode (the mode did not change)
+test_guard: guard enforce: ... says why
+test_guard: guard enforce: a settings directory that cannot be written: exit 1
+test_heavy: -w above HEAVY_UNITS is capped, not refused
+test_heavy: HEAVY_UNITS=0 is refused
+test_heavy: a non-numeric HEAVY_HELD is ignored
+test_heavy: accepted: heavy --width 2 5 true
+test_heavy: accepted: heavy --width=2 5 true
+test_heavy: accepted: heavy -w 2 5 true
+test_heavy: accepted: heavy -w 6 5 true
+test_heavy: accepted: heavy -w2 5 true
+test_heavy: basic: a missing command is 127
+test_heavy: basic: a signal death is 128 + signal
+test_heavy: basic: exit status passes through
+test_heavy: basic: jobs without -w run two at a time
+test_heavy: basic: the job keeps the default SIGPIPE (heavy ignores it for itself only)
+test_heavy: basic: the job runs at nice 10
+test_heavy: basic: the time limit fires as 142
+test_heavy: nested heavy keeps its own time limit (142)
+test_heavy: nested heavy passes the exit status through
+test_heavy: nested heavy with every unit held does not wait or deadlock
+test_heavy: never came: has_started W
+test_heavy: never came: run_now 2
+test_heavy: never came: tried 3
+test_heavy: the default is one unit per performance core ()
+test_heavy: the job sees HEAVY_HELD
+test_job: ... and its output
+test_job: ... and not the exit status of a failing job
+test_job: ... and the job was not throttled
+test_job: ... job.start still says what was asked
+test_job: ... nor does one that was ended by TERM
+test_job: ... nor its output
+test_job: ... with exactly one line on stderr, though a job writes three records
+test_job: HEAVY_ENFORCE=kill ends an overrunning job with 76
+test_job: HEAVY_ENFORCE=off
+test_job: a TERM sent to a nested heavy by its job at its first instruction: nothing of the job survives
+test_job: a TERM sent to heavy by its job at its first instruction ends the job (143)
+test_job: a forged mark queues like any job and runs
+test_job: a job killed by a signal: heavy's status
+test_job: a job over its limit: 142
+test_job: a job that lived through samples
+test_job: a job that uses 1.5 s of CPU
+test_job: a job that waited for 2 s ends with the CPU of the job, not of heavy's notes and probes
+test_job: a job that waits through several beats with that log
+test_job: a job whose helper cannot be forked keeps its status
+test_job: a job whose sampler's ps fails runs and keeps its status
+test_job: a legacy call writes no job events of its own
+test_job: a log that cannot be written does not change the job's status
+test_job: a log that does not compile: the job runs and keeps its status
+test_job: a nested call inside a job
+test_job: a nested call that finds the lease's units taken gives up with 75
+test_job: a nested call under an older heavy runs
+test_job: a ps that prints nothing is a failure as well
+test_job: a throttled job keeps its status
+test_job: a waiter that has waited on one reason logs again every note interval (here 1 s; 60 s by default)
+test_job: an exit status is passed on
+test_job: an overrun, a throttle that starts and one that ends, in order
+test_job: an unmeasured job: measured false, enforce off in job.start
+test_job: another job's live lease, from outside that job, queues and runs
+test_job: held.forged, then the job's own events
+test_job: held.forged: the reason is that this process is not in the job
+test_job: held.giveup: the common fields, the lease, the pool, the wait
+test_job: held.giveup: the outer lease, the one unit, the seconds heavy says (1 or more)
+test_job: held.legacy: the common fields, the outer pid, the reason
+test_job: held.legacy: the outer heavy's pid and why the lease did not do
+test_job: held.nested: how long it waited for the units
+test_job: held.nested: the common fields, the lease, the pool, the width, the wait
+test_job: held.nested: the outer job's lease, its width, the nested width
+test_job: job.end counts what the sweep stopped
+test_job: job.end's wall is the job's run time, not the time since its ticket (it waited for 2 s)
+test_job: job.end: 142 and the signal
+test_job: job.end: 76 and why
+test_job: job.end: it was measured
+test_job: job.end: measured, with its measured cores and their p90
+test_job: job.end: not measured
+test_job: job.end: the measured cores are there, the tree's cpu is not zero
+test_job: job.end: the seconds it was throttled, and the measured cores, p90 included
+test_job: job.end: the status and no signal field
+test_job: job.end: the status and the signal's name
+test_job: job.end: wall, cpu and cores_avg agree with what the job says of itself
+test_job: job.giveup: the reason
+test_job: job.overrun: kill, at the width the job declared
+test_job: job.overrun: more cores than the width
+test_job: job.overrun: the common fields, the cores, the width, the action
+test_job: job.overrun: throttle
+test_job: job.throttle on: the duty is a fraction of the time
+test_job: job.throttle: first on, then off
+test_job: job.throttle: the common fields, the state, the duty, the cores
+test_job: job.timeout comes before job.end
+test_job: job.timeout: limit and throttled time
+test_job: job.timeout: the common fields, the limit and the seconds it ran throttled
+test_job: never came: logged job.start 1
+test_job: never came: logged job.start 1
+test_job: never came: logged job.start 1
+test_job: never came: logged job.start 1
+test_job: never came: logged job.start 1
+test_job: never came: logged job.start 1
+test_job: never came: logged job.start 1
+test_job: never came: logged job.throttle 1
+test_job: never came: logged job.throttle 2
+test_job: never came: logged job.wait 3
+test_job: never came: logged job.wait 4
+test_job: no probe.error when the sampler works
+test_job: probe.error: source sampler, once for the job however many samples failed
+test_job: probe.error: the common fields, the source and the error
+test_job: the missing helper is on stderr and in the log: warn-nohelper, once
+test_job: the outer job has its events, the nested call one of its own
+test_job: the overrun and the end are logged
+test_job: the test knob is not passed on to the job
+test_job: three jobs on one unit all ended
+test_job: warn only keeps the status
+test_job: warn only: one job.overrun, action warn, no throttle
+test_job: with a note interval of 2 s the records are 2 s apart
+test_log: ... and says which file on stderr
+test_log: 20 writers x 200 records: 4000 lines, every one parses, each record once, none over 4 KiB
+test_log: an unreadable log exits non-zero
+test_log: log: ... and counted on stderr
+test_log: quick: ... and is logged
+test_log: quick: ... and run side by side inside a -w 2 job
+test_log: quick: ... and says nothing
+test_log: quick: ... and the cap
+test_log: quick: ... it says it is not in that job
+test_log: quick: ... without a word
+test_log: quick: a background child outlived the run
+test_log: quick: a bad HEAVY_QUICK_MAX is refused
+test_log: quick: a burst under a second is not misuse, however many cores it used
+test_log: quick: a limit of exactly the cap is not announced
+test_log: quick: a nested quick run keeps its limit (142)
+test_log: quick: a non-numeric HEAVY_QUICK_MAX is refused
+test_log: quick: a run that only waits is not over the cores limit
+test_log: quick: a run under the wall limit is not misuse
+test_log: quick: decisions.jsonl is 0600
+test_log: quick: inside a genuine job it runs
+test_log: quick: it says nothing
+test_log: quick: the holder is still the only one in the units
+test_log: quick: the key is 0600 and 32 bytes
+test_log: quick: the state directory is 0700 under umask 000
+test_log: quick: two quick runs inside a -w 1 job take turns (the lease charges them one unit each)
+test_log: the holder never got its unit
+test_log: the holder never got its unit
+test_log: unit_read.pl: 87 passed, 2 failed
+test_merge_gate_guard: ... says which
+test_merge_gate_guard: an unreadable .git/config here: denied
+test_merge_gate_guard: lines zsh really merged in r
+test_mine: --kill left A running
+test_mine: B not reported under other sessions
+test_mine: kept process not listed under kept
+test_mine: own orphan missing
+test_probe: ... and says nothing
+test_probe: ... both pmset probes are reported
+test_probe: ... one line says so
+test_probe: ... one line says so
+test_probe: ... one line says the gate is off
+test_probe: a failed probe is named in the first line
+test_probe: doctor's load limit without HEAVY_MAX_LOAD is 46% of the cores, as heavy's (0.0)
+test_probe: the counter missing from both: one line, the swap gate is off
+test_probe: the first line is still the load
+test_probe: the live probes all work on this OS
+test_worktree_new: an unwritable worktree: exit 1, not linked, says which
+test_worktree_new: new: an explicit ref (a tag) is the base

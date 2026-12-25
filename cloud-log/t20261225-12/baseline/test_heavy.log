@@ -1,0 +1,489 @@
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+  next in line: pid 10529, 3 units, waiting since 2026-12-25T04:33:48, in <repo>: sh -c exit 7
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL basic: exit status passes through (got '75', want '7')
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+  next in line: pid 11068, 3 units, waiting since 2026-12-25T04:34:18, in <repo>: sleep 5
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL basic: the time limit fires as 142 (got '75', want '142')
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+  next in line: pid 21402, 3 units, waiting since 2026-12-25T04:34:48, in <repo>: sh -c kill -TERM $$
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL basic: a signal death is 128 + signal (got '75', want '143')
+FAIL basic: a missing command is 127 (got '75', want '127')
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+  next in line: pid 27260, 3 units, waiting since 2026-12-25T04:35:49, in <repo>: perl -e kill "PIPE", $$; sleep 1
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL basic: the job keeps the default SIGPIPE (heavy ignores it for itself only) (got '75', want '141')
+ok   basic: no command is a usage error
+ok   basic: a zero limit is a usage error
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+  next in line: pid 27400, 3 units, waiting since 2026-12-25T04:36:19, in <repo>: sh -c ps -o nice= -p $$
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL basic: the job runs at nice 10 (got '', want '10')
+FAIL never came: run_now 2
+FAIL never came: tried 3
+FAIL basic: jobs without -w run two at a time (got 'max=0', want 'max=2')
+FAIL nested heavy with every unit held does not wait or deadlock (got '75', want '0')
+FAIL nested heavy keeps its own time limit (142) (got '75', want '142')
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 1 in use (a job without -w takes 1)
+  next in line: pid 2631, 1 unit, waiting since 2026-12-25T04:38:41, in <repo>: sh -c "<repo>/bin/heavy" -w 1 10 sh -c 'exit 9' 2>/dev/null; echo $?
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 1 in use (a job without -w takes 1)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL nested heavy passes the exit status through (got '', want '9')
+ok   a plain call outside any heavy job is not marked as held
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+  next in line: pid 4091, 3 units, waiting since 2026-12-25T04:39:11, in <repo>: sh -c echo ${HEAVY_HELD:+set}
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL the job sees HEAVY_HELD (got '', want 'set')
+FAIL a non-numeric HEAVY_HELD is ignored (normal path) (got '75', want '0')
+ok   usage error: heavy -w 0 5 true
+ok   usage error: heavy -w x 5 true
+ok   usage error: heavy -w
+ok   usage error: heavy --width
+ok   usage error: heavy -w 2
+ok   usage error: heavy -w 2 5
+ok   usage error: heavy --width=0 5 true
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+  next in line: pid 5314, 2 units, waiting since 2026-12-25T04:40:11, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL accepted: heavy -w 2 5 true (got '75', want '0')
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+  next in line: pid 5601, 2 units, waiting since 2026-12-25T04:40:42, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL accepted: heavy -w2 5 true (got '75', want '0')
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+  next in line: pid 5715, 2 units, waiting since 2026-12-25T04:41:12, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL accepted: heavy --width 2 5 true (got '75', want '0')
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+  next in line: pid 5819, 2 units, waiting since 2026-12-25T04:41:42, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL accepted: heavy --width=2 5 true (got '75', want '0')
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+  next in line: pid 6273, 6 units, waiting since 2026-12-25T04:42:12, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+heavy: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy after 30s; giving up (exit 75).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+FAIL accepted: heavy -w 6 5 true (got '75', want '0')
+FAIL -w above HEAVY_UNITS is capped, not refused (got '75', want '0')
+ok   the cap is announced
+ok   -w 0 is a usage error
+FAIL never came: has_started W
+ok   a capped job takes every unit
+FAIL HEAVY_UNITS=0 is refused (got '1', want '255')
+sysctl: cannot stat /proc/sys/hw/ncpu: No such file or directory
+tests/test_heavy.sh: line 150: / 2 : syntax error: operand expected (error token is "/ 2 ")
+FAIL the default is one unit per performance core () (got '1', want '0')
+ok   the default width is half the units
+ok   units follow the performance cores (7 reported)
+ok   no performance cores reported: half the cores
+ok   a one-core machine still gets one unit
+ok   the load is read in the C locale
+ok   the swap figure is read in the C locale
+ok   a load of 4.95 holds a job back under a decimal-comma locale
+ok   HEAVY_SYSCTL is not passed on to the job
+Name "Config::Config" used only once: possible typo at <repo>/bin/heavy line 1036.
+heavy: the load probe failed; the load gate is off for this run
+heavy: the pressure probe failed; the pressure gate is off for this run
+heavy: the memory probe failed; the memory gate is off for this run
+heavy: the swap probe failed; the swap gate is off for this run
+heavy: the thermal probe failed; the thermal gate is off for this run
+heavy: the power probe failed; the battery policy is off for this run
+heavy: the lowpower probe failed; low power mode is ignored for this run
+heavy: waiting (no machine probe works (load, memory pressure and memory all failed); treating the machine as busy; 1s so far).
+heavy: probes failing: load, pressure, memory, swap, thermal, power, lowpower; their gates are off
+load ? on 4 cores (heavy waits above 1000.0)
+memory ?
+swap ? used; memory pressure ?
+swap-outs ?
+thermal pressure ?
+power ?
+memory in use ? (Activity Monitor), free pages ?, kernel free level ?; ? available
+heavy is holding new jobs: no machine probe works (load, memory pressure and memory all failed); treating the machine as busy
+heavy units: 0 of 6 in use (a job without -w takes 3)
+  next in line: pid 11536, 3 units, waiting since 2026-12-25T04:43:45, in <repo>: true
+top processes:
+     PID   %CPU    MEM     ELAPSED  OWNER                                  COMMAND
+Terminated

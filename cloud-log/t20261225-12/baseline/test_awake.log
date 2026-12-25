@@ -1,0 +1,15 @@
+ok   Amphetamine answers: indefinite session reported
+ok   started with duration 0
+ok   display kept awake by default
+ok   no caffeinate when Amphetamine works
+ok   --display-sleep-ok passes through
+ok   a finite session falls back to caffeinate -dims
+ok   fallback pid tracked and alive
+ok   second start does not start a second caffeinate
+FAIL --off left caffeinate running
+ok   silent Amphetamine reported
+ok   silent Amphetamine: fallback running
+ok   --status sees the fallback
+ok   --status exits 1 when nothing runs
+ok   unknown option exits 2
+SOME TESTS FAILED

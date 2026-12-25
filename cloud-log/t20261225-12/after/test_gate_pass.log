@@ -1,0 +1,158 @@
+ok   no pass yet: check exits 1
+ok   run: exit 0
+ok   run: the gate ran
+ok   run: the tree is recorded
+ok   record: the commit
+ok   record: the command
+ok   record: the seconds
+ok   check: exit 0 with a pass
+ok   check <commit>: exit 0
+ok   check: an unknown commit exits 2
+ok   check: an option as the commit exits 2
+ok   check: outside a repository exits 2
+ok   an unknown subcommand exits 2
+ok   run on a passed tree: exit 0
+ok   run on a passed tree: the gate is not run again
+ok   run on a passed tree says so
+ok   a staged change: run refuses
+ok   a staged change: the path is named
+ok   a staged change: the gate did not run
+ok   a staged change: nothing recorded
+ok   a changed file: run refuses
+ok   a changed file: the path is named
+ok   a changed file: the gate did not run
+ok   a changed file: nothing recorded
+ok   an untracked file: run refuses
+ok   an untracked file: the path is named
+ok   an untracked file: the gate did not run
+ok   an untracked file: nothing recorded
+ok   an assume-unchanged file: run refuses
+ok   an assume-unchanged file: the path is named
+ok   an assume-unchanged file: the gate did not run
+ok   an assume-unchanged file: nothing recorded
+ok   a skip-worktree file: run refuses
+ok   a skip-worktree file: the path is named
+ok   a skip-worktree file: the gate did not run
+ok   a skip-worktree file: nothing recorded
+ok   showUntrackedFiles=no and a new file: run refuses
+ok   showUntrackedFiles=no and a new file: the path is named
+ok   showUntrackedFiles=no and a new file: the gate did not run
+ok   showUntrackedFiles=no and a new file: nothing recorded
+ok   an ignored file is allowed
+ok   a dirty submodule, ignore=all in .gitmodules: run refuses
+ok   a dirty submodule, ignore=all in .gitmodules: the path is named
+ok   a dirty submodule, ignore=all in .gitmodules: the gate did not run
+ok   a dirty submodule, ignore=all in .gitmodules: nothing recorded
+ok   the command is read from HEAD, not from disk
+ok   comments, blanks and deploys: lines are not the command
+ok   a second command line: exit 2
+ok   a second command line: nothing recorded
+ok   no command line: exit 2
+ok   no .gate-at-merge in HEAD: exit 2
+ok   HEAD moved during the run: non-zero
+ok   HEAD moved: nothing recorded
+ok   HEAD moved: says so
+ok   a file changed during the run: non-zero
+ok   a file changed: nothing recorded
+ok   a file changed: named
+ok   a failed gate: its exit code passes through
+ok   a failed gate: nothing recorded
+ok   a gate that was killed: 128+signal
+ok   a gate that was killed: nothing recorded
+ok   gate-pass killed: the gate got the signal
+ok   gate-pass killed: 128+signal
+ok   gate-pass killed: nothing recorded
+ok   SIGTERM to gate-pass: a child of the gate gets SIGTERM
+ok   SIGTERM: nothing recorded
+ok   SIGINT to gate-pass: a child of the gate gets SIGINT
+ok   SIGINT: nothing recorded
+ok   SIGHUP to gate-pass: a child of the gate gets SIGHUP
+ok   SIGHUP: nothing recorded
+ok   SIGALRM to gate-pass: a child of the gate gets SIGALRM
+ok   SIGALRM: nothing recorded
+ok   SIGQUIT to gate-pass: a child of the gate gets SIGTERM
+ok   SIGQUIT: nothing recorded
+ok   run inside run: refused
+ok   run inside run: says why
+ok   a run of another clone inside a gate is allowed
+ok   exit 75: passes through
+ok   exit 75: the record stays
+ok   a failure: exit 1
+ok   a failure removes an earlier pass of the tree
+ok   stdin of the gate is /dev/null
+ok   run from a subdirectory: the gate runs at the top
+ok   run from a subdirectory: recorded
+ok   check from a subdirectory
+ok   a 6 day old pass counts
+ok   an 8 day old pass does not count
+ok   a pass dated in the future does not count
+ok   an empty record does not count
+FAIL an unreadable record does not count (got '0', want '1')
+ok   an old pass: the gate runs again
+ok   a pass from worktree A is seen from B
+ok   an amended message with the same tree still passes
+ok   GIT_DIR of another repository: exit 0
+ok   GIT_DIR of another repository: recorded here
+ok   GIT_DIR of another repository: no record there
+ok   push, a branch, guard live: quick
+ok   quick says what to do before the merge
+ok   push, deletes only: skip
+ok   deletes only: the reason
+ok   push, a delete and a branch: quick
+ok   push, the default branch: full
+ok   push, feature:main: full
+ok   push, a tag: full
+ok   push, a branch and a tag: full
+ok   push, a branch and the default branch: full
+ok   push, a blank line: full
+ok   push, empty stdin: full
+ok   push, a line that cannot be read: full
+ok   push, another remote: full
+ok   push, no remote named: origin: quick
+ok   push, a URL with a credential as the remote: full
+ok   the remote is not printed
+ok   push, feature:master, which is no branch here: full
+ok   push, the default branch by another name: full
+ok   push, main beside another default: full
+ok   push, matcher '': quick
+ok   push, matcher '*': quick
+ok   push, matcher 'Bash': quick
+ok   push, matcher 'Edit|Bash': quick
+ok   push, matcher '.*': quick
+ok   push, no matcher: quick
+ok   push, matcher 'Edit|Write': full
+ok   push, matcher 'BashOutput': full
+ok   push, matcher 'Bas': full
+ok   push, matcher '(': full
+ok   push outside a repository: full, exit 0
+ok   push, origin/HEAD unset: full
+ok   push, no settings file: full
+ok   the reason is the guard
+ok   push, settings that are not JSON: full
+ok   push, guard not wired: full
+ok   push, guard wired after the call only: full
+ok   push, all hooks disabled: full
+ok   push, guard not executable: full
+ok   push, guard link to nothing: full
+ok   push: the default paths under HOME
+ok   push, a branch named by deploys: on the default branch: full
+ok   push, another branch beside it: quick
+ok   push, a branch named by deploys: in the pushed commit: full
+ok   push, a .gate-at-merge that cannot be read: full
+ok   push, deploys: release/* is an error: full
+ok   push, deploys: refs/heads/live is an error: full
+ok   push, deploys: v? is an error: full
+ok   push, deploys: x[1] is an error: full
+ok   push, the file deleted in the commit, still on the default branch: quick
+ok   push, not opted in at all: full
+ok   push, only one of two commits has the file: full
+ok   push, the file in the pushed commit only: full
+ok   setup: a pass to push
+ok   push, the default branch, every commit passed: skip
+ok   push, an annotated tag of a passed commit, and a delete: skip
+ok   push, one passed and one not, to the default branch: full
+ok   README hook: a push of the default branch runs the full gate
+ok   README hook: a push with nothing to send runs nothing
+ok   README hook as the gate line: passes
+ok   README hook as the gate line: the full gate runs
+156 passed, 1 failed

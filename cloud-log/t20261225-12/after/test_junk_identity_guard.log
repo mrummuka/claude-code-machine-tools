@@ -1,0 +1,37 @@
+PASS a command that is not a push passes silently
+PASS a push with nothing new passes silently
+PASS a real author passes
+PASS noreply and dotted-domain emails pass
+PASS a t@t author blocks the push (exit 2)
+PASS the message names the commit, the email and the cause
+PASS a t@t author alone blocks too
+PASS a t@t committer alone blocks too
+PASS any dotless domain is junk (root@localhost)
+PASS a junk commit that is already on the remote is not re-flagged
+PASS junk on an unrelated local branch does not block pushing main
+PASS pushing that branch by name is blocked
+PASS a src:dst refspec is checked on its source
+PASS --all checks every local branch
+PASS git -C <dir> push is understood from another cwd
+PASS a double-quoted -C directory
+PASS a single-quoted cd directory
+PASS a double-quoted cd directory
+PASS a directory with a space (quoted) is followed
+PASS a quoted -C directory with a space
+PASS a relative cd is joined to the hook's cwd
+PASS a ~ cd is expanded
+PASS a cd AFTER the push does not move the check
+PASS a -C on another git command does not move the check
+PASS an unresolvable directory falls back to the hook's cwd, never a silent pass
+PASS a ref in quotes and a subshell is still checked
+PASS git pushed (not push) is not a push
+PASS a glob refspec neither errors nor crashes
+PASS a cd before the push is followed (hook cwd elsewhere)
+PASS outside a git repo it passes silently
+PASS JUNK_EMAIL_RE overrides the pattern
+PASS after a push, junk now on the branch is reported (exit 2)
+PASS the after-push message says the hook of the push that ran did it, and what to clean
+PASS the before-push message is the blocking one, not the after-push one
+PASS after a non-push command: silent
+PASS an empty command passes
+PASS without jq the hook exits 1 and says the push was not checked

@@ -1,0 +1,42 @@
+ok   --check fails on an empty HOME
+ok   an unknown option exits 2
+ok   an unknown option installs nothing
+ok   install runs from another directory
+ok   heavy linked
+ok   mine linked
+ok   awake linked
+ok   heavy-guard linked
+ok   repo-sync linked
+ok   worktree-new linked
+ok   gate-pass linked
+ok   hook linked
+ok   repo-sync hook linked
+ok   merge guard linked
+ok   agent implementer.md linked
+ok   agent reviewer.md linked
+ok   a differing file was backed up, not overwritten
+ok   --check passes after install
+ok   second install is a no-op
+ok   --check notices a missing repo-sync hook link
+ok   --check notices a missing merge guard link
+ok   --check notices a missing gate-pass link
+ok   --check notices a missing worktree-new link
+ok   --check notices a missing link
+ok   --check does not repair
+ok   install restores the link
+ok   --check reports a link to elsewhere
+ok   a link to a directory is reported, not replaced
+ok   nothing was moved into the directory
+ok   install prints the plugin commands as a hint
+ok   install writes no Claude settings and installs no plugin
+ok   install.sh only prints the plugin commands
+ok   a HOME with spaces: heavy-guard linked
+ok   a HOME with spaces: --check passes
+ok   --check notices a missing heavy-guard link
+ok   --check reports a heavy-guard link to elsewhere
+ok   a differing heavy-guard file is backed up
+ok   installed through a symlinked checkout path and a symlinked HOME: --check from the real path passes
+ok   the links hold the real path of the checkout
+ok   a link written through the symlinked path is the same link
+ok   install leaves a link to the same file alone
+all tests passed

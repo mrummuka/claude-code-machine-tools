@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Machine tools for Claude Code sessions on one Mac",
+    "locale": "en",
+    "output": "docs/diagrams/architecture.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/mrummuka/claude-code-machine-tools",
+      "revision": "5da4a255eaf282a24e170a9e8fc694026e36181b"
+    }
+  },
+  "components": [
+    {
+      "id": "session", "type": "external", "label": "Claude Code", "sublabel": "sessions", "pos": [40, 212], "size": [140, 200],
+      "sources": [
+        { "path": "plugin/hooks/hooks.json", "line": 1, "end_line": 8 },
+        { "path": "hooks/repo-sync-session.sh", "line": 1, "end_line": 9 }
+      ]
+    },
+    {
+      "id": "classifier", "type": "backend", "label": "Classifier", "sublabel": "rules give a verdict", "pos": [320, 40], "size": [180, 64],
+      "sources": [
+        { "path": "lib/Heavy/Classify.pm", "line": 71, "end_line": 89 },
+        { "path": "lib/Heavy/Rules.pm", "line": 220, "end_line": 247 },
+        { "path": "share/heavy/rules.default", "line": 1, "end_line": 12 }
+      ]
+    },
+    {
+      "id": "guard", "type": "security", "label": "heavy-guard", "sublabel": "observe or enforce", "pos": [320, 160], "size": [180, 64],
+      "sources": [
+        { "path": "plugin/hooks/run-guard", "line": 1, "end_line": 12 },
+        { "path": "lib/Heavy/Guard.pm", "line": 71, "end_line": 113 },
+        { "path": "lib/Heavy/GuardCall.pm", "line": 99, "end_line": 163 }
+      ]
+    },
+    {
+      "id": "heavy", "type": "backend", "label": "heavy", "sublabel": "job queue and limits", "pos": [320, 262], "size": [180, 100],
+      "sources": [
+        { "path": "bin/heavy", "line": 848, "end_line": 970 },
+        { "path": "bin/heavy", "line": 972, "end_line": 1013 },
+        { "path": "lib/Heavy/Job.pm", "line": 435, "end_line": 476 }
+      ]
+    },
+    {
+      "id": "job", "type": "backend", "label": "Heavy job", "sublabel": "tests, builds, E2E", "pos": [640, 280], "size": [180, 64],
+      "sources": [ { "path": "bin/heavy", "line": 978, "end_line": 997 } ]
+    },
+    {
+      "id": "log", "type": "database", "label": "Decisions log", "sublabel": "~/.local/state/heavy", "pos": [640, 160], "size": [180, 64],
+      "sources": [
+        { "path": "lib/Heavy/Log.pm", "line": 148, "end_line": 166 },
+        { "path": "lib/Heavy/Fs.pm", "line": 108, "end_line": 116 }
+      ]
+    },
+    {
+      "id": "queue", "type": "database", "label": "Queue state", "sublabel": "~/.cache/heavy-slots", "pos": [320, 420], "size": [180, 64],
+      "sources": [
+        { "path": "lib/Heavy/Fs.pm", "line": 100, "end_line": 106 },
+        { "path": "bin/heavy", "line": 262, "end_line": 269 }
+      ]
+    },
+    {
+      "id": "probes", "type": "external", "label": "macOS probes", "sublabel": "sysctl, vm_stat, pmset", "pos": [640, 420], "size": [180, 64],
+      "sources": [ { "path": "lib/Heavy/Probe.pm", "line": 257, "end_line": 280 } ]
+    },
+    {
+      "id": "pushguard", "type": "security", "label": "Identity guard", "sublabel": "blocks junk authors", "pos": [400, 540], "size": [180, 64],
+      "sources": [ { "path": "hooks/junk-identity-guard.sh", "line": 24, "end_line": 68 } ]
+    },
+    {
+      "id": "mergeguard", "type": "security", "label": "merge-gate-guard", "sublabel": "opted-in repos only", "pos": [360, 650], "size": [180, 64],
+      "sources": [
+        { "path": "hooks/merge-gate-guard", "line": 154, "end_line": 185 },
+        { "path": "hooks/merge-gate-guard", "line": 257, "end_line": 263 }
+      ]
+    },
+    {
+      "id": "gatepass", "type": "backend", "label": "gate-pass", "sublabel": "pass per git tree", "pos": [680, 650], "size": [180, 64],
+      "sources": [ { "path": "bin/gate-pass", "line": 80, "end_line": 131 } ]
+    },
+    {
+      "id": "reposync", "type": "backend", "label": "repo-sync", "sublabel": "fast-forward only", "pos": [320, 760], "size": [180, 64],
+      "sources": [
+        { "path": "hooks/repo-sync-session.sh", "line": 20, "end_line": 21 },
+        { "path": "bin/repo-sync", "line": 250, "end_line": 318 }
+      ]
+    },
+    {
+      "id": "origin", "type": "external", "label": "Git origin", "sublabel": "default branch", "pos": [900, 760], "size": [150, 64],
+      "sources": [ { "path": "bin/repo-sync", "line": 253, "end_line": 265 } ]
+    }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "One Mac, shared by every session", "wraps": ["session", "classifier", "guard", "heavy", "job", "log", "queue", "probes", "pushguard", "mergeguard", "gatepass", "reposync"] }
+  ],
+  "connections": [
+    { "id": "session-guard", "from": "session", "to": "guard", "label": "Bash calls", "variant": "security", "fromSide": "top", "toSide": "left" },
+    { "id": "session-heavy", "from": "session", "to": "heavy", "label": "heavy -w N", "variant": "emphasis" },
+    { "id": "heavy-job", "from": "heavy", "to": "job", "label": "runs, limits", "variant": "emphasis" },
+    { "id": "guard-classifier", "from": "guard", "to": "classifier", "label": "classify" },
+    { "id": "guard-log", "from": "guard", "to": "log", "label": "decisions" },
+    { "id": "heavy-log", "from": "heavy", "to": "log", "label": "job events", "fromSide": "right", "toSide": "bottom" },
+    { "id": "heavy-queue", "from": "heavy", "to": "queue", "label": "takes units" },
+    { "id": "heavy-probes", "from": "heavy", "to": "probes", "label": "gates", "fromSide": "right", "toSide": "left" },
+    { "id": "session-pushguard", "from": "session", "to": "pushguard", "label": "git push", "variant": "security", "fromSide": "bottom", "toSide": "left" },
+    { "id": "session-mergeguard", "from": "session", "to": "mergeguard", "label": "gh pr merge", "variant": "security", "fromSide": "bottom", "toSide": "left" },
+    { "id": "session-reposync", "from": "session", "to": "reposync", "label": "at start", "fromSide": "bottom", "toSide": "left" },
+    { "id": "mergeguard-gatepass", "from": "mergeguard", "to": "gatepass", "label": "check" },
+    { "id": "reposync-origin", "from": "reposync", "to": "origin", "label": "git fetch" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Main path", "items": ["A session runs heavy work as heavy -w N <seconds> <command>", "heavy waits for free units and a calm machine, then runs it at nice 10 with a hard limit", "The guard plugin is opt-in: observe mode records, enforce mode denies"] },
+    { "dot": "rose", "title": "Git safety", "items": ["The identity hook stops a push with throwaway author emails", "gate-pass run records the tree; the merge guard asks for that pass", "repo-sync keeps each main checkout current, only when safe", "These hooks are wired by hand in Claude Code settings"] },
+    { "dot": "slate", "title": "Also in this repo", "items": ["mine closes this session's leftover processes", "awake keeps the Mac awake: Amphetamine, else caffeinate", "worktree-new readies a git worktree; agents/ holds two subagents"] }
+  ]
+}

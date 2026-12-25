@@ -1,11 +1,15 @@
 # claude-code-machine-tools
 
 Small tools for running several [Claude Code](https://claude.com/claude-code) sessions on one Mac without them
-stepping on each other. Plain Perl and bash using only what macOS ships (the hook also needs `jq`, `tests/test_mine.sh` needs `node`), each tool with a test script.
+stepping on each other. Plain Perl and bash using only what macOS ships (`hooks/junk-identity-guard.sh` also needs `jq`, `tests/test_mine.sh` needs `node`), each tool with a test script.
+
+Architecture diagram: [`docs/diagrams/architecture.html`](docs/diagrams/architecture.html) shows how a session reaches the
+queue, the guard and the git-safety tools, and where `heavy` keeps its state (open the HTML file in a browser).
 
 | Tool | What it does |
 |---|---|
-| [`bin/heavy`](bin/heavy) | A job queue for the machine. Runs a heavy job (test suite, build, E2E, mutation sweep) only when there is room: units of capacity shared by every session, one line in arrival order (a job that fits may pass one that does not, at most 3 times), a load / memory / swap gate, `nice 10`, and a hard time limit. `heavy --status` shows who holds the machine and who waits; `heavy --urgent` puts one session's jobs ahead for a while. |
+| [`bin/heavy`](bin/heavy) | A job queue for the machine. Runs a heavy job (test suite, build, E2E, mutation sweep) only when there is room: units of capacity shared by every session, one line in arrival order (a job that fits may pass one that does not, at most 3 times), a load / memory / swap / thermal / battery gate, `nice 10`, and a hard time limit. `heavy --status` shows who holds the machine and who waits; `heavy --urgent` puts one session's jobs ahead for a while. |
+| [`bin/heavy-guard`](bin/heavy-guard) | An opt-in Claude Code hook that records a heavy command run without `heavy` (observe mode) or denies it (enforce mode): see [The guard hook](#the-guard-hook). |
 | [`bin/mine`](bin/mine) | Finds, and closes, the leftover processes **this** Claude Code session started (browsers, emulators, dev servers), using the `CLAUDE_CODE_SESSION_ID` every child process inherits. Never touches another session's processes, GUI apps or system processes. |
 | [`bin/awake`](bin/awake) | "Caffeine for infinity": keeps the Mac awake with an indefinite [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) session, verified, with a `caffeinate` fallback. |
 | [`hooks/junk-identity-guard.sh`](hooks/junk-identity-guard.sh) | A Claude Code `PreToolUse` / `PostToolUse` hook that blocks a `git push` carrying commits by a throwaway identity such as `t@t` (usually made by a test that ran git inside a pre-push hook, where `GIT_DIR` points at the real repository). |
@@ -16,7 +20,7 @@ stepping on each other. Plain Perl and bash using only what macOS ships (the hoo
 | [`hooks/repo-sync-session.sh`](hooks/repo-sync-session.sh) | A Claude Code `SessionStart` hook that runs `repo-sync --repo "$PWD" --quiet` (20 s limit, at most 3 lines of output, never fails the session). |
 | [`agents/implementer.md`](agents/implementer.md), [`agents/reviewer.md`](agents/reviewer.md) | Two subagent definitions that use the tools above: a cost-conscious implementer and an independent reviewer. They are opinionated; edit them to taste. |
 
-**macOS only.** `heavy` reads `sysctl`, `vm_stat`, `top` and `lsof`; `mine` reads other processes' environments with
+**macOS only.** `heavy` reads `sysctl`, `vm_stat`, `notifyutil`, `pmset`, `top` and `lsof`; `mine` reads other processes' environments with
 `ps -E`; `awake` drives Amphetamine and `caffeinate`.
 
 ## heavy
@@ -99,7 +103,7 @@ is reported once on stderr, and then `HEAVY_ENFORCE` decides:
 
 | `HEAVY_ENFORCE` | What happens to an overrunning job |
 |---|---|
-| `throttle` (default) | the tree is stopped and continued in short cycles (`SIGSTOP`/`SIGCONT`, `HEAVY_THROTTLE_PERIOD` seconds each, macOS has no cgroups) so that it runs the share of time that fits its width; it is let go once it fits. If `heavy` dies with the tree stopped, a helper continues it; a job whose helper cannot be forked is not throttled, only warned about. Only processes whose start time is still the one the sampler saw are signalled. |
+| `throttle` (default) | the tree is stopped and continued in short cycles (`SIGSTOP`/`SIGCONT`, `HEAVY_THROTTLE_PERIOD` seconds each, macOS has no cgroups) so that it runs the share of time that fits its width; it is let go once it fits. If `heavy` dies with the tree stopped, a helper continues it; a job whose helper cannot be forked is not throttled, only warned about. A process that left the job's group is stopped only while its start time is still the one the sampler saw. |
 | `warn` | only the stderr line |
 | `kill` | the job is ended, exit 76 |
 | `off` | no measuring |
@@ -319,8 +323,8 @@ note to the agent, no change to what runs. It is how you find out, over a week o
 `heavy guard report` shows it: the calls the guard saw, the would-denies by rule, the ones that look wrong (`--fp`, commands it
 would have refused that finished in under 10 s: each with a rule line to consider), the long calls it called light
 (false negatives), and the checklist of evidence for switching. **Read the checklist, not the totals**: it asks for 7 days of
-data on 3 working days, 200 matching calls and 30 would-denies, at most 5% false positives, no guard error in 3 days, and
-that the suggested commands were taken. **Switching to enforce is deliberate**: `heavy guard enforce` (refused, with the
+data on 3 different days, 200 matching calls and 30 would-denies, at most 5% false positives, no guard error in 3 days with
+the guard's latency in budget, and that the suggested commands were taken. **Switching to enforce is deliberate**: `heavy guard enforce` (refused, with the
 unmet items, until the checklist is met; `--force` overrides, the person decides) and `heavy guard observe` takes it back at
 the next call. Enforce denies a `heavy`, `install` or `service` call that is not queued, with the command to run in the message.
 Even then the guard is a speed bump, not a security boundary: a person's own shell is not covered, file writes are not
@@ -359,8 +363,9 @@ dangling, mode off in `guard.conf` or in the environment), and one line per chec
 opt-in plugin not being installed), `unknown` (it could not tell, and why), `warn` or `fail`. Exit 0 when nothing needs attention
 (no `warn`, no `fail`), 1 when something does, 2 for a bad argument.
 
-- **install**: the seven links `install.sh` makes (compared by the file they lead to, so a symlinked checkout path or HOME is the same
-  link), and where each points when it is not into this checkout; a dangling link is `broken`.
+- **install**: seven of the links `install.sh` makes, those of `heavy`, `heavy-guard`, `mine`, `awake`, the identity hook and the two
+  agents (`install.sh --check` covers them all). They are compared by the file they lead to, so a symlinked checkout path or HOME is the
+  same link; it says where each points when it is not into this checkout; a dangling link is `broken`.
 - **plugin**: installed and enabled, from Claude Code's files, with the installed version against the folder's (or this
   checkout's): a difference is a `warn` that says it may or may not matter. A stale version does not turn the verdict to OFF.
 - **guard**: the mode and `guard.conf` (a mode it does not know, which the guard treats as observe), `off` and when it was

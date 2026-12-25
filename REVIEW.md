@@ -45,7 +45,7 @@ gate off), #36 (unknown pressure level holds every job), #55 (`REPO_SYNC_FETCH_T
 - Trigger: parsing the output of `sysctl`, `ps`, `vm_stat`, `git`; reading a number from the environment; `// default`
   or `or return 1` on a failed read; a new required tool.
 - Check: set the value empty, zero, negative, non-numeric, huge; make the probe fail, hang or print another locale
-  (`bin/heavy:281-283`, `lib/Heavy/Probe.pm:161`, `num()` at `bin/repo-sync:63`). A missing dependency or failed probe
+  (`bin/heavy:291-293`, `lib/Heavy/Probe.pm:161`, `num()` at `bin/repo-sync:63`). A missing dependency or failed probe
   is said once, loudly, and never reads as "all clear" or "hold forever".
 
 ## 6. Environment crosses a boundary

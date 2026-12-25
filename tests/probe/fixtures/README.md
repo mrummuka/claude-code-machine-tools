@@ -1,7 +1,8 @@
 # Probe fixtures
 
 Outputs of the commands the probe layer reads (`lib/Heavy/Probe.pm`), served to it through the stub variables
-(`HEAVY_SYSCTL`, `HEAVY_VM_STAT`, `HEAVY_NOTIFYUTIL`, `HEAVY_PMSET`). The tests read these files and no real command.
+(`HEAVY_SYSCTL`, `HEAVY_VM_STAT`, `HEAVY_NOTIFYUTIL`, `HEAVY_PMSET`). The unit tests read these files and no real command
+(`tests/test_probe.sh` also reads the live machine once).
 
 - `real_*`: captured on the design machine (macOS 27.2, Apple Silicon, 32 GiB), read-only commands, one moment. Redacted: the
   battery's `id=` number is `1000000`, and the processes named in `pmset -g`'s "prevented by" notes are generic.

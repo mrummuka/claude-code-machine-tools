@@ -576,9 +576,11 @@ each with its own `node_modules` or build output. `worktree-prune` removes one o
 - its HEAD has not moved for 24 hours and no process has its current directory in it;
 - there is no change and no untracked file (a `.venv` or `node_modules` symlink, as `worktree-new` makes, does not count);
 - every git-ignored path is known to be rebuildable (`node_modules`, `.venv`, `target`, `dist`, `build`, `.next`, caches, test
-  reports), is a symlink, or is a file identical to the main checkout's. Anything else, such as a database or a different
+  reports; the whole directory, not a file inside a tracked one), is a symlink, or is a file identical to the main checkout's. Anything else, such as a database or a different
   `.env`, keeps the worktree and is named;
-- a submodule in it has no change, no stash and no commit that is on no remote.
+- the same holds for its submodules' files, and their repositories have no stash and no commit that is on no remote;
+- nothing is hidden or fragile in it: no `skip-worktree` or `assume-unchanged` file, no commit made on a detached HEAD that is on
+  no branch, no read-only directory (git would stop there half way).
 
 When a question cannot be answered (`gh` offline, `lsof` failing), the worktree stays. The branch is never deleted.
 What it cannot see: a session that works in the worktree from another directory and has made no commit for a day.
@@ -589,8 +591,8 @@ What it cannot see: a session that works in the worktree from another directory 
 - **See why something stays:** `worktree-prune --dry-run`, one line per worktree: `would remove`, `kept` or `look` (needs a person).
 
 To run it at the start of every session, for that session's repo, add this beside the `repo-sync` hook in
-`~/.claude/settings.json`. It prints one line, and only when it removed something or something needs a look. `--budget` stops it
-from starting anything new after 20 seconds; a removal that has started is finished, never cut off half way:
+`~/.claude/settings.json`. It prints one line, and only when it removed something, something needs a look, or it could not do its work (GitHub or `lsof`
+gave no answer, the time ran out). `--budget` ends the checks after 20 seconds; a removal that has started is finished, never cut off half way:
 
 ```json
 {"type": "command", "command": "~/.local/bin/worktree-prune --repo \"$PWD\" --quiet --budget 20 2>/dev/null || true", "timeout": 60}

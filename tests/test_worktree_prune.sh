@@ -6,7 +6,7 @@ R=$(cd "$(dirname "$0")/.." && pwd)
 BIN=${WORKTREE_PRUNE_BIN:-$R/bin/worktree-prune}
 for v in $(env | sed -n 's/^\(GIT_[A-Za-z_0-9]*\)=.*/\1/p'); do unset "$v"; done
 T=$(cd "$(mktemp -d)" && pwd -P)
-trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$T"' EXIT
+trap 'kill $(jobs -p) 2>/dev/null; chmod -R u+rwx "$T"; rm -rf "$T"' EXIT
 export HOME=$T/home GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=$T/home/gitconfig WORKTREE_GITS=$T/gits PATH=$T/bin:$PATH
 mkdir -p "$HOME" "$T/gits" "$T/bin" "$T/pr"
 git config --global user.name t; git config --global user.email t@example.com; git config --global init.defaultBranch main; git config --global protocol.file.allow always
@@ -107,8 +107,70 @@ git -C "$T/gits/s" worktree remove "$T/wt/s/clean" 2>/dev/null; check "git alone
 run --repo "$T/gits/s"
 check "removed: a clean submodule" 'gone s/clean'
 check "kept: a change in the submodule" 'there s/subdirty && says "/subdirty: merged, but (uncommitted: lib|submodule lib has changes)"'
-check "kept: a stash in the submodule" 'there s/substash && says "/substash: merged, but submodule lib has a stash"'
-check "kept: a commit in the submodule that is on no remote" 'there s/subcommit && says "/subcommit: merged, but submodule lib has commits on no remote"'
+check "kept: a stash in the submodule" 'there s/substash && says "/substash: merged, but submodule lib has a commit or stash on no remote"'
+check "kept: a commit in the submodule that is on no remote" 'there s/subcommit && says "/subcommit: merged, but submodule lib has a commit or stash on no remote"'
+
+# --- the first review's cases: each one lost something before it had a check
+mkrepo v; V=$T/wt/v; mkdir -p "$T/gits/v/build"; echo r > "$T/gits/v/build/run.sh"; git -C "$T/gits/v" add -f build/run.sh; git -C "$T/gits/v" commit -q -m build
+for n in inbuild readonly noread skipbit assume linkback detachedwork amended plain; do mkwt v $n; done
+echo K=1 > $V/inbuild/build/.env
+mkdir -p $V/readonly/node_modules/ro; echo x > $V/readonly/node_modules/ro/f; chmod 555 $V/readonly/node_modules/ro
+mkdir $V/noread/secret; echo x > $V/noread/secret/f; chmod 000 $V/noread/secret
+git -C $V/skipbit update-index --skip-worktree a.txt; echo mine >> $V/skipbit/a.txt
+git -C $V/assume update-index --assume-unchanged a.txt; echo mine >> $V/assume/a.txt
+echo K=1 > $V/linkback/.env; ln -s $V/linkback/.env "$T/gits/v/.env"
+d=$(ago 40)
+git -C $V/detachedwork checkout -q --detach; echo w > $V/detachedwork/w; git -C $V/detachedwork add w; GIT_COMMITTER_DATE="$d +0000" git -C $V/detachedwork commit -q -m w; GIT_COMMITTER_DATE="$d +0000" git -C $V/detachedwork checkout -q detachedwork
+GIT_COMMITTER_DATE="$d +0000" git -C $V/amended commit -q --amend -m again
+for n in inbuild readonly noread skipbit assume linkback detachedwork amended plain; do merged v $n; done
+run --repo "$T/gits/v"
+check "kept: an ignored .env under a tracked build/" 'there v/inbuild && says "/inbuild: merged, but holds build/.env"'
+check "kept whole: a read-only directory" 'there v/readonly && says "/readonly: merged, but it has a read-only directory" && git -C "$T/gits/v" worktree list | grep -q /readonly'
+check "kept: a directory git cannot read" 'there v/noread && says "/noread: merged, but git status gave a warning"'
+check "kept: an edit behind --skip-worktree" 'there v/skipbit && says "/skipbit: merged, but a change git is told to ignore"'
+check "kept: an edit behind --assume-unchanged" 'there v/assume && says "/assume: merged, but a change git is told to ignore"'
+check "kept: a file the main checkout only links to" 'there v/linkback && [ "$(cat "$T/gits/v/.env")" = K=1 ]'
+check "kept: a commit made on a detached HEAD" 'there v/detachedwork && says "/detachedwork: merged, but a commit made on a detached HEAD"'
+check "removed: an amended branch, and a plain one" 'gone v/amended && gone v/plain'
+chmod -R u+rwx $V
+
+# submodules: ignored files, a commit only the reflog knows, a deinitialised one, a nested one, a repository nobody declared
+git init -q "$T/inner"; echo i > "$T/inner/i.txt"; git -C "$T/inner" add -A; git -C "$T/inner" commit -q -m i
+git init -q "$T/outer"; echo '*.db' > "$T/outer/.gitignore"; git -C "$T/outer" add -A; git -C "$T/outer" submodule add -q "$T/inner" inner 2>/dev/null; git -C "$T/outer" commit -q -m o
+mkrepo n; git -C "$T/gits/n" submodule add -q "$T/outer" lib 2>/dev/null; git -C "$T/gits/n" commit -q -m sub; N=$T/wt/n
+for n in nclean ndb nreflog ndeinit ninner nembedded; do mkwt n $n; git -C $N/$n submodule update -q --init --recursive 2>/dev/null; done
+echo x > $N/ndb/lib/x.db
+c() { echo "$2" > "$1/z"; git -C "$1" add z; git -C "$1" commit -q -m z; }
+h=$(git -C $N/nreflog/lib rev-parse HEAD); c $N/nreflog/lib 1; git -C $N/nreflog/lib checkout -q "$h"
+h=$(git -C $N/ndeinit/lib rev-parse HEAD); git -C $N/ndeinit/lib checkout -q -b mine; c $N/ndeinit/lib 1; git -C $N/ndeinit/lib checkout -q "$h"; git -C $N/ndeinit submodule deinit -q -f lib
+echo x >> $N/ninner/lib/inner/i.txt; git -C $N/ninner/lib/inner stash -q
+git init -q $N/nembedded/own; c $N/nembedded/own 1; git -C $N/nembedded add own 2>/dev/null; GIT_COMMITTER_DATE="$(ago 47) +0000" git -C $N/nembedded commit -q -m own
+for n in nclean ndb nreflog ndeinit ninner nembedded; do merged n $n; done
+run --repo "$T/gits/n"
+check "removed: clean submodules, nested" 'gone n/nclean'
+check "kept: an ignored file in a submodule" 'there n/ndb && says "/ndb: merged, but submodule lib: holds x.db"'
+check "kept: a submodule commit only its reflog knows" 'there n/nreflog && says "/nreflog: merged, but submodule lib has a commit or stash"'
+check "kept: a commit in a deinitialised submodule" 'there n/ndeinit && says "/ndeinit: merged, but submodule lib has a commit or stash"'
+check "kept: a stash in a nested submodule" 'there n/ninner && says "/ninner: merged, but submodule lib/modules/inner has a commit or stash"'
+check "kept: a repository committed as a bare link" 'there n/nembedded && says "/nembedded: merged, but a repository of its own at own"'
+
+# in use, however the path is written, and asked again for each worktree
+mkrepo u; mkwt u u1; mkwt u u2; merged u u1; merged u u2; U=$T/wt/u
+real=$(command -v lsof); printf '#!/bin/bash\necho x >> %s/lsofs\n%s "$@" | sed "s#/wt/u/#/WT/u/#"\n' "$T" "$real" > "$T/bin/lsof"; chmod +x "$T/bin/lsof"
+(cd $U/u1 && exec sleep 300) & u=$!; until [ "$("$real" -a -d cwd -p $u -Fn 2>/dev/null | sed -n 's/^n//p')" = $U/u1 ]; do kill -0 $u || { bad "the helper did not start"; break; }; done
+run --repo "$T/gits/u"; rm "$T/bin/lsof"; kill $u; wait $u 2>/dev/null
+if [ -d "$T/WT" ]; then check "in use: another spelling of the same path" 'there u/u1 && says "/u1: in use"'; fi
+check "lsof is asked again for each worktree" '[ "$(wc -l < "$T/lsofs" | tr -d " ")" = 2 ] && gone u/u2'
+mkwt u "$(printf 'caf\303\251')"; merged u "$(printf 'caf\303\251')"; W2="$U/$(printf 'caf\303\251')"
+(cd "$W2" && exec sleep 300) & u=$!; until "$real" -a -d cwd -p $u -Fn 2>/dev/null | grep -q /wt/u/caf; do kill -0 $u || break; done
+export LC_ALL=C; run --repo "$T/gits/u"; unset LC_ALL; kill $u; wait $u 2>/dev/null
+check "in use: a name that is not ASCII, in the C locale" '[ -d "$W2" ] && says ": in use"'
+
+# a tool that stopped working says so
+mkwt u u3; merged u u3; mv "$T/pr/o_u.json" "$T/pr/saved"; run --repo "$T/gits/u" --quiet; mv "$T/pr/saved" "$T/pr/o_u.json"
+check "--quiet says that GitHub could not be asked" 'says "GitHub could not be asked"'
+: > "$T/pr/hang"; run --repo "$T/gits/u" --quiet --budget 1; rm "$T/pr/hang"
+check "--budget cuts a command that hangs, and --quiet says so" '[ $rc = 0 ] && there u/u3 && says "GitHub could not be asked|out of time"'
 
 # --- questions without an answer keep everything
 mkrepo q; mkwt q a; merged q a; mv "$T/pr/o_q.json" "$T/pr/saved"

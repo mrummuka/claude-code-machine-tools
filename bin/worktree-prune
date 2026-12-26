@@ -1,0 +1,287 @@
+#!/usr/bin/perl
+# worktree-prune: remove the git worktrees whose pull request is merged, when nothing can be lost with them.
+#
+#   worktree-prune [--repo PATH | --all] [--dry-run] [--quiet] [--budget SECONDS]
+#
+#   --repo PATH   any path inside a repo or one of its worktrees (default: .)
+#   --all         every main checkout that is an immediate child of ${WORKTREE_GITS:-$HOME/gits}
+#   --dry-run     say what would happen and change nothing
+#   --quiet       one line per repo, and only when something was removed or needs a person
+#   --budget N    start no further check or removal once N seconds have passed (a removal that has started is finished)
+#
+# Why: `gh pr merge --delete-branch` leaves the worktree behind when it runs from elsewhere (or in the cloud), and git
+# refuses a plain `git worktree remove` when the worktree holds a submodule. Finished worktrees then pile up by the GB.
+#
+# A worktree is REMOVED only if all of these hold; otherwise it is kept and one line says why:
+#   - it is a linked worktree on a branch: a detached one is a tool's checkout and is never touched;
+#   - it is not locked (`git worktree lock --reason "..." PATH` is the keep list);
+#   - GitHub (`gh`) has a merged pull request whose head is exactly this branch AND this commit, merged 24 hours ago or more;
+#   - its HEAD has not moved for 24 hours, and no running process has its current directory in it;
+#   - git sees no change and no untracked file in it (a .venv or node_modules that is a symlink does not count);
+#   - no file has the skip-worktree or assume-unchanged bit, and no directory is read-only (git would stop there half way);
+#   - every git-ignored path in it is rebuildable ($TOOLS, $DIRS and $FILES below, plus the repo's own `git config --add
+#     worktreePrune.rebuildable <path from the top>`), a symlink, or a file identical to the main checkout's;
+#   - the same holds for the files of its submodules, and their repositories have no stash and no commit that is on no remote;
+#   - its HEAD was never on a commit that no branch holds any more (one made on a detached HEAD).
+# A question that cannot be answered (gh or lsof fails, times out, prints something else) keeps the worktree.
+# The branch itself is never deleted; the worktree's own git directory (its submodules' repositories, its HEAD's reflog) goes with it. Unmerged worktrees idle for 14 days are only listed.
+#
+# Limits: every command that only reads runs in a process group of its own with a time limit. `git worktree remove` has
+# none and gets no signal of ours: stopped half way it would leave a half-deleted directory.
+# --quiet also says when GitHub or lsof gave no answer or the budget ran out: a tool that stopped working must not look idle.
+# Lines: `removed|would remove|kept|look: <path>: <why>`. Exit 0 whatever was found, 1 when a repo cannot be read, 2 for a
+# usage error. Test: tests/test_worktree_prune.sh
+use strict; use warnings;
+use Cwd qw(abs_path); use JSON::PP (); use POSIX (); use Time::Local qw(timegm); use File::Compare qw(compare);
+
+my $DAY = 86400; my $IDLE = 14 * $DAY;
+# $TOOLS: names only a tool makes count wherever they stand in the path (many of these caches hold a .gitignore of their own, and
+# then git reports their contents, never the directory). $DIRS: names people use too count only where git reports the directory
+# itself, all of it ignored: `build/.env` under a tracked build/ is somebody's. $FILES: a file by its own name.
+my $TOOLS = qr{(?:^|/)(?:node_modules|\.venv|venv|__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.next|\.turbo|\.vite|\.husky/_|[^/]*\.egg-info)/};
+my $DIRS = qr{(?:^|/)(?:dist|build|target|coverage|test-results|playwright-report)/$};
+my $FILES = qr{(?:^|/)(?:next-env\.d\.ts|\.eslintcache|\.DS_Store|[^/]*\.pyc|[^/]*\.tsbuildinfo)$};
+
+# nothing of a caller's git environment may redirect the calls below; no status call may touch an index another session uses
+delete @ENV{grep { /^GIT_/ && $_ ne 'GIT_CONFIG_GLOBAL' && $_ ne 'GIT_CONFIG_NOSYSTEM' } keys %ENV}; delete $ENV{GH_REPO};
+$ENV{GIT_OPTIONAL_LOCKS} = 0;
+
+sub usage { print STDERR "usage: worktree-prune [--repo PATH | --all] [--dry-run] [--quiet] [--budget SECONDS]\n"; exit 2 }
+my ($all, $repo, $dry, $quiet); our $budget;
+while (@ARGV) {
+  my $a = shift;
+  if ($a eq '--all') { $all = 1 } elsif ($a eq '--repo') { @ARGV or usage(); $repo = shift }
+  elsif ($a eq '--dry-run') { $dry = 1 } elsif ($a eq '--quiet') { $quiet = 1 }
+  elsif ($a eq '--budget') { @ARGV && $ARGV[0] =~ /^[1-9]\d{0,5}$/ or usage(); $budget = shift }
+  else { usage() }
+}
+usage() if $all && defined $repo;
+my $start = time; my $late = sub { defined $budget && time - $start >= $budget };
+
+# names go to a terminal and into a session's context: no control, C1 or bidi character passes
+sub san { my $s = shift; utf8::decode($s); $s =~ s/[\p{Cc}\p{Cf}\x{2028}\x{2029}]/?/g; utf8::encode($s); $s }
+
+# ask SECONDS CMD...: the command's stdout, or undef when it fails, cannot start or runs out of time. Its whole process
+# group is killed at the limit, at the end, and when we get a TERM, INT or HUP ourselves.
+my $group = 0;
+$SIG{$_} = sub { kill 'KILL', -$group if $group; POSIX::_exit(143) } for qw(TERM INT HUP);
+our $clean;   # set while a warning on stderr must count as "no answer"
+sub ask {
+  my ($limit, @cmd) = @_;
+  if (defined $budget) { my $left = $start + $budget - time; $left = 1 if $left < 1; $limit = $left if $left < $limit }
+  my $sigs = POSIX::SigSet->new(POSIX::SIGTERM(), POSIX::SIGINT(), POSIX::SIGHUP());
+  pipe(my $r, my $w) or return undef;
+  POSIX::sigprocmask(POSIX::SIG_BLOCK(), $sigs);   # until $group is set: a signal in between would orphan the command
+  my $pid = fork;
+  if (!defined $pid) { POSIX::sigprocmask(POSIX::SIG_UNBLOCK(), $sigs); return undef }
+  if (!$pid) {
+    $SIG{$_} = 'DEFAULT' for qw(TERM INT HUP); setpgrp(0, 0); POSIX::sigprocmask(POSIX::SIG_UNBLOCK(), $sigs);
+    open STDIN, '<', '/dev/null'; open STDOUT, '>&', $w; if ($clean) { open STDERR, '>&', $w } else { open STDERR, '>', '/dev/null' } close $r;
+    { no warnings; exec { $cmd[0] } @cmd } POSIX::_exit(127);
+  }
+  setpgrp($pid, $pid); $group = $pid; POSIX::sigprocmask(POSIX::SIG_UNBLOCK(), $sigs);
+  close $w; my ($out, $st) = ('');
+  my $ok = eval {
+    local $SIG{ALRM} = sub { die "limit\n" }; alarm $limit;
+    while (sysread $r, my $b, 65536) { $out .= $b }
+    waitpid $pid, 0; $st = $?; alarm 0; 1 };
+  alarm 0; kill 'KILL', -$pid; waitpid $pid, 0 unless defined $st; $group = 0;
+  return $ok && $st == 0 ? $out : undef;
+}
+sub git { my ($dir, @a) = @_; ask(60, 'git', '-C', $dir, @a) }
+sub line { my $o = git(@_); return undef unless defined $o; chomp $o; $o }
+
+# in_use DIR: 1 when a process has its current directory in DIR, 0 when none has, undef when it cannot be told. Asked anew for
+# each removal; compared by device and inode, since a path has many spellings (case, links). lsof exits 1 for harmless
+# reasons, so the output decides: our own directory must be in it.
+sub in_use {
+  my $dir = shift; my $id = sub { my @s = stat $_[0]; @s ? "$s[0]:$s[1]" : '' };
+  my $want = $id->($dir) or return undef; my $me = $id->('.'); my ($seen, $in, %done) = (0, 0);
+  my $o = ask(30, 'sh', '-c', 'lsof -a -d cwd -Fn 2>/dev/null; :') // return undef;
+  my %esc = (t => "\t", n => "\n", r => "\r", b => "\b", f => "\f", '\\' => '\\');
+  for (split /\n/, $o) {
+    my ($p) = m{^n(/.*)}s or next;
+    $p =~ s/\\(?:x([0-9a-f]{2})|(.))/defined $1 ? chr hex $1 : $esc{$2} \/\/ "\\$2"/ge;
+    next if $done{$p}++;
+    if (!-e $p) { return undef if $p =~ /\^/ || index(lc "$p/", lc "$dir/") == 0; next }   # deleted, or unreadable (lsof writes a control character as ^X): it matters only inside DIR
+    $seen = 1 if $id->($p) eq $me;
+    for (my $q = $p; ; $q =~ s{/[^/]*$}{} ) { $q = '/' if $q eq ''; if ($id->($q) eq $want) { $in = 1; last } last if $q eq '/' }
+  }
+  return $seen ? $in : undef;
+}
+
+# head_moved WT REFLOG: when HEAD last moved, from the reflog's last entry (git gc rewrites the file, so its date says
+# nothing); from the commit when the reflog is empty or off; undef when neither can be read
+sub head_moved {
+  my ($wt, $log) = @_; my $last;
+  if (open my $f, '<', $log) { while (<$f>) { $last = $1 if /^[0-9a-f]+ [0-9a-f]+ [^\t]*> (\d+) [-+]\d{4}(?:\t|$)/ } }
+  return $last if defined $last;
+  my $c = line($wt, 'log', '-1', '--format=%ct'); return defined $c && $c =~ /^\d+$/ ? $c : undef;
+}
+
+# unreachable WT GITDIR: '' unless WT's HEAD was once on a commit that no branch, tag or remote holds and that its branch never
+# held (a commit made on a detached HEAD): only the reflog that goes with the worktree still knows it. A rebase's own steps are
+# no work of their own; a commit made by hand while one stopped is logged as a commit and counts
+sub unreachable {
+  my ($wt, $gd) = @_; my $h = line($wt, 'symbolic-ref', 'HEAD') // die "HEAD unreadable\n";
+  my $common = line($wt, 'rev-parse', '--path-format=absolute', '--git-common-dir') // die "git directory unreadable\n";
+  my $read = sub { my ($file, $skip) = @_; open my $f, '<', $file or return undef; my %s;
+    while (<$f>) { $s{$1} = 1 if /^[0-9a-f]{40,64} ([0-9a-f]{40,64}) [^\t]*(?:\t(.*))?$/ && $1 !~ /^0+$/ && !($skip && ($2 // '') =~ /^rebase\b/) } [sort keys %s] };
+  my $been = $read->("$gd/logs/HEAD", 1) // die "the log of its HEAD is unreadable\n"; my $held = $read->("$common/logs/$h") // [];
+  my $has = sub { grep { defined git($wt, 'cat-file', '-e', "$_^{commit}") } @_ };   # one already collected: nothing left to lose
+  my %held = map { $_ => 1 } @$held; my @ask = $has->(grep { !$held{$_} } @$been) or return '';
+  my $o = git($wt, 'rev-list', '-n1', @ask, '--not', '--branches', '--tags', '--remotes', $has->(@$held)) // die "commits unreadable\n";
+  return length $o ? 'a commit it was on is on no branch any more: ' . substr($o, 0, 9) : '';
+}
+
+# submodule_work WT GITDIR: what would be lost with WT's submodules, or '' (dies when it cannot be told). Every repository under
+# <git dir>/modules is asked, whether or not its work tree is still there: they are deleted with the worktree
+sub submodule_work {
+  my ($wt, $gd) = @_; my $mods = "$gd/modules"; my @dirs;
+  if (-d $mods) {
+    my @todo = ($mods);
+    while (defined(my $d = shift @todo)) {
+      if (-f "$d/HEAD" && -d "$d/objects") { push @dirs, $d; push @todo, "$d/modules" if -d "$d/modules"; next }
+      opendir(my $h, $d) or die "submodules unreadable\n"; push @todo, map { "$d/$_" } grep { !/^\.\.?$/ && -d "$d/$_" && !-l "$d/$_" } readdir $h;
+    }
+  }
+  for my $d (@dirs) {
+    # core.worktree may point at a directory that is gone (deinit): the questions below need none
+    my $o = ask(60, 'git', "--git-dir=$d", '-c', 'core.bare=true', '-c', 'core.worktree=', 'rev-list', '-n1', '--exclude=refs/tags/*', '--all', '--reflog', 'HEAD', '--not', '--remotes');
+    $o = ask(60, 'git', "--git-dir=$d", "--work-tree=/", 'rev-list', '-n1', '--exclude=refs/tags/*', '--all', '--reflog', 'HEAD', '--not', '--remotes') unless defined $o;
+    (my $n = $d) =~ s{^\Q$mods\E/}{}; die "submodule $n unreadable\n" unless defined $o;
+    return "submodule $n has a commit or stash on no remote" if length $o;
+  }
+  return gitlinks($wt, $mods);
+}
+# gitlinks WT MODS: the same question for the files in each checked-out submodule, nested ones too
+sub gitlinks {
+  my ($wt, $mods) = @_; my $l = git($wt, 'ls-files', '-s', '-z') // die "index unreadable\n";
+  for (split /\0/, $l) {
+    my ($p) = /^160000 [^\t]*\t(.*)$/s or next; my $d = "$wt/$p"; next unless -e $d || -l $d;
+    if (!-e "$d/.git" && !-l "$d/.git") {   # not checked out: git says nothing about files somebody put there
+      opendir(my $h, $d) or die "submodule $p unreadable\n"; return "files in $p, a submodule that is not checked out" if grep { !/^\.\.?$/ } readdir $h; next;
+    }
+    my $g = line($d, 'rev-parse', '--absolute-git-dir') // die "submodule $p unreadable\n"; my $m = abs_path($mods) // '';
+    return "a repository of its own at $p" unless length $m && index((abs_path($g) // ''), "$m/") == 0;
+    my ($why) = holds($d, undef, []); return "submodule $p: $why" if $why;
+    $why = gitlinks($d, $mods); return $why if $why;
+  }
+  return '';
+}
+
+# holds WT MAIN EXTRA: (what blocks the removal or '', the dependency links to unlink first)
+sub holds {
+  my ($wt, $main, $extra) = @_; my $s;
+  my $bits = git($wt, 'ls-files', '-v', '-z') // die "index unreadable\n";
+  for (split /\0/, $bits) { my ($t, $p) = /^(.) (.*)$/s or next; return "a change git is told to ignore may hide in $p" if ($t eq 'S' || $t =~ /[a-z]/) && (-e "$wt/$p" || -l "$wt/$p") }
+  { local $clean = 1;   # git only warns about a directory it cannot read
+    $s = git($wt, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=normal', '--ignored=matching', '--ignore-submodules=none') // die "git status failed\n" }
+  my (@links, @files);
+  for (split /\0/, $s) {
+    my ($code, $p) = /^([ MADRCUT?!]{2}) (.*)$/s or die "git status gave a warning: " . substr((split /\n/)[0] // '', 0, 100) . "\n"; (my $bare = $p) =~ s{/$}{};
+    if ($code eq '??' && $bare =~ /^(?:\.venv|node_modules)$/ && -l "$wt/$bare") { push @links, "$wt/$bare"; next }
+    return "uncommitted: $p" if $code ne '!!';
+    next if -l "$wt/$bare" || $p =~ $TOOLS || $p =~ $DIRS || $p =~ $FILES || grep { my $e = $_; $e =~ s{/+$}{}; length $e && ($bare eq $e || index($bare, "$e/") == 0) } @$extra;
+    next if defined $main && same("$wt/$bare", "$main/$bare", $wt);
+    push @files, $p;
+  }
+  return ('holds ' . join(', ', @files[0 .. ($#files > 2 ? 2 : $#files)]) . (@files > 3 ? ' and ' . (@files - 3) . ' more' : '')) if @files;
+  return ('', @links);
+}
+# same FILE COPY WT: COPY has FILE's content and is not a link back into WT
+sub same {
+  my ($f, $c, $wt) = @_; return 0 unless -f $f && -f $c; my ($rc, $rw) = (abs_path($c), abs_path($wt));
+  return 0 unless defined $rc && defined $rw && index(lc $rc, lc "$rw/") != 0;
+  my @a = stat $f; my @b = stat $c; return !($a[0] == $b[0] && $a[1] == $b[1] && $a[3] < 2) && compare($f, $c) == 0;
+}
+# sealed WT: a directory that cannot be emptied (a module cache is read-only): git would stop there half way and forget the worktree
+sub sealed { my $o = ask(60, 'find', shift, '-type', 'd', '!', '-perm', '-700', '-print', '-quit') // die "a directory cannot be read\n"; length $o }
+
+# merged_prs MAIN: {branch}{sha} = merge time; undef when GitHub cannot be asked
+sub merged_prs {
+  my $main = shift; my $url = line($main, 'remote', 'get-url', 'origin') // return undef;
+  my ($slug) = $url =~ m{github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$} or return undef;
+  my $o = ask(20, 'gh', 'pr', 'list', '-R', $slug, '--state', 'merged', '-L', 300, '--json', 'headRefName,headRefOid,mergedAt') // return undef;
+  my $j = eval { JSON::PP->new->utf8->decode($o) }; return undef unless ref $j eq 'ARRAY';
+  my %m;
+  for my $p (@$j) {
+    next unless ref $p eq 'HASH' && ($p->{mergedAt} // '') =~ /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)Z$/;
+    my $t = eval { timegm($6, $5, $4, $3, $2 - 1, $1) } // next;
+    my $b = $p->{headRefName} // next; utf8::encode($b);
+    $m{$b}{$p->{headRefOid} // ''} = $t;
+  }
+  return \%m;
+}
+
+sub prune {
+  my $dir = shift;
+  my $list = git($dir, 'worktree', 'list', '--porcelain', '-z');
+  if (!defined $list) { print STDERR 'worktree-prune: ', san($dir), " is not a git repository that can be read\n"; return 0 }
+  my @wt = map { my %h; for (split /\0/) { my ($k, $v) = split / /, $_, 2; $h{$k} = $v // '' } \%h } split /\0\0/, $list;
+  my $main = shift(@wt)->{worktree}; my (@removed, @look, $prs, $asked, %trouble);
+  my $say = sub { my ($what, $w, $why) = @_; print san("$what: $w: $why"), "\n" unless $quiet };
+  my $hub = sub { (line($main, 'remote', 'get-url', 'origin') // '') =~ /github/i };   # a repo that lives elsewhere is no failure
+  my $out = sub { $trouble{'out of time, not all were checked'} = 1; $say->('kept', $_[0], 'out of time') };
+  my @extra = split /\0/, git($main, 'config', '-z', '--get-all', 'worktreePrune.rebuildable') // '';
+  for my $h (@wt) {
+    my $w = $h->{worktree};
+    if ($late->()) { $out->($w); next }
+    my $keep = sub { $say->('kept', $w, $_[0]) }; my $look = sub { push @look, $w; $say->('look', $w, $_[0]) };
+    if (!-d $w) { $look->('its directory is gone (git worktree prune forgets it, git worktree repair reconnects a moved one)'); next }
+    if (exists $h->{locked}) { $keep->('locked'); next }
+    if (!exists $h->{branch}) { $keep->('detached'); next }
+    my $gd = line($w, 'rev-parse', '--absolute-git-dir'); $gd = undef unless -f "$w/.git" && !-l $w;   # else git answers for a repository further up
+    my $moved = defined $gd ? head_moved($w, "$gd/logs/HEAD") : undef;
+    if (!defined $moved && $late->()) { $out->($w); next }
+    if (!defined $moved) { $look->('git cannot read it'); next }
+    my $age = time - $moved;
+    if ($age < $DAY) { $keep->('its HEAD moved in the last 24 hours'); next }
+    if (!$asked) { $asked = 1; $prs = merged_prs($main) }
+    if (!$prs) { $trouble{'GitHub could not be asked'} = 1 if $hub->(); $keep->('GitHub could not be asked about its pull request'); next }
+    (my $b = $h->{branch}) =~ s{^refs/heads/}{};
+    my $at = $prs->{$b}{$h->{HEAD}};
+    if (!defined $at) {
+      if ($age >= $IDLE) { $look->('no merged pull request for this commit, idle for ' . int($age / $DAY) . ' days') } else { $keep->('no merged pull request for this commit') }
+      next;
+    }
+    if (time - $at < $DAY) { $keep->('merged less than 24 hours ago'); next }
+    my ($why, @links) = eval {
+      my @h = holds($w, $main, \@extra); $h[0] ||= submodule_work($w, $gd) || unreachable($w, $gd) || (sealed($w) ? 'it has a read-only directory' : ''); @h };
+    if ($@) { if ($late->()) { $out->($w); next } chomp(my $e = $@); $look->("merged, but $e"); next }
+    if ($why) { $look->("merged, but $why"); next }
+    if ($late->()) { $out->($w); next }
+    my $used = in_use($w);   # last, so that the answer is as fresh as it can be
+    if (!defined $used) { $trouble{'lsof does not say which directories are in use'} = 1; $keep->('cannot tell whether it is in use'); next }
+    if ($used) { $keep->('in use'); next }
+    if ($dry) { push @removed, $w; $say->('would remove', $w, 'merged'); next }
+    my @to = map { readlink } @links; unlink @links;
+    # every check above has passed; git refuses a worktree with a submodule unless forced, whatever its state
+    my @force = -e "$w/.gitmodules" ? '--force' : ();
+    my $pid = fork; if (!defined $pid) { $look->('cannot start git'); next }
+    if (!$pid) { $SIG{$_} = 'DEFAULT' for qw(TERM INT HUP); setpgrp(0, 0); open STDIN, '<', '/dev/null'; open STDOUT, '>', '/dev/null'; open STDERR, '>', '/dev/null';
+      exec 'git', '-C', $main, 'worktree', 'remove', @force, $w or POSIX::_exit(127) }
+    waitpid $pid, 0;
+    if ($? == 0 && !-e $w) { push @removed, $w; $say->('removed', $w, 'merged') } else {
+      my $left = do { local $budget; git($main, 'worktree', 'list', '--porcelain', '-z') };   # its message asks somebody to delete: be sure
+      if (!defined $left || index("\0$left", "\0worktree $w\0") >= 0) { symlink $to[$_], $links[$_] for 0 .. $#links; $look->('merged, but git would not remove it') }
+      else { $trouble{"$w is partly deleted and git has forgotten it: delete the rest by hand"} = 1; $look->('partly deleted, and git has forgotten it: delete the rest by hand') }
+    }
+  }
+  if ($quiet && (@removed || @look || %trouble)) {
+    my $n = sub { (my $x = shift) =~ s{.*/}{}; $x };
+    my @p; push @p, ($dry ? 'would remove ' : 'removed ') . @removed . ' merged (' . join(', ', map { $n->($_) } @removed) . ')' if @removed;
+    push @p, @look . ' to look at (worktree-prune --dry-run says why)' if @look; push @p, sort keys %trouble;
+    print san("worktree-prune: $main: " . join('; ', @p)), "\n";
+  }
+  return 1;
+}
+
+$| = 1;
+if ($all) {
+  my $g = $ENV{WORKTREE_GITS} // "$ENV{HOME}/gits"; my $bad = 0;
+  opendir(my $d, $g) or do { print STDERR 'worktree-prune: cannot read ', san($g), "\n"; exit 1 };
+  for my $e (sort grep { !/^\.\.?$/ && !-l "$g/$_" && -d "$g/$_/.git" } readdir $d) { prune("$g/$e") or $bad = 1 }
+  exit $bad;
+}
+exit(prune($repo // '.') ? 0 : 1);

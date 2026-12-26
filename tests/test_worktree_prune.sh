@@ -20,7 +20,8 @@ cat > "$T/bin/gh" <<'G'
 #!/bin/bash
 d=$(cd "$(dirname "$0")/../pr" && pwd); echo "$*" >> "$d/calls"
 while [ $# -gt 0 ]; do [ "$1" = -R ] && r=$2; shift; done
-[ ! -e "$d/hang" ] || { echo $$ > "$d/hang.pid"; exec sleep 300; }
+[ ! -s "$d/hang" ] || sleep "$(cat "$d/hang")"
+[ ! -e "$d/hang" ] || [ -s "$d/hang" ] || { echo $$ > "$d/hang.pid"; exec sleep 300; }
 cat "$d/${r//\//_}.json"
 G
 chmod +x "$T/bin/gh"
@@ -62,7 +63,8 @@ mkdir -p "$T/gits/r/node_modules/m"; echo keep > "$T/gits/r/node_modules/m/i.js"
 mkdir -p $W/built/sub/target; echo x > $W/built/sub/target/o
 git -C "$T/gits/r" worktree lock --reason keep $W/locked
 git -C "$T/gits/r" worktree add -q --detach $W/tool
-(cd $W/used && exec sleep 300) & u=$!; until [ "$(lsof -a -d cwd -p $u -Fn 2>/dev/null | sed -n 's/^n//p')" = $W/used ]; do kill -0 $u || { bad "the helper did not start"; break; }; done
+mkdir -p $W/used/target/deep   # a process deep inside counts as much as one at the top
+(cd $W/used/target/deep && exec sleep 300) & u=$!; until [ "$(lsof -a -d cwd -p $u -Fn 2>/dev/null | sed -n 's/^n//p')" = $W/used/target/deep ]; do kill -0 $u || { bad "the helper did not start"; break; }; done
 before=$(git -C "$T/gits/r" for-each-ref; git -C "$T/gits/r" status --porcelain --ignored; git -C "$T/gits/r" worktree list)
 run --repo "$T/gits/r" --dry-run; dry=$out
 check "dry run changes nothing" '[ $rc = 0 ] && [ "$before" = "$(git -C "$T/gits/r" for-each-ref; git -C "$T/gits/r" status --porcelain --ignored; git -C "$T/gits/r" worktree list)" ] && [ -L $W/linked/node_modules ]'
@@ -189,8 +191,8 @@ check "in use: a name that is not ASCII, in the C locale" '[ -d "$W2" ] && says 
 # a tool that stopped working says so
 mkwt u u3; merged u u3; mv "$T/pr/o_u.json" "$T/pr/saved"; run --repo "$T/gits/u" --quiet; mv "$T/pr/saved" "$T/pr/o_u.json"
 check "--quiet says that GitHub could not be asked" 'says "GitHub could not be asked"'
-: > "$T/pr/hang"; run --repo "$T/gits/u" --quiet --budget 1; rm "$T/pr/hang"
-check "--budget cuts a command that hangs, and --quiet says so" '[ $rc = 0 ] && there u/u3 && says "GitHub could not be asked|out of time"'
+echo 12 > "$T/pr/hang"; run --repo "$T/gits/u" --quiet --budget 5; rm "$T/pr/hang"   # this gh does answer, after the budget
+check "--budget cuts a slow command short" '[ $rc = 0 ] && there u/u3 && says "GitHub could not be asked"'
 
 # --- questions without an answer keep everything
 mkrepo q; mkwt q a; merged q a; mv "$T/pr/o_q.json" "$T/pr/saved"
@@ -202,7 +204,7 @@ git -C "$T/gits/q" remote set-url origin /somewhere/else; run --repo "$T/gits/q"
 git -C "$T/gits/q" remote set-url origin git@github.com:o/q.git
 
 # --- a TERM while gh hangs leaves nothing running
-: > "$T/pr/hang"; "$BIN" --repo "$T/gits/q" >/dev/null 2>&1 & p=$!
+: > "$T/pr/hang"; rm -f "$T/pr/hang.pid"; "$BIN" --repo "$T/gits/q" >/dev/null 2>&1 & p=$!
 until [ -s "$T/pr/hang.pid" ]; do kill -0 $p 2>/dev/null || { bad "the tool ended before gh ran"; break; }; done
 h=$(cat "$T/pr/hang.pid"); kill -TERM $p; wait $p; c=$?; rm "$T/pr/hang"; out=
 check "TERM ends the tool and its gh" '[ $c = 143 ] && ! ps -p "$h" -o command= | grep -q "sleep 300"'

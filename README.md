@@ -576,11 +576,11 @@ each with its own `node_modules` or build output. `worktree-prune` removes one o
 - its HEAD has not moved for 24 hours and no process has its current directory in it;
 - there is no change and no untracked file (a `.venv` or `node_modules` symlink, as `worktree-new` makes, does not count);
 - every git-ignored path is known to be rebuildable (`node_modules`, `.venv`, `target`, `dist`, `build`, `.next`, caches, test
-  reports; the whole directory, not a file inside a tracked one), is a symlink, or is a file identical to the main checkout's. Anything else, such as a database or a different
+  reports), is a symlink, or is a file identical to the main checkout's. Anything else, such as a database or a different
   `.env`, keeps the worktree and is named;
 - the same holds for its submodules' files, and their repositories have no stash and no commit that is on no remote;
-- nothing is hidden or fragile in it: no `skip-worktree` or `assume-unchanged` file, no commit made on a detached HEAD that is on
-  no branch, no read-only directory (git would stop there half way).
+- nothing is hidden or fragile in it: no `skip-worktree` or `assume-unchanged` file, no commit its HEAD was on that no
+  branch holds any more, no read-only directory (git would stop there half way).
 
 When a question cannot be answered (`gh` offline, `lsof` failing), the worktree stays. The branch is never deleted.
 What it cannot see: a session that works in the worktree from another directory and has made no commit for a day.

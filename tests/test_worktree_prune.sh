@@ -130,7 +130,7 @@ check "kept: a directory git cannot read" 'there v/noread && says "/noread: merg
 check "kept: an edit behind --skip-worktree" 'there v/skipbit && says "/skipbit: merged, but a change git is told to ignore"'
 check "kept: an edit behind --assume-unchanged" 'there v/assume && says "/assume: merged, but a change git is told to ignore"'
 check "kept: a file the main checkout only links to" 'there v/linkback && [ "$(cat "$T/gits/v/.env")" = K=1 ]'
-check "kept: a commit made on a detached HEAD" 'there v/detachedwork && says "/detachedwork: merged, but a commit made on a detached HEAD"'
+check "kept: a commit made on a detached HEAD" 'there v/detachedwork && says "/detachedwork: merged, but a commit it was on is on no branch any more"'
 check "removed: an amended branch, and a plain one" 'gone v/amended && gone v/plain'
 chmod -R u+rwx $V
 
@@ -153,6 +153,26 @@ check "kept: a submodule commit only its reflog knows" 'there n/nreflog && says 
 check "kept: a commit in a deinitialised submodule" 'there n/ndeinit && says "/ndeinit: merged, but submodule lib has a commit or stash"'
 check "kept: a stash in a nested submodule" 'there n/ninner && says "/ninner: merged, but submodule lib/modules/inner has a commit or stash"'
 check "kept: a repository committed as a bare link" 'there n/nembedded && says "/nembedded: merged, but a repository of its own at own"'
+
+# files in a submodule directory that is not checked out: git says nothing about them
+mkwt n nunpop; mkdir -p $N/nunpop/lib; echo precious > $N/nunpop/lib/notes.txt; merged n nunpop; mkwt n nbare; merged n nbare; run --repo "$T/gits/n"
+check "kept: files in a submodule that is not checked out" 'there n/nunpop && says "/nunpop: merged, but files in lib, a submodule that is not checked out"'
+check "removed: a submodule that was never checked out" 'gone n/nbare'
+
+# finished worktrees of an ordinary kind must go: caches that ignore themselves, rebased and squashed branches
+mkrepo g; W=$T/wt/g; for n in pyt husky venv rebase2 squash stopped; do mkwt g $n; done
+selfig() { mkdir -p "$1/sub"; echo '*' > "$1/.gitignore"; echo x > "$1/sub/f"; echo x > "$1/h"; }
+selfig $W/pyt/.pytest_cache; selfig $W/husky/.husky/_; selfig $W/venv/.venv
+old() { GIT_COMMITTER_DATE="$(ago 47) +0000" GIT_EDITOR=true GIT_SEQUENCE_EDITOR="${ED:-true}" git -C "$@" >/dev/null 2>&1; }
+for n in rebase2 squash stopped; do for i in 1 2 3; do echo $i > $W/$n/f$i; git -C $W/$n add -A; old $W/$n commit -m "$n $i"; done; done
+for i in 1 2; do echo $i > "$T/gits/g/m$i"; git -C "$T/gits/g" add -A; git -C "$T/gits/g" commit -q -m "main $i"; old $W/rebase2 rebase main; done
+ED="sed -i '' -e '2,\$s/^pick/squash/'" old $W/squash rebase -i HEAD~3
+ED="sed -i '' -e '1s/^pick/edit/'" old $W/stopped rebase -i HEAD~3; echo byhand > $W/stopped/byhand; git -C $W/stopped add -A; old $W/stopped commit -m byhand; old $W/stopped reset --hard HEAD~1; old $W/stopped rebase --continue
+[ "$(git -C $W/squash rev-list --count main~2..squash)" = 2 ] && [ "$(git -C $W/stopped symbolic-ref --short HEAD)" = stopped ] && ok "the rebases ran" || bad "the rebases did not run"
+for n in pyt husky venv rebase2 squash stopped; do merged g $n; done
+run --repo "$T/gits/g"
+for n in pyt husky venv rebase2 squash; do check "removed: $n" "gone g/$n"; done
+check "kept: a commit made by hand while a rebase stopped" 'there g/stopped && says "/stopped: merged, but a commit it was on is on no branch"'
 
 # in use, however the path is written, and asked again for each worktree
 mkrepo u; mkwt u u1; mkwt u u2; merged u u1; merged u u2; U=$T/wt/u

@@ -9,7 +9,7 @@ fail=0; ok() { echo "ok   $*"; }; bad() { echo "FAIL $*"; fail=1; }
 [ ! -e "$T/.local/bin/heavy" ] && ok "an unknown option installs nothing" || bad "an unknown option installed something"
 mkdir -p "$T/.local/bin"; echo "old different heavy" > "$T/.local/bin/heavy"
 (cd "$T" && "$R/install.sh" >/dev/null 2>&1); [ $? = 0 ] && ok "install runs from another directory" || bad "install failed"
-for f in heavy mine awake heavy-guard repo-sync worktree-new gate-pass; do
+for f in heavy mine awake heavy-guard repo-sync worktree-new worktree-prune gate-pass; do
   [ "$(readlink "$T/.local/bin/$f")" = "$R/bin/$f" ] && ok "$f linked" || bad "$f not linked"
 done
 [ "$(readlink "$T/.claude/hooks/junk-identity-guard.sh")" = "$R/hooks/junk-identity-guard.sh" ] && ok "hook linked" || bad "hook not linked"

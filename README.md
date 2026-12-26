@@ -15,6 +15,7 @@ queue, the guard and the git-safety tools, and where `heavy` keeps its state (op
 | [`hooks/junk-identity-guard.sh`](hooks/junk-identity-guard.sh) | A Claude Code `PreToolUse` / `PostToolUse` hook that blocks a `git push` carrying commits by a throwaway identity such as `t@t` (usually made by a test that ran git inside a pre-push hook, where `GIT_DIR` points at the real repository). |
 | [`bin/repo-sync`](bin/repo-sync) | Keeps every repo's **main checkout** current: fetches `origin` and fast-forwards the default branch, and only when that is provably safe (clean tracked files, nothing ahead, no merge or rebase running, no untracked file in the way). Otherwise it changes nothing and says why. Needed because a repo's `core.hooksPath` can point into its main checkout, so every push from every worktree runs whatever hooks that stale checkout holds. |
 | [`bin/worktree-new`](bin/worktree-new) | Makes a git worktree that is ready to use: `worktree-new <repo> <name> [ref]` fetches `origin` and creates `~/gits/worktrees/<repo>/<name>` on a new branch, then links the main checkout's `.venv` and `node_modules` into it (only when the dependency manifests are identical; never `.env`). `worktree-new --link` does the linking alone, for a worktree somebody else made. |
+| [`bin/worktree-prune`](bin/worktree-prune) | Removes the worktrees whose pull request is merged, a day after the merge, and only when nothing can be lost with them: no change, no git-ignored file it does not know to be rebuildable, not locked, not in use. Lists the unmerged ones that have been idle for 14 days. |
 | [`bin/gate-pass`](bin/gate-pass) | Runs a repository's full gate once and remembers which tree passed, so a push to a branch can stay quick: `gate-pass run` before the merge, `gate-pass push` tells a pre-push hook what it still has to run. |
 | [`hooks/merge-gate-guard`](hooks/merge-gate-guard) | A Claude Code `PreToolUse` hook that denies a `gh pr merge` of an opted-in repository whose head has no such pass. |
 | [`hooks/repo-sync-session.sh`](hooks/repo-sync-session.sh) | A Claude Code `SessionStart` hook that runs `repo-sync --repo "$PWD" --quiet` (20 s limit, at most 3 lines of output, never fails the session). |
@@ -558,6 +559,44 @@ Limits: a linked directory is the main checkout's, so it must not point back int
 installs, workspace links). They do not see an editable install made another way (`PYTHONPATH`, a path file outside the main `.venv`),
 symlinks deeper than three levels in `node_modules`, or a monorepo's sub-packages (only the repo's top directory is looked at): build the
 worktree's own copy there. Test: `tests/test_worktree_new.sh`.
+
+## worktree-prune
+
+```
+worktree-prune [--repo PATH | --all] [--dry-run] [--quiet] [--budget SECONDS]
+```
+
+`gh pr merge --delete-branch` leaves the local worktree behind when the merge happens elsewhere (another directory, a cloud
+session), and git refuses a plain `git worktree remove` for a worktree that holds a submodule. Finished worktrees then pile up,
+each with its own `node_modules` or build output. `worktree-prune` removes one only when **all** of these hold:
+
+- it is on a branch (a detached worktree is taken for a tool's checkout) and not locked;
+- GitHub has a merged pull request with exactly this branch and this commit as its head, merged at least 24 hours ago (the
+  newest 300 merged pull requests are read, with `gh`);
+- its HEAD has not moved for 24 hours and no process has its current directory in it;
+- there is no change and no untracked file (a `.venv` or `node_modules` symlink, as `worktree-new` makes, does not count);
+- every git-ignored path is known to be rebuildable (`node_modules`, `.venv`, `target`, `dist`, `build`, `.next`, caches, test
+  reports), is a symlink, or is a file identical to the main checkout's. Anything else, such as a database or a different
+  `.env`, keeps the worktree and is named;
+- a submodule in it has no change, no stash and no commit that is on no remote.
+
+When a question cannot be answered (`gh` offline, `lsof` failing), the worktree stays. The branch is never deleted.
+What it cannot see: a session that works in the worktree from another directory and has made no commit for a day.
+
+- **Keep a worktree:** `git worktree lock --reason "why" <path>`.
+- **Say what a repository can rebuild:** `git config --add worktreePrune.rebuildable derived/` (a path from the top, in the main
+  checkout; one entry per path).
+- **See why something stays:** `worktree-prune --dry-run`, one line per worktree: `would remove`, `kept` or `look` (needs a person).
+
+To run it at the start of every session, for that session's repo, add this beside the `repo-sync` hook in
+`~/.claude/settings.json`. It prints one line, and only when it removed something or something needs a look. `--budget` stops it
+from starting anything new after 20 seconds; a removal that has started is finished, never cut off half way:
+
+```json
+{"type": "command", "command": "~/.local/bin/worktree-prune --repo \"$PWD\" --quiet --budget 20 2>/dev/null || true", "timeout": 60}
+```
+
+Test: `tests/test_worktree_prune.sh`.
 
 ## The full gate once, before the merge
 
